@@ -260,6 +260,11 @@ int main() {
 ### 5.3 运行与观察
 
 ```bash
+# -S .      源码目录（Source）：当前目录，CMake 在这里找顶层 CMakeLists.txt
+# -B build  构建目录（Build）：build/，不存在则自动创建，CMakeCache.txt、build.ninja
+#           等全部产物只落在里面，删掉整个目录即可干净重置（out-of-source 构建）
+# -G Ninja  生成器（Generator）：生成 build.ninja 交给 ninja 执行；不指定时 Linux 默认
+#           生成 Makefile——第 3.3 节“CMake 不编译代码、只生成构建脚本”指的就是这一步
 cmake -S . -B build -G Ninja
 ```
 
