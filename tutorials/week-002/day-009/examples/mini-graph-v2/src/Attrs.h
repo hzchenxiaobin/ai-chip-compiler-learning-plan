@@ -14,7 +14,9 @@
 struct Attrs {
     bool transpose_a = false;
     bool transpose_b = false;
-    std::vector<double> data;  // Constant 的常量值
+    // Constant 的常量值。按 double 存放：f32/f16/i32 的取值都能被 double
+    // 精确表示，i64 超过 2^53 的整数会静默失真（今天的例子不碰这条边界）。
+    std::vector<double> data;
 
     bool operator==(const Attrs& other) const {
         return transpose_a == other.transpose_a &&

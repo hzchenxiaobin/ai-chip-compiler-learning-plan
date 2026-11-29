@@ -4,7 +4,7 @@
 // NodeLinePrinter::head() 直接 n.input(i)->name() —— 解引用空指针。
 // 教训：对「来源不可信」的图，任何接触（打印、解释、遍历）之前
 // 先 verify；verify_graph 自己从头到尾不解引用任何可疑指针。
-// 现象：SEGV（段错误），ASan 下报 SEGV on unknown address 0x000000000000。
+// 现象：SEGV（段错误），ASan 下报 SEGV on unknown address 0x000000000010。
 // 编译运行（在 bugs/ 目录下）：
 //   g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src ../src/Graph.cpp err_print_on_invalid.cpp -o err_print_on_invalid && ./err_print_on_invalid
 #include <cstdio>

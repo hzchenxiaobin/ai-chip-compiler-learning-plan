@@ -55,6 +55,7 @@ public:
     // 行主序连续判断（PyTorch 语义）：
     // 从最后一维往前累乘得到“期望步长”，逐维比对；
     // 尺寸为 1 的维度走一步也走不出它，步长是多少都视为满足。
+    // 一处边界差异：PyTorch 对空张量（numel==0）一律视为连续，本类未实现这条特例。
     bool is_contiguous() const;
 
     // 多维下标 → 底层存储的元素位置：storage_offset_ + Σ idx[d]·strides_[d]

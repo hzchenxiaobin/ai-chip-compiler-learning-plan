@@ -25,17 +25,23 @@ MINI_OPT="$BUILD/bin/mini-opt"
 banner "2/6 户口本验收：mini-opt --show-dialects"
 "$MINI_OPT" --show-dialects
 
-banner "3/6 round-trip：mini_smoke.mlir 解析→验证→打印（应原样返回，rc=0）"
+banner "3/6 round-trip：mini_smoke.mlir 解析→验证→打印（结构应原样返回，值名按打印规则重起，rc=0）"
 "$MINI_OPT" "$HERE/mini_smoke.mlir"
 echo "rc=$?"
 
 banner "4/6 探针：mini.foo 问两个工具"
+# 先完整捕获输出再截断显示：直接接 | head -2 会在 head 读满退出后触发 SIGPIPE，
+# 把工具真实的 rc=1 偶发显示成 rc=74（输出越长越容易撞上，时序相关）。
+probe() {
+  local out rc
+  out=$("$1" "$HERE/mini_ghost_op.mlir" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed -n '1,2p'
+  echo "rc=$rc"
+}
 echo "-- mini-opt（mini 已注册：报 op 未知，rc=1）--"
-"$MINI_OPT" "$HERE/mini_ghost_op.mlir" 2>&1 | head -2
-echo "rc=${PIPESTATUS[0]}"
+probe "$MINI_OPT"
 echo "-- mlir-opt-18（mini 未注册：报 Dialect not found，rc=1）--"
-mlir-opt-18 "$HERE/mini_ghost_op.mlir" 2>&1 | head -2
-echo "rc=${PIPESTATUS[0]}"
+probe mlir-opt-18
 
 banner "5/6 对照实验：方言改名 mini→miniv2（先只改 .td 看失败，再补 CMake 看成功）"
 TD="$MINI_SRC/include/mini/MiniDialect.td"

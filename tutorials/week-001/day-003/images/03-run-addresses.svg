@@ -70,7 +70,7 @@
 <path d="M 849.5 667.3 C 617.1 666.9, 382.8 668.5, 500.0 668.2 S 381.5 669.0, 150.4 668.0" fill="none" stroke="#6aa673" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 150.0 668.7 C 150.2 653.2, 149.1 638.9, 151.1 645.7 S 149.7 639.1, 149.2 623.3" fill="none" stroke="#6aa673" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
-<text x="500.0" y="643.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="13" fill="#3a4657" text-anchor="middle" font-weight="600">结果汇总：demo 正常结束（exit 0）· 19 条断言全部通过</text>
+<text x="500.0" y="643.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="13" fill="#3a4657" text-anchor="middle" font-weight="600">结果汇总：demo 正常结束（exit 0）· 21 条断言全部通过</text>
 <text x="500.0" y="660.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="12" fill="#6aa673" text-anchor="middle" font-weight="600">ctest 100% tests passed（1/1）· free/double/泄漏：一次都没有发生</text>
 <text x="980.0" y="746.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="12" fill="#b9b0a0" text-anchor="end" font-weight="500">AI 编译器 168 天 · Day 3 · 03-run-addresses</text>
 </svg>

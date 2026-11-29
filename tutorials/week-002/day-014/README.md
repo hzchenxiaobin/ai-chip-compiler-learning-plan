@@ -61,7 +61,7 @@
 
 ![新增一个 Mul 的完整账单：必改 8 处、为 Mul 零改动 5 处、删除 2 处、主动不加 1 处](images/02-mul-cost-anatomy.svg)
 
-**图 2**：今天的核心交付——完整账单。左列是必改的 8 处，每行标了「漏改会怎样」，颜色越红越危险：`OpKind.h` 的三个 switch 漏改是**警告**（构建仍绿）、`NodeVisitor.h` 加纯虚后五个访问者漏改是**编译错误**（最硬的网）、`Interpreter.cpp` 漏改是**静默全 0**（最危险——无任何提示）、`Frontend.cpp` 漏改是前端「不认识」、测试文件漏写则**无人提醒**。右列是为 `Mul` 零改动的五处设计——`Node` 的「一个类＋kind＋属性」、`Value` 的账本、`Graph` 工厂的同形守卫、`Attrs` 的具名字段、`Model` 的字符串算子名——它们是第 8～13 天六个决定今天的兑现（`Attrs.h` 的改动来自复盘清理「删 `operator==`」，不是 `Mul` 索要的）。
+**图 2**：今天的核心交付——完整账单。左列是必改的 8 处，每行标了「漏改会怎样」，颜色按漏改后果的**暴露时机**分档——蓝＝编译期就有诊断（警告或错误）、橙＝要到运行期才有诊断、红＝静默或无人提醒，越靠红越危险（第 4 节阶梯的压缩版）：蓝档里 `OpKind.h` 的两个 switch 漏改是**警告**（构建仍绿）、`NodeVisitor.h` 加纯虚后五个访问者漏改是**编译错误**（最硬的网）；橙档里 `Frontend.cpp` 漏改是前端「不认识」；红档里 `Interpreter.cpp` 漏改是**静默全 0**（最危险——无任何提示）、测试文件漏写则**无人提醒**。右列是为 `Mul` 零改动的五处设计——`Node` 的「一个类＋kind＋属性」、`Value` 的账本、`Graph` 工厂的同形守卫、`Attrs` 的具名字段、`Model` 的字符串算子名——它们是第 8～13 天六个决定今天的兑现（`Attrs.h` 的改动来自复盘清理「删 `operator==`」，不是 `Mul` 索要的）。
 
 按编号读三个层次：
 
@@ -82,7 +82,7 @@ tutorials/week-002/day-014/examples/mini-graph-v7/
 ├── CMakeLists.txt               # 同第 13 天：Debug 默认 ＋ ENABLE_ASAN / ENABLE_UBSAN
 ├── src/
 │   ├── OpKind.h                 # ★ 必改①：枚举 Mul ＋ op_name / is_valid_kind 两个 switch
-│   ├── NodeVisitor.h            # ★ 必改②：visit_mul 纯虚 ＋ apply_visitor 的 case
+│   ├── NodeVisitor.h            # ★ 必改②：visit_mul 纯虚 ＋ apply_visitor 的 case（顶部遗留注释同步收窄）
 │   ├── Graph.cpp                # ★ 必改③：NodeLinePrinter::visit_mul（文本 IR 行）
 │   ├── OpCardPrinter.h          # ★ 必改④：visit_mul（算子名片）
 │   ├── Verifier.cpp             # ★ 必改⑤：visit_mul 复用抽出的 expect_elementwise ＋ 合法值清单
@@ -175,9 +175,9 @@ inline void apply_visitor(NodeVisitor& v, const Node& n) {
 ```text
 src/Graph.cpp:310:21:       error: cannot declare variable 'printer' to be of abstract type 'NodeLinePrinter'
 src/Verifier.cpp:148:18:    error: cannot declare variable 'semantics' to be of abstract type 'NodeVerifier'
-tests/test_visitor.cpp:236: error: cannot declare variable 'printer' to be of abstract type 'OpCardPrinter'
-tests/test_visitor.cpp:264: error: cannot declare variable 'counter' to be of abstract type 'CounterVisitor'
-tests/test_visitor.cpp:130: error: cannot declare variable 'rec' to be of abstract type 'RecordingVisitor'（×5 处）
+tests/test_visitor.cpp:236: error: cannot declare variable 'printer' to be of abstract type 'OpCardPrinter'（×2 处）
+tests/test_visitor.cpp:264: error: cannot declare variable 'counter' to be of abstract type 'CounterVisitor'（×2 处）
+tests/test_visitor.cpp:130: error: cannot declare variable 'rec' to be of abstract type 'RecordingVisitor'（×6 处，其中 144 行那处的变量名是 rec2）
 ```
 
 完整错误链的读法是三层递进，直到病根：
@@ -257,7 +257,7 @@ grep -rn "element_bytes\|\.bytes()\|->bytes()" src tests bugs
 
 `bytes()` 家族是第 4 天 `TensorDesc` 的惯性带过来的——在 v6 里**一周零调用**。删掉 `TensorType::bytes()` 和 `Dtype::element_bytes`，注释里写明去处：第 73 天估算片上空间真需要时再回来写（那时要按目标硬件的 dtype 宽度算，今天这版多半也不对）。`Attrs::operator==` 同样处理——「留着第 26 天 CSE 比较属性用」是猜测需求，而 CSE 关心哪些字段今天还不知道，现在写必然猜错。删完构建：0 警告，333 条断言全绿。**YAGNI 不是「永远不写」，是「需要时再写」——git 历史里永远找得回来。**
 
-**第六步：新写 `test_mul.cpp`（72 条断言）。** 八个组：枚举与名字（2）、工厂收编与守卫（5）、Verifier 五个反例（raw 造非法 `Mul`：输入数量、Shape、dtype、结果类型、野 kind 合法清单）、解释器数字（含负数传播）、前端整图映射（6 节点 8 值、use-def 槽位、拓扑序）、三个访问者的分发、改图入口对 `Mul` 生效（replace ＋ erase 换掩码，数字退回 58 0/0 104）、前端纪律（拼错 `Mull`、输入数量、带 `transpose` 属性）。这是账单上唯一「自愿」的一处——5.3 节末尾会证明漏掉它没有任何提示。
+**第六步：新写 `test_mul.cpp`（72 条断言）。** 八个组（括号＝该组断言数，每处 `CHECK_THROW` 展开后计 2 条）：枚举与名字（3）、工厂收编与守卫（11）、Verifier 五个反例（12，raw 造非法 `Mul`：输入数量、Shape、dtype、结果类型、野 kind 合法清单）、解释器数字（2，含负数传播）、前端整图映射（21，6 节点 8 值、use-def 槽位、拓扑序）、三个访问者的分发（8）、改图入口对 `Mul` 生效（7，replace ＋ erase 换掩码，数字退回 58 0/0 104）、前端纪律（8，拼错 `Mull`、输入数量、带 `transpose` 属性）——3＋11＋12＋2＋21＋8＋7＋8 ＝ 72。这是账单上唯一「自愿」的一处——5.3 节末尾会证明漏掉它没有任何提示。
 
 ### 5.3 运行与观察
 
@@ -327,7 +327,7 @@ all 83 assertions passed        # test_frontend：第 13 天原样
 all 72 assertions passed        # test_mul：今天新写
 ```
 
-**71＋45＋62＋83＋72 = 333 条断言**。三天前的 260 条原样重跑（只有 test_visitor 多了那 1 条被迫表态的对照），删除的两处死代码没有惊动任何一行测试——这就是「删得对」的证明。零警告、零泄漏。
+**71＋45＋62＋83＋72 = 333 条断言**。第 13 天收尾的 260 条原样重跑（只有 test_visitor 多了那 1 条被迫表态的对照），删除的两处死代码没有惊动任何一行测试——这就是「删得对」的证明。零警告、零泄漏。
 
 ![账单实验与兑现：编译器替你列清单，数字替你验收](images/03-bill-and-payoff.svg)
 
@@ -387,7 +387,7 @@ bash experiments/mask-position.sh
 
 **错误三：只加了枚举就以为完事——构建是绿的，五个 switch 全在警告（`experiments/op-bill.log` 第 1 步）**
 
-- 现象：`OpKind.h` 加了 `Mul`，构建 `exit 0`，很容易得出「改完了」的错觉——尤其在没有 `-Wall` 的项目里连警告都没有。
+- 现象：`OpKind.h` 加了 `Mul`，构建 `exit 0`，很容易得出「改完了」的错觉——尤其在没有 `-Wall` 的项目里连警告都没有：`-Wswitch` 在 GCC 里正是靠 `-Wall` 启用的警告（g++ 9.4.0 实测，不带任何警告选项编译漏 case 的 switch，零诊断）。
 - 原因：switch 对未匹配的枚举值只是跳过。`op_name` 返回 `"?"`、`is_valid_kind` 返回 `false`、`apply_visitor` 静默跳过、解释器算全 0——每处的后果都不同，但构建都能通过。
 - 定位：5.2 节的 23 条警告就是完整清单：**5 个 switch、23 条来自不同编译单元的重复报告，去重后正好是账单**。
 - 修复：让账单清零而不是让警告闭嘴——补齐 5 个 switch 后警告归零；再给纯虚接口加 `visit_mul`，让「漏改访问者」从警告升级成错误。**警告的价值在于点名，不在于拦截**。
@@ -397,7 +397,7 @@ bash experiments/mask-position.sh
 - 现象：把 `test_mul` 目标从 `tests/CMakeLists.txt` 摘掉：构建 `exit 0`、**0 警告**、`100% tests passed, 0 tests failed out of 4`。一切看起来圆满。
 - 原因：必改清单的前 8 处都在类型系统或分发路径上，漏改会被编译器警告／报错点名；唯独「为新算子写测试」不在任何依赖链上——安全网管得住分发点，管不住省略。
 - 定位：无法在构建期定位——只能靠复盘时的自问：「新算子有自己的正例和反例吗？它算出的数字有人对过吗？」
-- 修复：把「新增一个算子 ＝ 新增一份它的测试」写进工作纪律（对应 MLIR 的惯例：每个新 Op 至少配一个 `.mlir` IR 测试）。今天 72 条断言里最值钱的是五个 Verifier 反例和两个数字对照（208 与 104）——**测试是账单里唯一自愿、也最容易被砍掉的一行**。
+- 修复：把「新增一个算子 ＝ 新增一份它的测试」写进工作纪律（MLIR 的社区惯例正是如此：新算子通常配 lit＋FileCheck 的 `.mlir` IR 测试——官方 Testing Guide 成文的要求是「所有提交都应附某种测试」「非错误输出优先用 `.mlir` 测试」「用户可见错误消息要配诊断测试」，并没有给每个 Op 定死测试下限）。今天 72 条断言里最值钱的是五个 Verifier 反例和两个数字对照（208 与 104）——**测试是账单里唯一自愿、也最容易被砍掉的一行**。
 
 ## 7. 今日练习
 
@@ -449,3 +449,5 @@ bash experiments/mask-position.sh
 明天第 15 天进入第 3 周：从 DAG 到 CFG——把控制流和分支请进图世界。本周的计算图是无环、无分支的 DAG，节点排成一条执行时间表；下周要引入基本块、前驱后继和数据流，第 10 天的 use-def 账本将在汇合点升级成 PHI 的前身。今天 333 条断言的家底，下周原样复用。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

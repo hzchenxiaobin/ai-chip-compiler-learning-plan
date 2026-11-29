@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 第 12 天对照实验：跳过 verify 的三种代价，与 verify 先行的安全网。
 # 做四件事，全部真实执行、全程留日志（cost-of-skipping-verify.log）：
-#   1) err_silent_fake_kind：假 kind 一路绿灯（第 11 天遗留现场）；
+#   1) err_silent_fake_kind：假 kind 一路绿灯（第 11 天 err_unhandled_kind.cpp 同款现象，本工程重建）；
 #   2) err_oob_read：跳过 verify 直接跑解释器 → ASan 越界读；
 #   3) err_print_on_invalid：先 verify（安全报告）再直接打印（段错误）；
 #   4) 对照：同一个内维错误走工厂（当场抛）与走 Verifier（一次列全），

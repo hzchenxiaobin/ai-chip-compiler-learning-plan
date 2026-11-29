@@ -9,7 +9,7 @@
 #include "ops.h"
 
 // 故意按值传参：正确版本是 const Tensor&（见 ../src/ops.h）。
-// 编译器在这一行直接拒绝——Tensor 的拷贝构造是 deleted 的。
+// 病根在这一行——Tensor 的拷贝构造是 deleted 的（第一条报错出现在调用点）。
 Tensor by_value_add(Tensor a, Tensor b) {
     return add(a, b);
 }

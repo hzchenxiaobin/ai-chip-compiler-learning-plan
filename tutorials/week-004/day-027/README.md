@@ -2,7 +2,7 @@
 
 > **今日目标**：完成本教程后，你能说出今天三个概念的准确判据——分析结果失效（epoch 对账，账本记在 `queries`/`recomputed`/`invalidated` 三项里）、Pass 重复运行（机会会迟到：本轮中段才成形的机会，只能下一轮兑现）、不动点（整轮 epoch 零改动，而不是"看起来没变"）；解释为什么贯穿图 18 条语句在常规顺序下第一轮只到 10 条、`%u = add(%x, %c0)` 的恒等式要到第 2 轮才被兑现；用 `FixpointRunner` 把 `algebraic-simplify → const-eval → cse → dce` 跑到收敛（18 → 10 → 8 → 8，3 轮，总改动 16 次）；比较三种运行顺序的一轮结果（10 / 14 / 14 条，两两不同）、到达轮数（3 / 3 / 4）与共同终点（IR 逐字节相同的 8 条）；说清循环为什么必然停（三个"回不去"）以及 `max_rounds` 保险丝为什么必须存在；并跑通 47 项第一阶段集成测试。
 > **预计时间**：学习 35 分钟 + 实践 55 分钟
-> **前置准备**：Python 3（本教程用 3.11.4 实测，无第三方依赖）；Day 22 的 PassManager、Day 20 的 epoch 对账、Day 23/24/25 的三个优化 Pass——今天原样搬来；Day 26 的 CSE 四要素（见下方前置补给）。
+> **前置准备**：Python 3（本教程用 3.11.4 实测，无第三方依赖）；Day 22 的 PassManager、Day 20 的 epoch 对账、Day 23/24/25 的三个优化 Pass——今天搬来沿用其契约与判定逻辑（实现有少量精简，见 5.2）；Day 26 的 CSE 四要素（见下方前置补给）。
 > **今日产出**：`code/pipeline.py`（CSE 最小实现 ＋ FixpointRunner ＋ 贯穿图 ＋ 语义对照 ＋ 47 项集成测试）的真实运行记录，包含优化前后 IR、三条顺序的轮次表和语义对照结果。
 
 ## 1. 今天解决什么问题？
@@ -50,7 +50,7 @@ S18    →   output(%y, %z, %u, %t2)
 
 ![第 27 天在编译链路中的位置：前 26 天四块积木汇入 FixpointRunner，三个概念列在右侧，底部是今天的真实成果与第一阶段里程碑](images/01-overview.svg)
 
-**图 1**：看三个区域。顶部四张卡是前 26 天的家底（图 IR＋分析、PassManager、两个常量折叠 Pass、dce＋cse），全部原样搬来；中间琥珀色大框是今天的主角 `FixpointRunner`——四个 Pass 排成管线、带着回环箭头反复跑，右侧绿框是今天的三个学习概念；底部左边是真实成果（18 条 → 8 条，3 轮，语义对照全绿），右边是第一阶段里程碑和 Day 28 复盘的衔接。
+**图 1**：看三个区域。顶部四张卡是前 26 天的家底（图 IR＋分析、PassManager、代数化简＋常量求值、dce＋cse），全部沿用；中间琥珀色大框是今天的主角 `FixpointRunner`——四个 Pass 排成管线、带着回环箭头反复跑，右侧绿框是今天的三个学习概念；底部左边是真实成果（18 条 → 8 条，3 轮，语义对照全绿），右边是第一阶段里程碑和 Day 28 复盘的衔接。
 
 全局流程五步，今天做第五步：
 
@@ -137,7 +137,7 @@ python3 code/pipeline.py --self-test   # 47 项第一阶段集成测试，全部
 
 ### 5.2 编写代码
 
-`pipeline.py` 自包含：图外壳、`UnusedAnalysis`＋epoch 对账、`PassManager` 全部沿用 Day 22～25 的契约原样搬来（契约一字未改），Day 23/24/25 的三个 Pass 原样搬来，今天的增量是三块——`CsePass`（Day 26 规则的最小实现）、`FixpointRunner`（今天的主角）和贯穿图。先看主角：
+`pipeline.py` 自包含：图外壳、`UnusedAnalysis`＋epoch 对账、`PassManager` 和 Day 23/24/25 的三个 Pass 都搬自前几天——契约（Pass 接口、改图走方法、五种失败、bypass 绊线）与判定/动作逻辑不变，实现做了精简（`PassManager` 去掉了 deps 记账、describe() 等演示性代码，dce 省去了 stats 记账行——对图的行为完全相同），今天的增量是三块——`CsePass`（Day 26 规则的最小实现）、`FixpointRunner`（今天的主角）和贯穿图。先看主角：
 
 ```python
 class FixpointRunner:
@@ -151,11 +151,11 @@ class FixpointRunner:
     def run(self, graph):
         self.rounds, self.converged = [], False
         pm = PassManager(print_ir="none", verbose=False, title=self.title)
-        pm.add(*self.passes)                # 每轮 run 都新建 AnalysisManager
+        pm.add(*self.passes)
         for r in range(1, self.max_rounds + 1):
             epoch_before = graph.epoch
             stmts_before = len(graph.statements)
-            ok = pm.run(graph)
+            ok = pm.run(graph)              # 每轮 run 都新建 AnalysisManager
             if ok is not True:              # 管线失败：原样上抛
                 return False
             changes = graph.epoch - epoch_before
@@ -218,7 +218,7 @@ class CsePass(Pass):
         return (op, ins, dtype, shape)      # 结构等价：算子＋输入＋结果类型
 ```
 
-两个设计决定。其一，**合并只换边、不删语句**：被合并的重复语句变成死值，留给 dce 收走——每个 Pass 只做一件事，清扫统一归 dce（分工与 Day 25 [6b] 的约定一致）。工程后果：cse 之后图里留着"刚被掏空"的语句，dce 在管线里的位置决定了它们躺多久（5.3 的顺序实验会放大这一点）。其二，**后来的并入先来的**（first occurrence wins）：先出现者是所有等价计算的代表，`replace_all_uses` 把后来者的使用者全部迁移过去；如果后来者没有使用者，无事可换，跳过（死值归 dce）。（上面的 `FixpointRunner` 摘录省略了 `__init__` 和轮次表打印等辅助方法；simplify/const-eval/dce 三个 Pass 的完整实现见 `code/pipeline.py`，与 Day 23/24/25 逐行同源。）
+两个设计决定。其一，**合并只换边、不删语句**：被合并的重复语句变成死值，留给 dce 收走——每个 Pass 只做一件事，清扫统一归 dce（分工与 Day 25 [6b] 的约定一致）。工程后果：cse 之后图里留着"刚被掏空"的语句，dce 在管线里的位置决定了它们躺多久（5.3 的顺序实验会放大这一点）。其二，**后来的并入先来的**（first occurrence wins）：先出现者是所有等价计算的代表，`replace_all_uses` 把后来者的使用者全部迁移过去；如果后来者没有使用者，无事可换，跳过（死值归 dce）。（上面的 `FixpointRunner` 摘录省略了 `__init__` 和轮次表打印等辅助方法；simplify/const-eval/dce 三个 Pass 的完整实现见 `code/pipeline.py`——判定与动作逻辑与 Day 23/24/25 一致，实现有微差：dce 省去了 stats 记账行，docstring 与注释有改写。）
 
 ### 5.3 运行与观察
 
@@ -306,19 +306,24 @@ run() 返回 True；converged = True，共 3 轮（前 2 轮有改动），总�
 对着 order B 第 1 轮结束的 IR（14 条）看"残骸现场"：
 
 ```text
+  S2   %c0   = const 0    : tensor<i32>      ← 死值：唯一使用者 %a1 已被压轴的 simplify 删除
   S7   %z    = relu(%x)    : tensor<i32>
   S8   %t2   = const 5    : tensor<i32>
-  S9   %w    = const 0    : tensor<i32>       ← 死值：使用者 %u 已被 simplify 删除
-  S13  %y    = add(%c1, %x)    : tensor<i32>  ← 死值：使用者已被 cse 换走
+  S9   %w    = const 0    : tensor<i32>      ← 死值：使用者 %u 已被 simplify 删除
+  S13  %y    = add(%c1, %x)    : tensor<i32> ← 死值：使用者已被 cse 换走
   S14    →   output(%k1, %z, %x, %t2)
-死值 %y、%w、%c2、%c3、%cm2 躺在图里——dce 在本轮第一位，此后再没人扫
+死值 %y、%w、%c2、%c3、%cm2、%c0 躺在图里——dce 在本轮第一位，此后再没人扫
 ```
 
-三个观察。**B 的一轮残骸最多**：dce 打头只扫掉天死的 `%q1`、`%q2`，本轮后半段 cse/simplify 制造的死值没人收，全趴到第 2 轮开头（dce×6）。**B 的"迟到的 0"却在第 1 轮就兑现了**：simplify 压轴，轮到它时 const-eval 已经把 `%w` 变成 `const 0`——同一张图，order A 里 `%u` 活到第 2 轮，order B 里第 1 轮就蒸发，机会在哪一轮被兑现由顺序决定。**C 要 4 轮**：dce 夹在中间，第 2 轮 simplify 删除 `%u` 之后 `%c0` 才饿死，只能等第 3 轮的 dce（`dce×1`）。但三条路径殊途同归——**终点 IR 逐字节相同**。
+三个观察。**B 的一轮残骸最多**：dce 打头只扫掉天死的 `%q1`、`%q2`，本轮后半段 cse/const-eval/simplify 制造的死值没人收——`%y` 的使用者被 cse 换去读 `%k1`，`%c2`、`%c3`、`%cm2` 的使用者被 const-eval 变身成常量，`%c0` 与 `%w` 的使用者被压轴的 simplify 删除——共 6 条死值，全趴到第 2 轮开头（dce×6）。**B 的"迟到的 0"却在第 1 轮就兑现了**：simplify 压轴，轮到它时 const-eval 已经把 `%w` 变成 `const 0`——同一张图，order A 里 `%u` 活到第 2 轮，order B 里第 1 轮就蒸发，机会在哪一轮被兑现由顺序决定。**C 要 4 轮**：dce 夹在中间，第 2 轮 simplify 删除 `%u` 之后 `%c0` 才饿死，只能等第 3 轮的 dce（`dce×1`）。但三条路径殊途同归——**终点 IR 逐字节相同**。
 
 ![实例对照：三条顺序的轮次表与残骸对比、共同终点 8 条 IR、语义对照与两个参数实验的真实结果](images/03-example.svg)
 
-**图 3**：看三块。上排三列是 A/B/C 的轮次表和一轮残骸清单——注意 B/C 一轮后都是 14 条但内容不同（B 里 `%u` 已删、`%y` 还躺着；C 里恰好相反）。左下是三条顺序的共同终点（8 条，逐字节相同）加语义对照；右下是 5.4 的两个参数实验。看图时问自己：如果只跑一轮、只对照 A 的结果，你会得出"B 和 C 是坏顺序"的结论吗？（会——而 FixpointRunner 把"坏顺序"的代价从"结果错误"降级成"多跑一轮"。）
+**图 3**：看三块。上排三列是 A/B/C 的轮次表和一轮残骸清单——注意 B/C 一轮后都是 14 条但内容不同（B 里 `%u` 已删、`%y` 还躺着；C 里恰好相反）。左下是三条顺序的共同终点（8 条，逐字节相同）加语义对照；右下是 5.4 的两个参数实验。看图时问自己：如果只跑一轮、只对照 A 的结果，你会得出"B 和 C 是坏顺序"的结论吗？（会——而 FixpointRunner 把"坏顺序"的代价从"结果次优（残留冗余）"降级成"多跑一轮"：四个 Pass 都保持语义，坏顺序一轮后的代价是残骸没扫干净，不是算错。）
+
+![order B 第 1 轮后的残骸现场：14 条语句的 Use-Def 图，6 座死值孤岛连不上根，dce×6 一车全拉走](images/04-residual-map.svg)
+
+**图 4**：把 order B 一轮后的 14 条残骸画成 Use-Def 图——谁活谁死，看"连不连得上根"。根有两个：output 契约和 `debug` 打印；连得上根的 7 条定义活下来。6 座死值孤岛各有一张死因条：`%y` 的使用者被 cse 换走，`%w`、`%c0` 的使用者被压轴的 simplify 删除，`%c2`、`%c3`、`%cm2` 的使用者被 const-eval 变身——谁也连不到根，只能等第 2 轮开头的 dce×6 一车拉走（14 → 8 条）。注意 `%p`：无人读，但它是根②本身（副作用打印），保命。
 
 **[5] 保险丝**：把 order C 的上限砍到 2 轮：
 
@@ -409,3 +414,4 @@ const-eval 之后第 2 次询问：死值 ['%c2', '%c3', '%e']，stats = {'queri
 今天的问题是"四个各自正确的 Pass 串起来怎么保证跑得完、跑得对"；概念是三件套——分析结果失效靠 epoch 对账（账本 2/2/1）、Pass 重复运行兜住迟到的机会（`%u` 的恒等式第 2 轮兑现）、不动点用整轮零改动判定（终止性靠三个"回不去"，保险丝防互相改写）；实践是 `FixpointRunner` 把 `algebraic-simplify → const-eval → cse → dce` 跑到收敛（18 → 10 → 8 → 8，3 轮，总改动 16 次），三条顺序殊途同归（终点逐字节相同，轮数 3/3/4），两个参数实验划清了"顺序决定轮数、判据决定终点"的边界；验证是三组喂入的输出＋打印语义对照和 47 项集成测试全绿。明天 Day 28 是第一阶段复盘：用 15 分钟脱稿讲清这台最小编译器——从 Tensor 到图 IR、从分析到四个 Pass、从单轮到不动点——并把讲不清楚的地方记下来，那就是第二阶段（Day 29 起，MLIR）要带走的行李。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

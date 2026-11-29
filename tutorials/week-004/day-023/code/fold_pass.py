@@ -9,7 +9,7 @@ Day 22 交付了调度台（Pass 接口＋PassManager）；今天第一个“真
 algebraic-simplify。它只做两条恒等替换——
 
     add(x, 0) → x    整数下恒成立；浮点下默认不折（-0.0 + 0.0 = +0.0，符号会丢）
-    mul(x, 1) → x    整数、浮点下都恒成立（IEEE 754 下 x * 1.0 逐位等于 x）
+    mul(x, 1) → x    整数、浮点下都恒成立（IEEE 754 下连 -0.0 的位模式都原样保留）
 
 术语先对齐：学习计划标题写“常量折叠”（constant folding），但今天的实践是
 “代数化简”（algebraic simplification）——把 x + 0 这样的式子替换成它的输入 x，

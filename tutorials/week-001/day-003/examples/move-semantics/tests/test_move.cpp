@@ -34,9 +34,9 @@ int main() {
         assert(c.data() == b_addr);  // ⑧ c 的新地址 = b 原来的地址
         assert(c_old != c.data());   // ⑨ c 旧地址已不是它的
         assert(b.data() == nullptr); // ⑩ b 被清空
-        assert(b.size() == 0);
+        assert(b.size() == 0);       // ⑪ b 的尺寸也归零
     }
-    assert(Buffer::alive() == 0);      // ⑪ 两段作用域都干净
+    assert(Buffer::alive() == 0);      // ⑫ 两段作用域都干净
 
     // --- 3. 使用被移空的对象：不会读到野数据，而是明确拦截 ---
     {
@@ -48,9 +48,9 @@ int main() {
         } catch (const std::out_of_range&) {
             threw = true;
         }
-        assert(threw);                // ⑫ at() 用边界检查拦住了"用已移交的资源"
+        assert(threw);                // ⑬ at() 用边界检查拦住了"用已移交的资源"
     }
-    assert(Buffer::alive() == 0);      // ⑬
+    assert(Buffer::alive() == 0);      // ⑭
 
     // --- 4. 自我移动赋值：c = std::move(c) 不应自毁 ---
     {
@@ -58,22 +58,22 @@ int main() {
         unsigned char* addr = c.data();
         c.at(1) = 0x77;
         c = std::move(c);              // 借助 if (this != &other) 保护
-        assert(c.data() == addr);       // ⑭ 资源还在自己手里
-        assert(c.at(1) == 0x77);        // ⑮ 内容没丢
+        assert(c.data() == addr);       // ⑮ 资源还在自己手里
+        assert(c.at(1) == 0x77);        // ⑯ 内容没丢
     }
-    assert(Buffer::alive() == 0);      // ⑯
+    assert(Buffer::alive() == 0);      // ⑰
 
     // --- 5. 被移空的对象可以再接收新资源（可重新赋值状态） ---
     {
         Buffer a(4, "a");
         Buffer b = std::move(a);
         a = Buffer(12, "fresh");  // 移动赋值接收一个临时对象
-        assert(a.size() == 12);         // ⑰ a 重新持有了新资源
-        assert(a.data() != nullptr);
-        assert(b.size() == 4);          // ⑱ b 的资源不受影响
+        assert(a.size() == 12);         // ⑱ a 重新持有了新资源
+        assert(a.data() != nullptr);    // ⑲ 指针非空，不是空壳状态
+        assert(b.size() == 4);          // ⑳ b 的资源不受影响
     }
-    assert(Buffer::alive() == 0);      // ⑲
+    assert(Buffer::alive() == 0);      // ㉑
 
-    std::printf("all 19 assertions passed\n");
+    std::printf("all 21 assertions passed\n");
     return 0;
 }

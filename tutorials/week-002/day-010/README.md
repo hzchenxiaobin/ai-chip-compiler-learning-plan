@@ -152,7 +152,7 @@ for (std::size_t i = 0; i < raw->inputs_.size(); ++i) {
 
 `mutable_value` 是 `const_cast<Value*>` 的一行封装：输入槽的类型是 `const Value*`（节点只读值的数据），但登记要改账本；值本体住在 `values_` 里生来非 const，写权限收在 Graph 一人手里。`Node` 的成员和接口一个没动，只有注释更新。
 
-**改动三：两个改图入口**。先看替换——注意第一行为什么要先拷贝账本再遍历：
+**改动三：两个改图入口**。先看替换——注意循环体改了什么、没改什么：
 
 ```cpp
 void Graph::replace_all_uses_of(const Value* from, const Value* to) {
@@ -162,8 +162,11 @@ void Graph::replace_all_uses_of(const Value* from, const Value* to) {
             "replace: 类型不一致 %" + from->name() + " : " + from->type().to_string() +
                 " vs %" + to->name() + " : " + to->type().to_string());
 
-    // 先拷贝再遍历：改槽位会往 to 的账本添记录，若 to 恰好也是 from 的
-    // 使用者，边遍历边改 from->uses_ 就是「迭代中修改容器」，会漏记录。
+    // 先拷一份账本再遍历（防御性写法，当前并非必需）：循环体只改槽位、
+    // 往 to 的账本添记录，from->uses_ 全程不动；且门口已排除 from == to，
+    // 往 to->uses_ 的 push_back 不会弄坏 from->uses_ 的迭代器——直接遍历
+    // 同样正确。拷贝为将来兜底：一旦放宽 from != to、或改成边遍历边注销
+    // 旧记录，就真会踩「迭代中修改容器」。
     const std::vector<Use> moved = from->uses_;
     for (const Use& u : moved) {
         u.user->inputs_[u.operand] = to;    // 槽位改指 to
@@ -172,6 +175,8 @@ void Graph::replace_all_uses_of(const Value* from, const Value* to) {
     mutable_value(from)->uses_.clear();
 }
 ```
+
+补一条容易记错的 C++ 规则：`push_back` 触发的容量重分配只会使**它自己那个 vector** 的迭代器失效，绝不会波及另一个 vector 对象——`from != to` 已在门口排除两个指针指向同一个值，所以往 `to->uses_` 添记录时，正在遍历的 `from->uses_` 安然无恙（我们实测过：删掉 `moved` 拷贝、直接遍历 `from->uses_`，Debug／ASan／UBSan 三构建 71 条断言全过，三幕输出逐位一致）。真正会踩「迭代中修改容器」的写法是：边遍历边从 `from->uses_` 删除记录，或者放宽 `from != to` 让 push 落回自己身上——今天代码里两者都不出现，先拷贝是给将来的改动兜底。这个坑的另一个变体会在第 7 节 mini-DCE 挑战里真实出现：遍历 `nodes_` 的同时删除节点。
 
 再看删除——三条守门规则全部通过之前，一个字都不改：
 
@@ -198,7 +203,7 @@ void Graph::erase_node(Node* n) {
 }
 ```
 
-**一个今天真实踩到的坑**，值得原样记下：v2 的 `topological_order` 用 `vector<char> visited` 按**节点 id 当下标**做标记——只加不删的图里 id 恰好连续，这个假设一直成立。`erase_node` 一来，id 出现空洞，`visited[4]` 在长度 4 的数组上**越界读**。第一次跑第二幕，程序异常终止，最后一个输出是解释器的 `std::invalid_argument: 解释器: %Y 没有数据（输入未绑定？）`——因为 relu 节点被越界读"误判为已访问"，压根没进拓扑序。修复：`visited` 改成 `std::unordered_set<const Node*>`，用指针做键，与 id 是否连续无关。教训写进了源码注释：**新功能（删除）会打破旧代码里"恰好成立"的隐含假设，越早跑真实用例越早暴露**。
+**一个今天真实踩到的坑**，值得原样记下：v2 的 `topological_order` 用 `vector<char> visited` 按**节点 id 当下标**做标记——只加不删的图里 id 恰好连续，这个假设一直成立。`erase_node` 一来，id 出现空洞：第二幕删掉 id 为 1 的 `mm2` 后，剩下节点的 id 是 0、2、3，而 `visited` 的长度取自 `num_nodes()`＝3，relu（id 3）去读 `visited[3]`，在长度 3 的数组上**越界读** 1 字节。第一次跑第二幕（普通 Debug 构建），程序异常终止，最后一个输出是解释器的 `std::invalid_argument: 解释器: %Y 没有数据（输入未绑定？）`——因为 relu 节点被越界读到的垃圾值"误判为已访问"，压根没进拓扑序（这 1 字节紧贴 3 字节堆分配的末尾，开 ASan 一跑一个准——错误五有实测）。修复：`visited` 改成 `std::unordered_set<const Node*>`，用指针做键，与 id 是否连续无关。教训写进了源码注释：**新功能（删除）会打破旧代码里"恰好成立"的隐含假设，越早跑真实用例越早暴露**。
 
 ### 5.3 运行与观察
 
@@ -319,7 +324,7 @@ all 71 assertions passed
 100% tests passed, 0 tests failed out of 1     # UBSan，0.00 sec；main 同样退出码 0
 ```
 
-71 条断言分 13 组：经典图初始账本（16 条）、producer 不受影响、同一节点重复使用（`add(%C,%C)` 两条记录）、多节点共用一个值、`replace_all_uses_of` 搬家与槽位改写、替换后数值等于手算 `2×C1`、erase 三类拒绝（有使用者／图输出／空指针与外图节点）、erase 成功路径（数量、不变量、数值）、replace 三个廉价检查、无使用者的空操作替换、以及第 8／9 天遗风——移动整个 Graph 后账本依然有效。其中**不变量检查**是主角：`use_def_consistent()` 正向数一遍（每个槽在账本里恰有一条记录）、反向对一遍（每条记录的槽确实指回这个值），每次变形后重跑。
+71 条断言分 13 组：经典图初始账本（20 条）、producer 不受影响、同一节点重复使用（`add(%C,%C)` 两条记录）、多节点共用一个值、`replace_all_uses_of` 搬家与槽位改写、替换后数值等于手算 `2×C1`、erase 三类拒绝（有使用者／图输出／空指针与外图节点）、erase 成功路径（数量、不变量、数值）、replace 三个廉价检查、无使用者的空操作替换、以及第 8／9 天遗风——移动整个 Graph 后账本依然有效。其中**不变量检查**是主角：`use_def_consistent()` 正向数一遍（每个槽在账本里恰有一条记录）、反向对一遍（每条记录的槽确实指回这个值），每次变形后重跑。
 
 ### 5.4 修改一个参数再观察
 
@@ -386,20 +391,20 @@ g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src \
 - 现象：`replace: 类型不一致 %C : f32<2x2> vs %X : f32<2x3>`；以及 `replace: from 和 to 是同一个值 %x`。
 - 原因：槽位上的类型契约是算子工厂（第 9 天）立的，替换绕过工厂直接改槽位，必须自己把好这道门，否则 relu 的输入会悄悄变成 `2x3`。
 - 定位：消息带两个值的名字和类型。
-- 修复：换同类型的值；确要变形状就插入 `reshape` 类算子（第 59 天的事）。至于"类型一致但数值不同"能通过检查——那不是 bug，是职责边界，见 5.4 节。
+- 修复：换同类型的值；确要变形状就插入 `reshape` 类算子（第 59 天的事）。至于"类型一致但数值不同"能通过检查——那不是 bug，是职责边界，见 5.4 节。同款边界还有一条：三个廉价检查不含"`from`／`to` 属于本图"——传外图的值进来会直接改写外图节点的槽位和外图值的账本，两张图一起静默损坏（`erase_node` 有这道守门，测试第 12 组验过；`replace` 今天不加：当天全部示例都在单图内，需要时再加、不预支——与"取消输出接口"同一个取舍）。
 
 **错误四：替换后忘删旧节点——僵尸节点（测试开发时真实踩到）**
 
 - 现象：笔者把测试写成"替换后 `%A` 的使用者应为 1"，`CHECK` 当场失败。打印 use 表发现 `matmul%n1` 还在册——`%A` 仍有两个使用者。
 - 原因：`replace_all_uses_of` 只改 `%C2` 的使用者，**不删 `%C2` 的生产者**——节点没死，只是变成了没人用结果的僵尸：不报错、照样打印、照样被拓扑排序执行、白算一次。
 - 定位：use 表里看结果值一栏是否为"（无）"，或者数节点个数没变。
-- 修复：替换后跟着 `erase_node`。MLIR 的 Rewriter 也是这两步（`replaceUses ＋ eraseOp`），分开是有意的：中间可能还要读旧节点。
+- 修复：替换后跟着 `erase_node`。MLIR 的 Rewriter 也是这两步——Value 级的 `replaceAllUsesWith` ＋ `eraseOp`（`mlir::RewriterBase` 没有 `replaceUses` 这个方法；`replaceOp(op, newValues)` 则是合并版，官方文档写明替换的同时擦除原操作）——分开是有意的：中间可能还要读旧节点。
 
 **错误五：erase 之后节点 id 不再连续——越界读（5.2 节详述的真实 bug）**
 
 - 现象：第二幕首次运行异常终止，最后的输出是 `解释器: %Y 没有数据（输入未绑定？）`，可 `%Y` 明明是 relu 的结果。
-- 原因：`topological_order` 沿用 v2 的 `visited[id]` 数组下标假设；删除节点后 id 出现空洞，越界读把 relu 误判为"已访问"，它没进拓扑序，解释器自然算不出 `%Y`。
-- 定位：ASan 也未必抓得住这种"读到了垃圾值"的越界；靠输出倒推——哪个值缺了，谁没进拓扑序。
+- 原因：`topological_order` 沿用 v2 的 `visited[id]` 数组下标假设；删除节点后 id 出现空洞（第二幕剩 id 0、2、3，数组长度 3），relu 读 `visited[3]` 越界，读到的垃圾值把它误判为"已访问"，它没进拓扑序，解释器自然算不出 `%Y`。
+- 定位：开 ASan 一跑一个准——越界那 1 字节紧贴 3 字节堆分配的末尾，正好落在红区，栈顶直接点名 `topological_order` 里的 `visited[n->id()]`（把 v2 的 `visited` 回植到 v3 后以 `-DENABLE_ASAN=ON` 构建实测：连续 4 次运行 4 次命中 `heap-buffer-overflow ... READ of size 1`）。真正"读到垃圾值不报错"的只有不带 ASan 的普通构建（malloc 按分配粒度留了余量），那时靠输出倒推——哪个值缺了，谁没进拓扑序。
 - 修复：`visited` 改用 `unordered_set<const Node*>` 按指针做键，与 id 无关。泛化教训：**加"删除"这类新能力时，排查所有"只加不删时代恰好成立"的隐含假设**（id 连续、下标即位置）。
 
 ## 7. 今日练习
@@ -410,13 +415,13 @@ g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src \
 
 ### 选做挑战
 
-用今天的 API 写一个约 20 行的 mini-DCE：循环删除"无使用者且非图输出"的节点，直到一轮下来一个都删不动（不动点），在"替换后忘删 mm2"的图上跑，看僵尸被清走。两个思考题：为什么必须循环到不动点（提示：构造 `relu(relu(x))`，外层删掉之前内层一直有人用）；今天的算子全是**纯**的（没有副作用），如果有个 `print` 节点，即使没人用它的结果能删吗——第 25 天会正面回答。
+用今天的 API 写一个约 20 行的 mini-DCE：循环删除"无使用者且非图输出"的节点，直到一轮下来一个都删不动（不动点），在"替换后忘删 mm2"的图上跑，看僵尸被清走。动笔前先记一个坑：别在 `for (const std::unique_ptr<Node>& n : g.nodes())` 的循环体里直接 `g.erase_node(n.get())`——`erase_node` 会从 `nodes_` 这个 `std::vector` 里删走元素，被删位置之后的所有迭代器当场失效，这才是货真价实的「迭代中修改容器」（对照 5.2 节：`replace_all_uses_of` 的循环并不踩这条）。稳妥写法：先把节点裸指针拷成一份 `std::vector<Node*>`，再对这份列表循环、对图删除。两个思考题：为什么必须循环到不动点（提示：构造 `relu(relu(x))`，外层删掉之前内层一直有人用）；今天的算子全是**纯**的（没有副作用），如果有个 `print` 节点，即使没人用它的结果能删吗——第 25 天会正面回答。
 
 ## 8. 今日验收
 
 - [ ] 我能不看笔记画出 def 与 use 的三条链（`producer_`、`inputs_`、`uses_`），并说出它们各回答什么问题；
 - [ ] 我能独立从空目录构建 mini-graph-v3，跑通 71 条断言（Debug／ASan／UBSan 三绿），并解释 `use_def_consistent()` 检查的是什么不变量；
-- [ ] 我能说清一条 Use 记录为什么必须带槽位（`add(%C, %C)` 反例），以及 `replace_all_uses_of` 为什么先拷贝账本再遍历；
+- [ ] 我能说清一条 Use 记录为什么必须带槽位（`add(%C, %C)` 反例），以及循环里往 `to->uses_` 添记录为什么不会弄坏正在遍历的 `from->uses_`（`from != to` 已排除；先拷贝账本只是防御性兜底）；
 - [ ] 我能预测"替换后忘了 erase"和"把 `%bias` 换成数值不同的同类型常量"分别会发生什么（僵尸节点／数字变化），并用 use 表和解释器验证；
 - [ ] 我能定位今天的五类错误：删仍有使用者、删图输出、类型不一致替换、僵尸节点、erase 后 id 不连续；
 - [ ] 我保存了 mini-graph-v3 工程、71 条断言测试、三个 bugs 反面教材和必做练习的预测纸。
@@ -425,6 +430,8 @@ g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src \
 
 今天的核心动作是把"谁在用这个值"从全图扫描变成账本直读：`Value` 新增 `uses_`，每条 Use 记录是（使用者节点， 槽位）二元组，登记、注销、搬家全部由 `Graph` 独占执行，一条不变量（每个槽位恰好对应账本里一条记录）贯穿始终并由测试机器盯着。`replace_all_uses_of` ＋ `erase_node` 两步走，预演了第 26 天 CSE 的核心动作——两个一模一样的 matmul 合并成一个，解释器数字一字不差；同时第三幕证明了账本只保证"改全"，不保证"等价"，该不该换是 Pass 的判断。五个常见错误里最值钱的是两个真实踩到的坑：僵尸节点（替换后忘删）和 erase 打破"id 当下标"的隐含假设。
 
-明天第 11 天：Visitor 与扩展方式。今天 `uses_to_string()` 里又写了一遍 `switch (kind)`——每新增一种算子，所有 switch 都要跟着改，第 14 天复盘加 `Mul` 时这个账会算得更清楚。明天比较 `switch`、动态分发（虚函数 Visitor）和 CRTP 的修改范围与运行代价，回答"当前这个规模选哪种分发最划算"。
+明天第 11 天：Visitor 与扩展方式。今天 `uses_to_string()` 打印 use 表时，又把"kind 转成名字"的逻辑借了一遍 `op_name()`——它自己没写任何 `switch`，新增算子也无需改它；但 `OpKind.h` 的 `op_name()` 和 `Interpreter::run()` 里两个 kind 分发的 `switch`，每新增一种算子都得跟着改，第 14 天复盘加 `Mul` 时这个账会算得更清楚。明天比较 `switch`、动态分发（虚函数 Visitor）和 CRTP 的修改范围与运行代价，回答"当前这个规模选哪种分发最划算"。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

@@ -1130,7 +1130,7 @@ def demo():
     feed = {"%x": -0.0}
     strict, loose, (o1, d1), (o2, d2) = strict_same_behavior(
         Graph(SIGNED_ZERO_GRAPH), g_off, feed)
-    print("  喂 %x = -0.0（IEEE 754：-0.0 + 0.0 = +0.0，符号位丢失）：")
+    print("  喂 %x = -0.0（IEEE 754 默认舍入 roundTiesToEven：-0.0 + 0.0 = +0.0，符号位丢失）：")
     print(f"    原图（不折）：      %d = -0.0 + 0.0 = {o1[0]:+}，位级 {f64_bits(o1[0])}")
     print(f"    改写图（折成 %x）：output = {o2[0]:+}，位级 {f64_bits(o2[0])}")
     print(f"    严格对照（位级）：{'一致 ✓' if strict else '不一致 ✗——符号位丢了，这次优化非法'}")

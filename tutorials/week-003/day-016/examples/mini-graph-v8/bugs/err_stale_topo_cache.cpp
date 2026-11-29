@@ -49,10 +49,10 @@ int main() {
     std::printf("Pass 删除死节点 dead%%n%lld 后，图里剩 %lld 个节点——但缓存的时间表没重排\n",
                 dead_id, static_cast<long long>(g.num_nodes()));
 
-    // 调度器继续用旧时间表——第 5 项指向已经归还的节点。
+    // 调度器继续用旧时间表——第 4 项指向已经归还的节点。
     std::printf("调度器按旧时间表执行:\n");
     for (std::size_t i = 0; i < schedule.size(); ++i) {
-        const Node* n = schedule[i];  // ← i == 4 时是悬垂指针
+        const Node* n = schedule[i];  // ← i == 3 时是悬垂指针（第 4 步，relu%n4 已被删）
         std::printf("  step %zu: %s%%n%lld writes %%%s\n", i + 1,
                     op_name(n->kind()).c_str(), static_cast<long long>(n->id()),
                     n->result()->name().c_str());  // ASan 在这里开火

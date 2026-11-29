@@ -21,8 +21,11 @@ static int read_at(const std::vector<int>& storage, const TensorDesc& d,
 
 static void dump_2d(const char* name, const TensorDesc& d, const std::vector<int>& storage) {
     std::printf("%s：shape=(%lld,%lld) strides=(%lld,%lld) offset=%lld dtype=int32\n",
-                name, d.shape()[0], d.shape()[1], d.strides()[0], d.strides()[1],
-                d.storage_offset());
+                name, static_cast<long long>(d.shape()[0]),
+                static_cast<long long>(d.shape()[1]),
+                static_cast<long long>(d.strides()[0]),
+                static_cast<long long>(d.strides()[1]),
+                static_cast<long long>(d.storage_offset()));
     for (std::int64_t i = 0; i < d.shape()[0]; ++i) {
         for (std::int64_t j = 0; j < d.shape()[1]; ++j) {
             std::int64_t off = d.element_offset({i, j});

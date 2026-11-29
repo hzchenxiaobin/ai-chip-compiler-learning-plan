@@ -5,10 +5,11 @@
 #include <utility>
 
 Tensor::Tensor(TensorDesc desc, Buffer storage) {
-    // 先检查、后转移：check_fit 抛异常时，desc / storage 还是完好的按值实参，
-    // 成员 desc_ / storage_ 仍是默认的空状态——对象“从未碰过资源”（强异常保证）。
-    // 反过来（先 move 进成员再检查）也不会泄漏——unique_ptr 成员在栈展开时自动释放
-    // ——但调用方传进来的参数已经被搬空，只算弱保证。两种写法的差别，正文 3.3 节展开。
+    // 顺序纪律：会抛的 check_fit 排在动成员之前——检查失败时成员 desc_ / storage_
+    // 仍是默认的空状态，对象从未开始组装。注意：按值形参在调用边界就完成初始化，
+    // 具名实参经 std::move 传入，在函数体开跑前就已被搬空；反过来（先 move 进成员
+    // 再检查）也不会泄漏——形参与已构造的成员都在栈展开时自动析构。两种顺序下
+    // 调用方可观察的结果完全相同；什么时候顺序才真正要紧，第 6 天 3.3 节展开。
     check_fit(desc, storage);
     desc_ = std::move(desc);          // TensorDesc 是纯值类型，这一步便宜
     storage_ = std::move(storage);    // Buffer 换主人，字节一比特不动

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800" viewBox="0 0 1000 800">
 <rect x="0" y="0" width="1000" height="800" fill="#FDFBF4"/>
-<text x="500.0" y="36.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="23" fill="#3A322A" text-anchor="middle" font-weight="bold">verify_graph 的两层检查：先结构后语义，kind 必须查在分发之前</text>
+<text x="500.0" y="36.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="23" fill="#3A322A" text-anchor="middle" font-weight="bold">verify_graph 的四层检查：先结构后语义，kind 必须查在分发之前</text>
 <text x="500.0" y="61.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="13.5" fill="#3A322A" text-anchor="middle">结构层不过关的节点跳过语义检查；所有检查只往报告里记一笔，不抛异常、不改图、不碰可疑指针</text>
 <path d="M 75.2 92.8 L 120.8 90.6 L 197.6 92.9 L 211.0 97.8 L 210.8 111.2 L 211.8 130.6 L 196.7 137.1 L 119.0 139.2 L 73.9 135.6 L 61.6 132.7 L 59.0 109.7 L 61.5 97.1 Z" fill="#FFFFFF" stroke="none"/>
 <path d="M 72.7 91.6 L 121.1 90.2 L 198.1 93.5 L 210.4 98.4 L 211.2 111.1 L 211.2 130.7 L 198.4 138.6 L 118.7 139.5 L 73.5 136.0 L 59.7 130.0 L 61.0 110.6 L 59.8 99.8 Z" fill="none" stroke="#3A322A" stroke-width="2.40" stroke-linecap="round" stroke-linejoin="round"/>

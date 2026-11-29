@@ -9,7 +9,7 @@
 
 复盘日要解决的是一个非常具体、也很丢人的问题：**六天下来认识了 30 多个名词——Operation、Operand、Result、SSA、Region、Block、BlockArgument、Terminator、Type、Attribute、Dialect、ConversionTarget……但如果现在合上所有资料，扔给你一段从没见过的 MLIR，你能不能不卡壳地说出每个词是什么、谁定义它、谁使用它？**说不出来，这六天就只是"见过"；说得出来，第 6 周动手定义 `mini` Dialect 时才有地基。
 
-贯穿全文的是一份**期末考卷** `code/week5_exam.mlir`——一个函数 `clamped_dot`，干的事是"把张量每个元素加上 bias、负数夹成 0（ReLU 核心）、循环累加求和"。这正是最终项目 MatMul＋Bias＋ReLU 的**单函数微缩版**，而且恰好把第 5 周七种零件全部装进 13 行 IR 里：
+贯穿全文的是一份**期末考卷** `code/week5_exam.mlir`——一个函数 `clamped_dot`，干的事是"把张量每个元素加上 bias、负数夹成 0（ReLU 核心）、循环累加求和"。这正是最终项目 MatMul＋Bias＋ReLU 的**单函数微缩版**，而且恰好把第 5 周七种零件全部装进 16 行、13 个 op 的 IR 里：
 
 ```mlir
 module {
@@ -63,7 +63,9 @@ module {
 | **Attribute** | 挂在 **op** 身上的编译期常量铭牌 | Day 32 | pretty 可见 6 处＋隐藏 3 处（fastmath） |
 | **Dialect** | op／Type／Attribute 的命名空间＋注册表 | Day 33（Day 34 实战） | 5 家：builtin、func、arith、scf、tensor |
 
-一个类比把七个零件串起来：**Operation 是砖，Value 是流经砖之间的水流，Region／Block 是房型（客厅里还能砌套间，套间里再砌——套娃无底），Type 是贴在水管上的标签，Attribute 是砖出厂时烧在侧面的铭牌，Dialect 是每块砖的户口——户籍科（注册表）没登记的砖，工地门都不让进。**对应到技术上是：Operation 通过操作数引用 Value、通过结果定义 Value（use-def 链就长在这两条边上）；Operation 持有 Region，Region 装 Block，Block 里装的还是 Operation——`module`→`func.func`→`scf.for` 三层套娃在考卷里真实存在；`tensor<4xf32>` 长在 `%x` 身上而 `value = 0.0` 挂在 `arith.constant` 身上；`arith.addf` 的姓 `arith` 由 Dialect 命名空间提供，`mlir-cpu-runner` 这种只注册了 llvm 方言的工具遇到别的姓连解析都不行。**类比的边界**：户口（Dialect）不是"永久居留权"——Day 33 的五级台阶证明住户会搬家（linalg 退场、memref 进场），每次 Lowering 都是一次整体户口迁移，这是普通"户籍"类比覆盖不了的。
+**五件套之外的第六格**：官方语言参考里 Operation 的完整构件是操作数、结果、属性、区域，再加 **successors（后继块）**——考卷里没有 op 用到这一格，所以"五件套"是考卷的准确画像。降到 CFG 层（必做练习(1)）就能见到它：`cf.br ^bb1(%6, %5 : index, f32)` 的 `^bb1` 就存在第六格里（generic form 印成 `"cf.br"(…)[^bb1]`，后继块在方括号中）；尾部那对值在数据结构上仍是 `cf.br` 的操作数，语义上则是**传给后继块块参数的实参**——标注时别把它们当成普通的数据流操作数。
+
+一个类比把七个零件串起来：**Operation 是砖，Value 是流经砖之间的水流，Region／Block 是房型（客厅里还能砌套间，套间里再砌——套娃无底），Type 是贴在水管上的标签，Attribute 是砖出厂时烧在侧面的铭牌，Dialect 是每块砖的户口——户籍科（注册表）没登记的砖，工地门都不让进。**对应到技术上是：Operation 通过操作数引用 Value、通过结果定义 Value（use-def 链就长在这两条边上）；Operation 持有 Region，Region 装 Block，Block 里装的还是 Operation——`module`→`func.func`→`scf.for` 三层套娃在考卷里真实存在；`tensor<4xf32>` 长在 `%x` 身上而 `value = 0.0` 挂在 `arith.constant` 身上；`arith.addf` 的姓 `arith` 由 Dialect 命名空间提供，`mlir-cpu-runner` 这种除恒在的 builtin 外只注册了 llvm 方言的工具遇到别的姓连解析都不行。**类比的边界**：户口（Dialect）不是"永久居留权"——Day 33 的五级台阶证明住户会搬家（linalg 退场、memref 进场），每次 Lowering 都是一次整体户口迁移，这是普通"户籍"类比覆盖不了的。
 
 ### 3.2 灵魂一问：为什么 MLIR 不只是一个新的文本格式？
 
@@ -71,7 +73,7 @@ module {
 
 **证据一：同一棵树，多张照片**。`mlir-opt-18 --mlir-print-op-generic` 把考卷打印成"机器味"的 generic form——`%sum = scf.for …` 变成 `"scf.for"(%1, %2, %3, %0) ({…})`，所有括号结构、块参数、属性全部现形（5.2 节有完整真实输出）。同一段程序、两种打印，说明 pretty form 那种"好看"的写法不是本体，只是打印机的一种排版选择。如果 MLIR 是文本格式，"换个打印开关程序就变了"就说不通了。
 
-**证据二：语法是活的，能注册生长**。Day 34 的 `standalone-opt` 原本不认识 `standalone.foo`——注册 Standalone Dialect 之后，同样的工具立刻认识新"词汇"、能 round-trip、能跑 `standalone-switch-bar-foo` 这种新 Pass。本机 `mlir-opt-18 --show-dialects` 实测注册了 **46 个方言**，而 Day 29 的探针（`Dialect 'func' not found`）和 5.3 节的两个探针都证明：**注册表决定谁能被解析**。一个固定的文本格式（比如 JSON 的语法）不可能自己长出新单词；MLIR 可以，因为"语法"只是每个方言自带的一套打印／解析回调，挂在数据结构上。
+**证据二：语法是活的，能注册生长**。Day 34 的 `standalone-opt` 原本不认识 `standalone.foo`——注册 Standalone Dialect 之后，同样的工具立刻认识新"词汇"、能 round-trip、能跑 `standalone-switch-bar-foo` 这种新 Pass。本机 `mlir-opt-18 --show-dialects` 实测注册了 **44 个方言**，而 Day 29 的探针（`Dialect 'func' not found`）和 5.3 节的两个探针都证明：**注册表决定谁能被解析**。一个固定的文本格式（比如 JSON 的语法）不可能自己长出新单词；MLIR 可以，因为"语法"只是每个方言自带的一套打印／解析回调，挂在数据结构上。
 
 **证据三：还有第二种序列化——bytecode**。`mlir-opt-18 --emit-bytecode` 把同一棵树写成二进制（文件头 4 个字节 `4D 4C EF 52`，即 `MLïR` 魔数），`mlir-opt-18` 读回来打印，与文本版 **diff 逐行一致**（本机实测，见 5.3 节彩蛋）。如果 MLIR"是"一种文本格式，第二种序列化从何谈起？
 
@@ -81,7 +83,7 @@ module {
 
 概念盘点之后，缺的是一张把"谁持有谁"画清楚的合体照——这也是计划要求的**一页 MLIR 概念图**（今日产出之一）。
 
-![一页 MLIR 概念图：左列套娃链（module→Region①→Block→func.func→Region②→入口Block→scf.for→Region③→循环体块）；中央 Operation 五件套（名字/操作数/属性/区域/结果）向四方辐射：名字连 Dialect 户口本与 46 方言注册表、属性连 Attribute 铭牌、区域连 Region/Block 桥、操作数与结果经虚线连到 SSA Value 带；底部是同一棵树的三张照片 pretty/generic/bytecode](images/02-concept-map.svg)
+![一页 MLIR 概念图：左列套娃链（module→Region①→Block→func.func→Region②→入口Block→scf.for→Region③→循环体块）；中央 Operation 五件套（名字/操作数/属性/区域/结果）向四方辐射：名字连 Dialect 户口本与 44 方言注册表、属性连 Attribute 铭牌、区域连 Region/Block 桥、操作数与结果经虚线连到 SSA Value 带；底部是同一棵树的三张照片 pretty/generic/bytecode](images/02-concept-map.svg)
 
 **图 2**：这是第 5 周七种零件的合体照，看五个要点：
 
@@ -110,7 +112,7 @@ tutorials/week-005/day-035/
     └── run_all.sh                 ← 一键重放：标注判卷＋降级＋JIT＋三个探针＋bytecode 彩蛋
 ```
 
-命令统一在 `tutorials/week-005/day-035/` 目录下执行；本机环境 Ubuntu 20.04（aarch64）、LLVM 18.1.8（`mlir-opt-18`／`mlir-cpu-runner-18`），与 Day 29 记录一致。**以下输出均为 2026-11-12 在本机的真实运行结果**，可用 `bash code/run_all.sh` 一键重放。
+命令统一在 `tutorials/week-005/day-035/` 目录下执行；本机环境 Ubuntu 20.04（aarch64）、LLVM 18.1.8（`mlir-opt-18`／`mlir-cpu-runner-18`），与 Day 29 记录一致。**以下输出均为 2026-11-29 在本机的真实运行结果**，可用 `bash code/run_all.sh` 一键重放。
 
 ### 5.2 闭卷标注：先自己答，再用 generic form 判卷
 
@@ -237,10 +239,10 @@ $ mlir-cpu-runner-18 /tmp/day035/s3.mlir --entry-point-result=i32
 **彩蛋（也是证据三的现场）**：bytecode 序列化。`run_all.sh` 末尾执行 `mlir-opt-18 code/week5_exam.mlir --emit-bytecode`，本机真实输出：
 
 ```text
-文本 548 字节 vs bytecode 562 字节；两种序列化读回后打印完全一致
+文本 548 字节 vs bytecode 571 字节；两种序列化读回后打印完全一致
 ```
 
-（bytecode 比 548 字节的文本还大一点，因为它把源文件路径记进了 Location——大小不是重点，重点是**同一棵树确实有两种序列化**。）
+（bytecode 会把源文件的**绝对路径**记进 Location，所以它的大小随考卷所在目录变化——在本仓库路径下发射得 571 字节，把考卷复制到更短路径下发射则不到 548 字节；你的数字和这里不同属正常。大小不是重点，重点是**同一棵树确实有两种序列化**。）
 
 ### 5.4 修改一个参数再观察：换 bias
 
@@ -265,7 +267,7 @@ $ mlir-cpu-runner-18 /tmp/day035/bias2.llvm.mlir --entry-point-result=i32
 **错误二：降级管道漏了 `--finalize-memref-to-llvm`**（真实触发）。
 
 - **现象**：`mlir-opt` 正常退出（exit 0），JIT 阶段报 `error: Dialect 'memref' not found for custom op 'memref.global'`，后面跟一句 `could not parse the input IR`。
-- **原因**：memref 的住户（global／load／store）没搬进 llvm 方言，而 `mlir-cpu-runner` 只注册了 llvm 方言——门口验户口，直接不认识。
+- **原因**：memref 的住户（global／load／store）没搬进 llvm 方言，而 `mlir-cpu-runner` 除恒在的 builtin 方言外只注册了 llvm 方言——门口验户口，别的姓直接不认识。
 - **定位**：错误发生在 JIT 的**解析阶段**，不是执行阶段；"exit 0"只说明上一级工具跑完了，不代表转换闭合（Day 33 踩过同款坑）。
 - **修复**：补上 `--finalize-memref-to-llvm`。**复盘视角**：这是注册表规则（图 2 右上格）在执行器门口的再现。
 
@@ -282,11 +284,11 @@ $ mlir-cpu-runner-18 /tmp/day035/bias2.llvm.mlir --entry-point-result=i32
 
 ### 必做练习
 
-(1) **块级闭卷**：对 5.3 节 s2 的输出（`mlir-opt-18 code/week5_exam.mlir --convert-scf-to-cf`）做块级标注——每个 Block 的块参数、终结符、前驱集合，以及 `^bb2` 末尾那条 `cf.br ^bb1(%6, %5 : index, f32)` 带的值各自对应循环头块的哪个块参数；(2) **预测再验证**：把 bias 改成 `-0.5`，**先写下你预测的 JIT 输出**（用一行算式说明），再跑降级管道验证。预期产出：一份手写块级标注＋一份"预测 vs 实测"记录。
+(1) **块级闭卷**：对考卷单独跑 `--convert-scf-to-cf` 的输出（`mlir-opt-18 code/week5_exam.mlir --convert-scf-to-cf`，即 `run_all.sh` 第 4/8 步打印的那份）做块级标注——每个 Block 的块参数、终结符、前驱集合，以及 `^bb2` 末尾那条 `cf.br ^bb1(%6, %5 : index, f32)` 带的值各自对应循环头块的哪个块参数；(2) **预测再验证**：把 bias 改成 `-0.5`，**先写下你预测的 JIT 输出**（用一行算式说明），再跑降级管道验证。预期产出：一份手写块级标注＋一份"预测 vs 实测"记录。
 
 ### 选做挑战
 
-(1) **考卷扩容**：把考卷改成 `tensor<8xf32>`（`%c4` 改 8、`@main` 的数据补到 8 个），先预测输出再验证——体会"改 Shape 是结构改动、改 bias 是数据改动"的差别；(2) **注册表点名**：跑 `mlir-opt-18 --show-dialects`（本机 46 家），数数你已经亲手用过几家（提示：本周至少用过 arith、builtin、cf、func、llvm、memref、scf、tensor 这 8 家）；(3) 用 `--emit-bytecode` 做 round-trip，并向别人解释为什么这个实验恰好证明"文本只是视图"。
+(1) **考卷扩容**：把考卷改成 `tensor<8xf32>`（`%c4` 改 8、`@main` 的数据补到 8 个），先预测输出再验证——体会"改 Shape 是结构改动、改 bias 是数据改动"的差别；(2) **注册表点名**：跑 `mlir-opt-18 --show-dialects`（本机 44 家），数数你已经亲手用过几家（提示：本周至少用过 arith、builtin、cf、func、llvm、memref、scf、tensor 这 8 家）；(3) 用 `--emit-bytecode` 做 round-trip，并向别人解释为什么这个实验恰好证明"文本只是视图"。
 
 ## 8. 今日验收
 
@@ -299,5 +301,6 @@ $ mlir-cpu-runner-18 /tmp/day035/bias2.llvm.mlir --entry-point-result=i32
 
 ## 9. 一句话总结与明天预告
 
-今天的问题是"六天学的零件能不能脱稿拼成整机"；机制上要记住的是一页概念图的三句话——**五件套是中心（操作数读值、结果定义值），Region→Block→Operation 首尾相接构成套娃，Dialect 是让一切可扩展的户口本＋注册表**；实践上用考卷 `clamped_dot` 走了"闭卷标注→generic form 判卷→四级台阶降级→JIT 真跑"的完整闭环；验证方式是机器数数（9 种 13 个 op）、终端里真实的 `5` 和 `8`，以及 bytecode 读回与文本版 diff 一致。明天（Day 36）开第 6 周：创建独立的 `mini` Dialect 工程——概念图里 Dialect 那一格，从"认得 46 家户口"变成"自己开一家"：Standalone 工程结构、TableGen 生成代码、构建依赖，都是为你自己的 `arith.addf` 递交出生申请。
+今天的问题是"六天学的零件能不能脱稿拼成整机"；机制上要记住的是一页概念图的三句话——**五件套是中心（操作数读值、结果定义值），Region→Block→Operation 首尾相接构成套娃，Dialect 是让一切可扩展的户口本＋注册表**；实践上用考卷 `clamped_dot` 走了"闭卷标注→generic form 判卷→四级台阶降级→JIT 真跑"的完整闭环；验证方式是机器数数（9 种 13 个 op）、终端里真实的 `5` 和 `8`，以及 bytecode 读回与文本版 diff 一致。明天（Day 36）开第 6 周：创建独立的 `mini` Dialect 工程——概念图里 Dialect 那一格，从"认得 44 家户口"变成"自己开一家"：Standalone 工程结构、TableGen 生成代码、构建依赖，都是为你自己的 `arith.addf` 递交出生申请。
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

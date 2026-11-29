@@ -4,7 +4,7 @@
 // 于是 g = lower_model_to_graph(m2)（移动赋值：旧图的 unique_ptr 名单
 // 先析构、再接新名单——第 8 天的房产证换主人）。然后还想用旧指针……
 // 现象（分构建）：
-//   ASan 构建：heap-use-after-free READ of size 32，释放栈一路指到
+//   ASan 构建：heap-use-after-free READ of size 2，释放栈一路指到
 //   unique_ptr<Value> 的析构（发生在 Graph 的移动赋值里）；
 //   普通构建：未定义行为，可能打印出垃圾名字，也可能碰巧「正常」。
 // 第 8 天的借用规则在今天的 API 上原样成立：主人要活得比引用久——

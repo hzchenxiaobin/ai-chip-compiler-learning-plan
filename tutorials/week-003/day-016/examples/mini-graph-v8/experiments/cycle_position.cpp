@@ -47,7 +47,7 @@ Graph build_chain(int anchor) {
 }  // namespace
 
 int main() {
-    std::printf("环长固定 3，位置后移一格——已剥的前缀变短、卡住的名单变长\n\n");
+    std::printf("环长固定 3，位置前移一格——已剥的前缀变短、卡住的名单变长\n\n");
     std::printf("  环位置   环路径                                          已剥  卡住  波数\n");
 
     const int anchors[] = {-1, 2, 1, 0};

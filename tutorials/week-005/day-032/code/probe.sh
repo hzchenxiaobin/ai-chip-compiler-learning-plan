@@ -20,7 +20,7 @@ echo "======== 实验④ 动态维：tensor.dim 与 mixed 维度 ========"
 run mlir-opt-18 dyn_dims.mlir
 run mlir-opt-18 dyn_dims.mlir --mlir-print-op-generic
 
-echo "======== 实验⑤ --canonicalize：9 条折成 1 条（常量住在属性里的收益） ========"
+echo "======== 实验⑤ --canonicalize：10 条折成 1 条常量＋return（常量住在属性里的收益） ========"
 run mlir-opt-18 fold_demo.mlir --canonicalize
 
 echo "======== 实验⑥ JIT：亲手展开成标量循环，打印 13 ========"

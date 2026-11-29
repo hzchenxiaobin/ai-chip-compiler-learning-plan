@@ -16,8 +16,8 @@ public:
     virtual void visit_relu(const Node& n) = 0;
 };
 
-// 唯一的 kind → visit 分发入口。整个工程只有这一个 switch 负责
-// 「按算子类型选动作」的分发（op_name 的 switch 只是把枚举变字符串）。
+// 唯一的 kind → visit 分发入口：kind 对应哪个 visit_xxx，全工程只写
+// 在这一处（op_name／Interpreter／bench 的 kind switch 各做各的事）。
 // 故意不写 default：
 //   1) -Wswitch 会在新增算子、忘记加 case 时报警；
 //   2) 一旦给 NodeVisitor 补上新的纯虚 visit_xxx，所有漏实现的

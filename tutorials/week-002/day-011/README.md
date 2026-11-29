@@ -1,6 +1,6 @@
 # 第 11 天：Visitor 与扩展方式——把"按算子选动作"收拢到一处
 
-> **今日目标**：能说清 Visitor（访问者）、动态分发和 CRTP 各自解决什么问题、各付出什么代价；亲手把 mini-graph 升级到 v4——`NodeVisitor` 接口 ＋ 全工程唯一的 `apply_visitor` 分发入口，`to_string()` 重构后输出与 v3 一字不差，再用两个全新的只读访问者体验"只加不改"；最后用一个真实编译实验回答"新增一种算子，谁替你抓住漏改"，并用 1000 万次分发的计时数据回答"动态分发到底贵多少"。
+> **今日目标**：能说清 Visitor（访问者）、动态分发和 CRTP 各自解决什么问题、各付出什么代价；亲手把 mini-graph 升级到 v4——`NodeVisitor` 接口 ＋ 全工程唯一的 `kind→visit` 分发入口 `apply_visitor`，`to_string()` 重构后输出与 v3 一字不差，再用两个全新的只读访问者体验"只加不改"；最后用一个真实编译实验回答"新增一种算子，谁替你抓住漏改"，并用 1000 万次分发的计时数据回答"动态分发到底贵多少"。
 > **预计时间**：学习 40 分钟 ＋ 实践 50 分钟
 > **前置准备**：第 9 天教程（四种算子工厂、`OpKind` 枚举、文本 IR）、第 10 天教程（use-def 账本、`replace_all_uses_of`／`erase_node`）。构建环境同前（CMake ≥ 3.16、Ninja、g++ 或 clang++）。
 > **今日产出**：`mini-graph-v4` 工程（`NodeVisitor` 分发框架 ＋ 两个新访问者 ＋ 71＋44 条断言三构建全绿）；一个可重复运行的"新增 Mul"对照实验（`experiments/`）；一张分发机制图（正文图 2）；一张 switch 与 Visitor 的对照实验图（正文图 3）；一段"当前为什么选虚函数分发"的说明（正文 3.4 节）。
@@ -18,7 +18,7 @@
 %bias（constant%n0）────┘
 ```
 
-今天想对它做三件彼此独立的事：打印文本 IR（每种算子的行格式不同）、打一张"算子名片"（每种算子一句话介绍）、数一数每种算子各几个。在 v3 的世界里，这意味着三段各自带 `if/else` 或 `switch` 的循环，分别写进 `Graph.cpp`、一个新文件和 `main.cpp`。更糟的在第 14 天：复盘时要新增 `Mul` 算子，届时**每一段这样的代码都要记得回来改**——漏掉任何一处，编译照样通过，错误潜伏到运行期（今天 5.4 节的实验会真实演示漏改的后果：节点从 IR 里悄悄消失，解释器静默输出全 0）。
+今天想对它做三件彼此独立的事：打印文本 IR（每种算子的行格式不同）、打一张"算子名片"（每种算子一句话介绍）、数一数每种算子各几个。在 v3 的世界里，这意味着三段各自带 `if/else` 或 `switch` 的循环，分别写进 `Graph.cpp`、一个新文件和 `main.cpp`。更糟的在第 14 天：复盘时要新增 `Mul` 算子，届时**每一段这样的代码都要记得回来改**——漏掉任何一处，编译照样通过，错误潜伏到运行期（第 6 节的 bugs 反面教材会真实演示漏改的后果：节点从 IR 里悄悄消失，解释器静默输出全 0——图 3 左卡记着这笔账）。
 
 所以今天的目标一句话：**把"按算子选动作"的分发收拢到一个入口，把"做什么"留给可以无限新增的访问者**——新增行为只加文件、不改旧代码；新增算子时，让编译器逐个点名该改的地方。
 
@@ -49,7 +49,7 @@
 
 **动态分发（dynamic dispatch）**指"调用哪个函数"要到运行期才能决定。C++ 的实现是**虚函数**：每个多态类有一张**虚表（vtable）**——函数指针数组；每个对象藏一个虚表指针（vptr）。调用 `v.visit_matmul(n)` 时，编译器生成的代码是"取 v 的 vptr → 取虚表里对应槽位的指针 → 间接调用"。代价有两项：一次额外的指针跳转（可能多一次 cache miss），以及**编译器看不清调用目标，无法内联**。反过来，直接调用（如普通函数、`switch` 里直插的代码）在 `-O2`／`-O3` 下常被内联甚至整段优化掉。
 
-今天真实测了这笔账（细节见 5.4 节）：Debug 构建下 visitor 比 switch 慢约 1.26 倍（36.17 vs 28.65 ns／次），Release（-O3）下差距缩小到 1.16 倍（8.05 vs 6.95 ns／次）。按绝对值说，一次虚调用贵 1～2 ns；一次 Pass 遍历几百到几万个节点，总代价在微秒级——对编译器完全无感。**结论先放在这里：这个量级的代价，换"新增算子必被编译器点名"，是划算的。**
+今天真实测了这笔账（细节见 5.4 节）：Debug 构建下 visitor 比 switch 慢约 1.26 倍（36.17 vs 28.65 ns／次），Release（-O3）下差距缩小到 1.16 倍（8.05 vs 6.95 ns／次）。按绝对值说，一次虚调用在 Release 下贵 1～2 ns（未优化的 Debug 构建差距约 7 ns：36.17−28.65）；一次 Pass 遍历几百到几万个节点，总代价在微秒级——对编译器完全无感。**结论先放在这里：这个量级的代价，换"新增算子必被编译器点名"，是划算的。**
 
 ### 3.3 CRTP：零开销的另一个极端
 
@@ -82,26 +82,26 @@ public:
 | 虚函数 Visitor | 运行期 | 新增一个派生类，**零改动** | `-Wswitch` 警告 ＋ 抽象类**编译错误点名** | 行为频繁新增的遍历 |
 | CRTP | 编译期 | 新增一个派生类 | 每种组合实例化，编译变慢 | 类型编译期已知、追求零开销 |
 
-当前项目每种算子一个类、运行期才拿到节点、访问者会越来越多——虚函数 Visitor 是唯一同时满足"运行期可选动作"和"编译期抓漏"的选项；多花的每秒几十纳秒，换来的是第 12 天 Verifier、第 22 天 Pass 可以放心地只加文件。等哪天真的出现"每节点都要分发且在热循环里"，再回到这张表重新选（那时的答案可能是 MLIR 式的 CRTP ＋ 类型 ID）。
+当前项目不为每种算子派生类（一个 `Node` 类 ＋ kind 枚举）、运行期才拿到节点、访问者会越来越多——虚函数 Visitor 是唯一同时满足"运行期可选动作"和"编译期抓漏"的选项；多花的每秒几十纳秒，换来的是第 12 天 Verifier、第 22 天 Pass 可以放心地只加文件。等哪天真的出现"每节点都要分发且在热循环里"，再回到这张表重新选（那时的答案可能是 MLIR 式的 CRTP ＋ 类型 ID）。
 
 ## 4. 图解核心机制
 
 ![apply_visitor 的分发机制：一个入口、三类访问者、双保险](images/02-visitor-dispatch-mechanism.svg)
 
-**图 2**：从左往右看一次分发的旅程。左卡是只读的 `Node`——它自己没有任何虚函数；中卡是 `apply_visitor`，全工程唯一的分发 `switch`，**故意不写 `default`**；右卡是运行期的虚表查询——`v` 的静态类型是 `NodeVisitor&`，动态类型是谁，编译期不知道，虚表说了算。下半部分是三类真实访问者：同一个接口、三种用途，库文件一行不改。
+**图 2**：从左往右看一次分发的旅程。左卡是只读的 `Node`——它自己没有任何虚函数；中卡是 `apply_visitor`，`kind → visit_xxx` 的对应关系只写在这一处（`Interpreter::run`、`bench_switch` 里也有按 kind 选动作的 switch，但那是各干各的活、不经由访问者），**故意不写 `default`**；右卡是运行期的虚表查询——`v` 的静态类型是 `NodeVisitor&`，动态类型是谁，编译期不知道，虚表说了算。下半部分是三类真实访问者：同一个接口、三种用途，库文件一行不改。
 
 按图核对四个要点：
 
 1. **一个入口**：`kind → visit_xxx` 的对应关系只写在 `apply_visitor` 一处。新增访问者不需要知道这个 switch 存在；
 2. **故意不写 `default`**：`-Wswitch`（包含在 `-Wall` 里）会在枚举新增值而 switch 漏 case 时报警——不写 `default` 就是不给编译器"闭嘴"的借口；
 3. **纯虚接口的第二道保险**：将来给 `NodeVisitor` 补第五个纯虚 `visit_mul`，所有没实现的访问者立刻变成抽象类、无法创建对象，编译器逐个点名——修改清单自动生成；
-4. **只读性由类型保证**：接口只给 `const Node&`，访问者拿不到任何写入口；想改图必须走 `Graph` 的 `replace`／`erase`（第 10 天的入口）。对照 MLIR 的 `Operation::walk` 和 LLVM 的 `InstVisitor`，"遍历只读、修改走 Rewriter"是同一个分工。
+4. **只读性由类型保证**：接口只给 `const Node&`，访问者拿不到任何写入口；想改图必须走 `Graph` 的 `replace`／`erase`（第 10 天的入口）。这条纪律其实比真实框架更严：MLIR 的 `Operation::walk` 回调拿到的是可变的 `Operation*`（头文件注释甚至允许在 post-order 遍历中擦除节点），LLVM 的 `InstVisitor` 各 `visitXXX` 接收的也是非 const 的 `Instruction&`——两者都不是只读遍历；MLIR 的硬规矩在另一处：模式重写时结构性修改必须走 `PatternRewriter`（第 22 天会再遇到它）。
 
 ## 5. 动手实践：升级到 mini-graph-v4，实测两种分发
 
 > 本节所有命令与输出都在这台机器上真实执行过：
 > Linux aarch64（Ubuntu 20.04）· g++ 9.4.0 · CMake 3.20.5 · Ninja 1.10.0。
-> 完整工程在本仓库 `tutorials/week-002/day-011/examples/mini-graph-v4/`，由第 10 天的 v3 复制而来（`Value`／`Node`／`Graph`／`Interpreter` 原样），机制上的改动是下文的三处。
+> 完整工程在本仓库 `tutorials/week-002/day-011/examples/mini-graph-v4/`，由第 10 天的 v3 复制而来（`Value`／`Node`／`Interpreter` 等文件逐字节原样；`Graph` 正是下文改动二的落点），机制上的改动是下文的三处。
 
 ### 5.1 准备文件
 
@@ -145,7 +145,9 @@ public:
     virtual void visit_relu(const Node& n) = 0;
 };
 
-// 唯一的 kind → visit 分发入口。故意不写 default：
+// 唯一的 kind → visit 分发入口：kind 对应哪个 visit_xxx，全工程只写
+// 在这一处（op_name／Interpreter／bench 的 kind switch 各做各的事）。
+// 故意不写 default：
 //   1) -Wswitch 会在新增算子、忘记加 case 时报警；
 //   2) 一旦给 NodeVisitor 补上新的纯虚 visit_xxx，所有漏实现的
 //      访问者立刻变成抽象类，编译器逐个点名——这就是我们用
@@ -160,20 +162,27 @@ inline void apply_visitor(NodeVisitor& v, const Node& n) {
 }
 ```
 
-四行纯虚函数是接口的全部：想对图做一件新事情，就派生一个类、实现四个 `visit`——不碰 `Node`、不碰 `Graph`、不碰解释器。注意接口只出现 `const Node&`：**只读是类型系统保证的，不是口头约定**。
+四行纯虚 `visit` 是接口的全部业务，外加一行值得单独一讲的 `virtual ~NodeVisitor() = default;`——接口里唯一的非纯虚成员：它保证经由 `NodeVisitor*` 删除派生类对象时，调到的是派生类的析构函数；漏写它正是 Visitor 模式的经典 UB 坑。今天的访问者都是栈对象，踩不到这个坑，但哪天你用 `new` 或 `std::unique_ptr<NodeVisitor>` 管理访问者生命周期，它就开始救命了。想对图做一件新事情，就派生一个类、实现四个 `visit`——不碰 `Node`、不碰 `Graph`、不碰解释器。注意接口只出现 `const Node&`：**只读是类型系统保证的，不是口头约定**。
 
 **改动二：`Graph::to_string()` 重构走访问者**。节点行打印从 `if/else` 链搬进 `Graph.cpp` 匿名命名空间里的 `NodeLinePrinter`，`to_string()` 只剩图的框架（头部、输入表、输出表）：
 
 ```cpp
 std::string Graph::to_string() const {
-    std::string text = "graph \"" + name_ + "\" (" /* 头部与输入表，同 v3 */;
+    std::string text = "graph \"" + name_ + "\" (" + std::to_string(inputs_.size()) +
+                       " inputs, " + std::to_string(outputs_.size()) + " outputs) {\n";
+    for (const Value* v : inputs_) {
+        text += "  %" + v->name() + " = input : " + v->type().to_string() + "\n";
+    }
     // 节点行改走 Visitor：kind 的分发收拢到 apply_visitor 的唯一 switch，
     // 本函数只剩「图的框架」。新增一种算子时，这里一行不用改。
     NodeLinePrinter printer(text);
     for (const std::unique_ptr<Node>& n : nodes_) {
         apply_visitor(printer, *n);
     }
-    for (const Value* v : outputs_) { text += "  output %" + v->name() + "\n"; }
+    for (const Value* v : outputs_) {
+        text += "  output %" + v->name() + "\n";
+    }
+    text += "}";
     return text;
 }
 ```
@@ -279,7 +288,7 @@ bash experiments/what-breaks-when-adding-mul.sh
 
 - **步骤 0**（基线）：v4 原样构建，安静地全绿；
 - **步骤 1**（`add-mul.patch`）：只给 `OpKind` 加一个 `Mul`，别的都不改。构建**仍然通过**，但冒出 **13 条 `-Wswitch` 警告**——`op_name()` 在 6 个翻译单元各报一次、`apply_visitor` 4 处、`bench_switch`、`Interpreter::run`、测试里的手写 `switch` 各 1 处。注意：**全部只是警告**，漏改的风险就此潜伏；
-- **步骤 2**（`add-mul-visit.patch`）：响应警告，给 `NodeVisitor` 补上 `visit_mul` 纯虚、给 `apply_visitor` 加 case。这次构建**失败**：**13 个编译错误**逐个点名 4 个漏改的类——`NodeLinePrinter`（Graph.cpp）、`OpCardPrinter`、`CounterVisitor`、`RecordingVisitor`（test_visitor.cpp），每个都是 `cannot declare variable ... to be of abstract type`。这份报错清单就是修改清单；
+- **步骤 2**（`add-mul-visit.patch`）：响应警告，给 `NodeVisitor` 补上 `visit_mul` 纯虚、给 `apply_visitor` 加 case。这次构建**失败**：**13 个编译错误**逐个点名漏改的访问者——按类名去重是 4 个：`NodeLinePrinter`（Graph.cpp）、`OpCardPrinter`、`CounterVisitor`、`RecordingVisitor`；按类定义数是 5 处（`CounterVisitor` 在 `main.cpp` 与 `tests/test_visitor.cpp` 里各有一份独立定义，两份都被点名；`OpCardPrinter` 在 main 与 tests 两处实例化），每个错误都是 `cannot declare variable ... to be of abstract type`。这份报错清单就是修改清单；
 - **步骤 3**：还原两个补丁，重新全绿。
 
 真实输出节选（步骤 2）：
@@ -304,7 +313,7 @@ ninja: build stopped: subcommand failed.
 
 ![switch 与 Visitor 两种分发方式的对照实验结果](images/03-switch-vs-visitor-comparison.svg)
 
-**图 3**：上半部分是对照实验一的账本：左（红）是 switch 散落的世界——13 条警告但构建绿灯，漏改的代价要到运行期才露馅（`bugs/` 下两个反面教材可以真实复现）；右（绿）是 Visitor 收拢的世界——13 个编译错误把 4 个漏改的类逐个点名，补完实现重新全绿。下半部分是对照实验二的真实计时和结论：一次虚调用差 1～2 ns，一次 Pass 的总代价在微秒级，换来的是"新增算子必被点名"。
+**图 3**：上半部分是对照实验一的账本：左（红）是 switch 散落的世界——13 条警告但构建绿灯，漏改的代价要到运行期才露馅（`bugs/` 下两个反面教材可以真实复现）；右（绿）是 Visitor 收拢的世界——13 个编译错误把漏改的访问者逐个点名（按类名 4 个、按定义 5 处），补完实现重新全绿。下半部分是对照实验二的真实计时和结论：一次虚调用（Release 下）差 1～2 ns，一次 Pass 的总代价在微秒级，换来的是"新增算子必被点名"。
 
 两个观察合在一起，就是 3.4 节选型说明的实证版本：**动态分发的代价小到可以忽略，它买到的"编译期点名"在新增算子时价值巨大。**
 
@@ -348,7 +357,7 @@ ninja: build stopped: subcommand failed.
 
 ### 必做练习
 
-合上教程做两件事。**（a）** 写一个约 15 行的 `SlotCounter`：派生自 `NodeVisitor`，统计每种算子贡献的输入槽数（提示：`visit_xxx` 里读 `n.num_inputs()`），在经典图上运行——先在纸上算出预期（constant 0 ＋ matmul 2 ＋ add 2 ＋ relu 1 ＝ 5 个槽），再运行对照；然后构造第 10 天第二幕那种混合图（7 轮）再算一遍。**（b）** 预测题：按 5.4 节步骤 2 的做法，手动给 `OpKind` 加 `Mul`、给 `apply_visitor` 加 case、给 `NodeVisitor` 加纯虚 `visit_mul`——**先写下你预测会被编译器点名的类**（提示：不止 `src/` 里两个，`tests/` 里也有），构建后逐个对照，最后还原。预期产出：`SlotCounter` 代码 ＋ 两次手算对照输出 ＋ 一份"预测 vs 实际点名"清单。
+合上教程做两件事。**（a）** 写一个约 15 行的 `SlotCounter`：派生自 `NodeVisitor`，统计每种算子贡献的输入槽数（提示：`visit_xxx` 里读 `n.num_inputs()`），在经典图上运行——先在纸上算出预期（constant 0 ＋ matmul 2 ＋ add 2 ＋ relu 1 ＝ 5 个槽），再运行对照；然后构造第 10 天第二幕那种混合图（7 轮）再算一遍。**（b）** 预测题：按 5.4 节步骤 2 的做法，手动给 `OpKind` 加 `Mul`、给 `apply_visitor` 加 case、给 `NodeVisitor` 加纯虚 `visit_mul`——**先写下你预测会被编译器点名的类**（提示：被点名的按类名是 4 个、按定义是 5 处——`src/` 里就有 3 处：`Graph.cpp`、`main.cpp`、`OpCardPrinter.h` 各一个；`tests/` 里还有 2 处，其中一个类在 `src/` 与 `tests/` 里各有一份独立定义），构建后逐个对照，最后还原。预期产出：`SlotCounter` 代码 ＋ 两次手算对照输出 ＋ 一份"预测 vs 实际点名"清单。
 
 ### 选做挑战
 
@@ -365,8 +374,10 @@ ninja: build stopped: subcommand failed.
 
 ## 9. 一句话总结与明天预告
 
-今天的核心动作是把"按算子选动作"的分发从各文件的 `if/else`／`switch` 里收拢到 `apply_visitor` 的唯一 switch，把"做什么"开放给可以无限新增的只读访问者：`NodeVisitor` 四个纯虚入口 ＋ 一处故意不写 `default` 的 switch，构成两道编译期保险——新增访问者零改动，新增算子先警告、后点名。重构 `to_string()` 一字不差、三个访问者互不知情、解释器数字纹丝不动，是行为不变的证明；1000 万次分发的真实计时（Debug 1.26 倍、Release 1.16 倍、每次贵 1～2 ns）说明动态分发的代价对编译器无感；CRTP 演示了"编译期已知类型"时零虚表的另一条路，也解释了为什么"一个类 ＋ kind"的我们用不上它。
+今天的核心动作是把"按算子选动作"的分发从各文件的 `if/else`／`switch` 里收拢到 `apply_visitor` 的唯一 switch，把"做什么"开放给可以无限新增的只读访问者：`NodeVisitor` 四个纯虚入口 ＋ 一处故意不写 `default` 的 switch，构成两道编译期保险——新增访问者零改动，新增算子先警告、后点名。重构 `to_string()` 一字不差、三个访问者互不知情、解释器数字纹丝不动，是行为不变的证明；1000 万次分发的真实计时（Debug 1.26 倍、Release 1.16 倍、Release 下每次贵 1～2 ns）说明动态分发的代价对编译器无感；CRTP 演示了"编译期已知类型"时零虚表的另一条路，也解释了为什么"一个类 ＋ kind"的我们用不上它。
 
 明天第 12 天：图的合法性检查。今天 `bugs/err_unhandled_kind.cpp` 里那个一路绿灯的假 kind 还没人拦——Verifier（验证器）就是来堵这个口子的：检查输入数量、空指针、Shape 兼容性和简单类型约束，并把"构造失败、验证失败、运行失败"三种错误分清楚。它正是今天 Visitor 的第一个正式客户。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

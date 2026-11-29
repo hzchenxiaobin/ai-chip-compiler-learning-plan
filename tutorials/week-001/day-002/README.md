@@ -89,10 +89,29 @@
 - 中途 `return`：作用域照常结束，析构照常运行；
 - 抛异常：栈回退（stack unwinding，异常向外的传播过程）时，已构造完成的对象析构同样运行。
 
-第三条不是空话，我在本机补了一个小实验（`try` 里创建 `Buffer guard` 后抛出异常）：
+第三条不是空话，可以亲手验证（`guard.cpp`，`Buffer` 类第 5 节完整给出，届时在工程根目录用 `g++ -std=c++17 -Wall -Wextra -I src src/Buffer.cpp guard.cpp -o guard` 编译、`./guard` 运行）：
+
+```cpp
+#include "Buffer.h"
+#include <cstdio>
+#include <stdexcept>
+
+int main() {
+    try {
+        Buffer guard(8, "guard");
+        throw std::runtime_error("中途出错");
+    } catch (const std::exception& e) {
+        std::printf("捕获异常：%s\n", e.what());
+    }
+    std::printf("main 结束，还活着的 Buffer 数量 = %d\n", Buffer::alive());
+    return 0;
+}
+```
+
+真实输出（`@` 后面的地址每次运行可能不同）：
 
 ```text
-[ctor] Buffer "guard" 出生：在堆上拿到 8 字节 @ 0xaaab0596fed0
+[ctor] Buffer "guard" 出生：在堆上拿到 8 字节 @ 0xaaab08f05ed0
 [dtor] Buffer "guard" 销毁：归还堆上 8 字节
 捕获异常：中途出错
 main 结束，还活着的 Buffer 数量 = 0
@@ -106,7 +125,7 @@ main 结束，还活着的 Buffer 数量 = 0
 
 ![Buffer 的作用域嵌套、栈与堆的对应关系和日志时间线](images/02-buffer-lifetime.svg)
 
-**图 2**：左边是 `main.cpp` 节选（底色＝作用域），右上是"栈上的对象本体 → `data_` 指针 → 堆上的数据块"，右下是带序号 ①–⑩ 的真实日志。看图时盯住序号：构造从 ① 顺时针排下去，析构完全倒着来。
+**图 2**：左边是 `main.cpp` 节选（底色＝作用域），右上是"栈上的对象本体 → `data_` 指针 → 堆上的数据块"，右下是带序号 ①–⑩ 的真实日志。看图时盯住序号：①–⑩ 自上而下就是真实执行顺序；而每个作用域里，析构恰好把构造的顺序倒过来。
 
 按图中关键位置讲：
 
@@ -416,12 +435,14 @@ main 结束，还活着的 Buffer 数量 = 0
 ctest --test-dir build --output-on-failure
 ```
 
-真实输出：
+真实输出（开头切换目录的 `Internal ctest changing into directory` / `Test project` / `Start` 三行省略）：
 
 ```text
 1/1 Test #1: buffer_lifetime ..................   Passed    0.00 sec
 
 100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.00 sec
 ```
 
 测试程序运行时会先打印一串 ctor/dtor 日志，最后一句是：
@@ -436,24 +457,34 @@ all 12 assertions passed
 
 ### 5.4 修改一个参数再观察
 
-**实验：把第 3 段的堆对象搬回栈上。** 把
+**实验：把第 3 段的堆对象搬回栈上。** 把 `main.cpp` 里整个第 3 段
 
 ```cpp
-Buffer* p = new Buffer(64, "heap");
-delete p;
+std::printf("== 3. 堆对象：new 出来的必须手动 delete ==\n");
+{
+    Buffer* p = new Buffer(64, "heap");
+    std::printf("-- 刚 new 完，alive = %d --\n", Buffer::alive());
+    delete p;  // 试着注释掉这一行再运行（见第 6 节错误一）
+    std::printf("-- delete 之后，alive = %d --\n", Buffer::alive());
+}
 ```
 
 换成
 
 ```cpp
-Buffer h(64, "heap-to-stack");  // 不再需要 new / delete
+std::printf("== 实验：new/delete 换成栈对象 ==\n");
+{
+    Buffer h(64, "heap-to-stack");  // 不再需要 new / delete
+    std::printf("-- h 在栈上，alive = %d --\n", Buffer::alive());
+}
+std::printf("-- 作用域结束，alive = %d --\n", Buffer::alive());
 ```
 
-先预测：日志会少掉什么？`alive` 何时归零？然后运行（我实际执行过）：
+先预测：`delete` 没了，`[dtor]` 还会打印吗？会出现在哪两条输出之间？`alive` 何时归零？然后重新构建并运行（`cmake --build build` 后 `./build/src/buffer-lifetime`）。我实际执行过，前两段日志与 5.3 完全相同（省略），第 3 段变成（`@` 后面的地址每次运行可能不同）：
 
 ```text
 == 实验：new/delete 换成栈对象 ==
-[ctor] Buffer "heap-to-stack" 出生：在堆上拿到 64 字节 @ 0xaaab1eb0bed0
+[ctor] Buffer "heap-to-stack" 出生：在堆上拿到 64 字节 @ 0xaaab1a996f50
 -- h 在栈上，alive = 1 --
 [dtor] Buffer "heap-to-stack" 销毁：归还堆上 64 字节
 -- 作用域结束，alive = 0 --
@@ -479,6 +510,7 @@ Buffer h(64, "heap-to-stack");  // 不再需要 new / delete
 
   编译时 g++ 还会提示 `warning: unused variable 'p'`——连编译器都觉得这个指针不对劲。
 - 原因：离开作用域时，栈上消失的只有指针 `p`；堆上的对象不属于任何作用域，没人 `delete` 它，析构永远不运行。
+- 危害边界：进程退出后操作系统会兜底回收它的全部地址空间，这 64 字节不会拖累别的进程——本次泄漏真正可观察的危害是"析构没有运行"。若 `Buffer` 管的是文件句柄、锁或需要写回的统计数据，同样写法就会在进程存活期间造成真实损害；对长期运行的进程（编译器常驻服务正是如此），内存才会持续流失。
 - 定位：今天靠 `alive` 计数器；更专业的工具是 AddressSanitizer 的泄漏检测，第 5 天引入。
 - 修复：补 `delete p` 是治标；治本是不再手写裸 `new`/`delete`，让对象自己拥有资源（第 5 天的 `unique_ptr`）。
 
@@ -495,7 +527,9 @@ int main() {
 }
 ```
 
-- 现象（用 `stdbuf -o0` 关闭输出缓冲后的完整日志；直接运行时缓冲区里的日志会随 abort 丢失，只剩最后一行报错）：
+编译命令：`g++ -std=c++17 -Wall -Wextra -I src src/Buffer.cpp double_free.cpp -o double_free`，终端直跑 `./double_free`。
+
+- 现象（终端直跑的完整日志）：stdout 连着终端时是行缓冲，每条以 `\n` 结尾的日志在 abort 发生前就已逐行刷出，所以日志看得见；只有把输出重定向到文件或接入管道（stdout 变为全缓冲）时，缓冲区里的日志才会随 abort 丢失、只剩 `free()` 一行——那种场景可以用 `stdbuf -o0 ./double_free` 逐条强制写出后再观察。
 
   ```text
   [ctor] Buffer "a" 出生：在堆上拿到 16 字节 @ 0xaaaadfa8ded0
@@ -512,14 +546,26 @@ int main() {
 
 **错误三：返回栈对象的地址——悬垂指针**
 
-复现核心：
+复现程序 `dangling.cpp`（完整版；`main` 里的 `p->size()` 就是那次"使用"）：
 
 ```cpp
+#include "Buffer.h"
+#include <cstdio>
+
 Buffer* make_buffer() {
     Buffer b(16, "local");
     return &b;  // 返回栈对象的地址
 }
+
+int main() {
+    Buffer* p = make_buffer();
+    std::printf("p = %p\n", static_cast<void*>(p));
+    std::printf("size = %zu\n", p->size());
+    return 0;
+}
 ```
+
+编译命令：`g++ -std=c++17 -Wall -Wextra -I src src/Buffer.cpp dangling.cpp -o dangling`，终端直跑 `./dangling`。
 
 - 现象：编译期 g++ `-Wall` 已经拉响警报：
 
@@ -536,7 +582,7 @@ Buffer* make_buffer() {
   Segmentation fault (core dumped)
   ```
 
-- 原因：函数返回时 `b` 已随栈帧析构（日志里 `[dtor]` 打印在使用之前），返回它的地址毫无意义。本机 g++ 9.4 检测到这种代码后直接把返回值替换成了空指针，所以 `p = (nil)`、一访问就段错误——编译器用"必然崩溃"代替了"读到随机垃圾"。
+- 原因：函数返回时 `b` 已随栈帧析构（日志里 `[dtor]` 打印在使用之前），返回它的地址毫无意义——返回栈对象的地址在 C++ 标准里是未定义行为。本机 g++ 9.4 检测到这种代码后把返回值替换成了空指针，所以 `p = (nil)`、一访问就段错误。注意这是 g++ 的实现选择，不是标准保证：换一个编译器或版本，返回的可能仍是失效的栈地址，现象就更接近"读到随机垃圾"而非必然崩溃。
 - 定位：两个证据都在上面——编译警告，以及日志显示对象死于使用之前。
 - 修复：按值返回（配合明天的移动语义）、使用输出参数，或返回拥有所有权的对象（第 5 天智能指针）。规则只有一条：不保存、不返回栈对象的地址。
 
@@ -573,3 +619,5 @@ RAII 总结（今天的产出之一，建议脱稿复述）：
 明天进入第 3 天"拷贝、移动与所有权"：今天错误二里的 `Buffer copy = a;` 已经证明隐式拷贝复制的是指针而不是内存。明天我们禁止这种语义不明确的廉价拷贝，实现真正的移动，并对比移动前后资源的地址——看看"所有权交接"到底长什么样。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

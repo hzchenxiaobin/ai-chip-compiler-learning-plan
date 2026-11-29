@@ -111,7 +111,7 @@ bool is_y(const std::vector<double>& y) {
 }  // namespace
 
 int main() {
-    // ---------- 第 1 组：枚举与名字（OpKind.h 的三处 switch 接上了）----------
+    // ---------- 第 1 组：枚举与名字（OpKind.h 的两处 switch 接上了）----------
     {
         CHECK(op_name(OpKind::Mul) == "mul");
         CHECK(is_valid_kind(OpKind::Mul));

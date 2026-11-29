@@ -27,10 +27,10 @@ int main() {
     assert(Tensor::zeros({4, 7}, Dtype::Int32).nbytes() == 112);   ++checks;
     assert(Tensor::zeros({2, 3}, Dtype::Int8).desc().dtype() == Dtype::Int8);  ++checks;
 
-    // --- ③ from_data：按 desc 的解释逐位核对 ---
+    // --- ③ from_data：按 desc 的解释逐位核对（每条断言各计一次） ---
     Tensor t = Tensor::from_data({2, 3}, {1, 2, 3, 4, 5, 6});
-    assert(t.at({0, 0}) == 1.0f && t.at({0, 1}) == 2.0f);
-    assert(t.at({0, 2}) == 3.0f && t.at({1, 0}) == 4.0f);
+    assert(t.at({0, 0}) == 1.0f && t.at({0, 1}) == 2.0f);  ++checks;
+    assert(t.at({0, 2}) == 3.0f && t.at({1, 0}) == 4.0f);  ++checks;
     assert(t.at({1, 1}) == 5.0f && t.at({1, 2}) == 6.0f);  ++checks;
 
     // --- ④ 写入：at 返回引用 ---
@@ -134,7 +134,8 @@ int main() {
     // --- ⑮ 配套检查的合法侧：offset 4 起、(2,2)/(2,1) 恰好用到第 7 格 ---
     Tensor view(TensorDesc({2, 2}, Dtype::Float32, {2, 1}, 4), Buffer(32));
     assert(view.storage().size() == 32);                    ++checks;
-    assert(view.at({1, 1}) == 0.0f);  // 位置 4 + 1×2 + 1×1 = 7，仍在仓库里  ++checks;
+    assert(view.at({1, 1}) == 0.0f);  // 位置 4 + 1×2 + 1×1 = 7，仍在仓库里
+    ++checks;
 
     // --- ⑯ 异常安全：个数不匹配 → 抛异常 → 程序照常继续 ---
     threw = false;

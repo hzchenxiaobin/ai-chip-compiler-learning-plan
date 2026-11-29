@@ -85,8 +85,8 @@
 <path d="M 434.4,341.2 L 436.0,348.0 L 435.4,342.4" fill="none" stroke="#c9923d" stroke-width="1.53" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 376.0,348.0 L 422.0,348.3 L 468.0,348.2 L 514.0,348.0 L 560.0,347.5 L 606.0,348.4 L 652.0,349.1 L 698.0,347.6 L 744.0,347.1 L 790.0,348.7 L 836.0,349.1 L 882.0,347.3 L 928.0,347.4 L 974.0,347.5 L 1020.0,348.0 L 1066.0,348.0 L 1066.0,348.0 L 1065.1,360.0 L 1066.0,372.0 L 1066.0,372.0 L 1020.0,372.0 L 974.0,371.7 L 928.0,372.0 L 882.0,371.6 L 836.0,372.4 L 790.0,372.3 L 744.0,371.9 L 698.0,373.5 L 652.0,372.9 L 606.0,372.4 L 560.0,371.7 L 514.0,372.5 L 468.0,372.3 L 422.0,371.7 L 376.0,372.0 L 376.0,372.0 L 376.8,360.0 L 376.0,348.0 Z" fill="#dce7f6" stroke="#5d8fc9" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="388" y="364" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#3b352d" text-anchor="start" font-weight="bold">⑤ LLVM 层</text>
-<text x="496" y="364" font-family="Consolas, Menlo, monospace" font-size="9.3" fill="#84796a" text-anchor="start">只剩 llvm，可翻译执行</text>
-<text x="1054" y="364" font-family="Consolas, Menlo, monospace" font-size="8.8" fill="#c9923d" text-anchor="end">--convert-*-to-llvm ×4</text>
+<text x="496" y="364" font-family="Consolas, Menlo, monospace" font-size="9.3" fill="#84796a" text-anchor="start">只剩 llvm＋builtin 壳，可翻译执行</text>
+<text x="1054" y="364" font-family="Consolas, Menlo, monospace" font-size="8.8" fill="#c9923d" text-anchor="end">--convert-*-to-llvm ×4＋finalize＋canon</text>
 <path d="M 40.0,404.0 L 87.3,404.0 L 134.5,404.2 L 181.8,403.1 L 229.1,403.8 L 276.4,403.7 L 323.6,403.3 L 370.9,403.6 L 418.2,404.9 L 465.5,403.6 L 512.7,403.7 L 560.0,404.0 L 560.0,404.0 L 561.2,464.0 L 558.9,524.0 L 560.0,584.0 L 560.0,584.0 L 512.7,584.0 L 465.5,584.5 L 418.2,584.0 L 370.9,582.8 L 323.6,582.6 L 276.4,584.3 L 229.1,583.2 L 181.8,584.0 L 134.5,584.7 L 87.3,584.1 L 40.0,584.0 L 40.0,584.0 L 40.6,524.0 L 41.3,464.0 L 40.0,404.0 Z" fill="#fbf8ee" stroke="#6a9c59" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="56" y="428" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start" font-weight="bold">对上号：第一阶段的你 ↔ MLIR 的正式机制</text>
 <text x="56" y="454" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#3b352d" text-anchor="start">Day 13 计算图 IR</text>
@@ -98,7 +98,7 @@
 <path d="M 204.0,478.3 L 218.0,478.7 L 232.0,477.9 " fill="none" stroke="#84796a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 225.6,480.9 L 232.0,478.0 L 227.1,480.9" fill="none" stroke="#84796a" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 225.6,475.1 L 232.0,478.0 L 227.1,475.1" fill="none" stroke="#84796a" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="240" y="482" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#5d8fc9" text-anchor="start">今天串联 8 个 Pass 的管道</text>
+<text x="240" y="482" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#5d8fc9" text-anchor="start">今天串联 9 个 Pass 的管道</text>
 <text x="56" y="510" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#3b352d" text-anchor="start">Day 25/26 DCE·CSE</text>
 <path d="M 204.0,505.9 L 218.0,506.2 L 232.0,505.7 " fill="none" stroke="#84796a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 225.6,508.9 L 232.0,506.0 L 227.1,508.9" fill="none" stroke="#84796a" stroke-width="1.26" stroke-linecap="round" stroke-linejoin="round"/>
@@ -144,5 +144,5 @@
 <text x="56" y="680" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#3b352d" text-anchor="start" font-weight="bold">② 每层职责说明表</text>
 <text x="230" y="680" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#84796a" text-anchor="start">住什么 Pass · 消失什么抽象 · 对应计划哪周（见 3.4）</text>
 <text x="56" y="710" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#3b352d" text-anchor="start" font-weight="bold">③ 实测与重放</text>
-<text x="230" y="710" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#84796a" text-anchor="start">五级台阶数据 ＋ probe.sh：6 组实验＋6 个错误探针</text>
+<text x="230" y="710" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#84796a" text-anchor="start">五级台阶数据 ＋ probe.sh：3 组实验＋5.4 对照＋7 个探针</text>
 </svg>

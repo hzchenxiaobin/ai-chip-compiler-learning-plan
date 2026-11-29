@@ -45,7 +45,7 @@
 <text x="70" y="362" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start">两条规则：add(x, 0) → x　·　mul(x, 1) → x——把式子替换成它的输入，不算任何东西</text>
 <text x="70" y="388" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start">五道放行门：① 算子纯净 → ② 值是单位元 → ③ 类型对齐 → ④ shape 对齐 → ⑤ 浮点特判</text>
 <text x="70" y="414" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start">拒绝也要留名：每条 add/mul 的折／拒与原因都进决策日志——“为什么没折”同样可审计</text>
-<text x="70" y="440" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start">浮点默认拒 add(x, 0.0)：-0.0 + 0.0 = +0.0（LLVM 要 nsz 标志才折，我们也默认关）</text>
+<text x="70" y="440" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13.5" fill="#3b352d" text-anchor="start">浮点默认拒 add(x, 0.0)：-0.0 + 0.0 = +0.0（LLVM 要 nsz 或证明 x 非 -0.0 才折，我们也默认关）</text>
 <text x="70" y="466" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="12" fill="#c9922f" text-anchor="start" transform="rotate(-0.3 70 466)">挂在 Day 22 的 PassManager 上跑：algebraic-simplify → dce-preview，同款图 3 条语句、epoch 4</text>
 <path d="M 500.0,498.0 Q 501.3,504.6 500.0,513.3 Q 499.4,520.3 500.0,528.7 Q 499.4,536.3 500.0,544.0" fill="none" stroke="#84796a" stroke-width="2.2" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 500.0,544.0 Q 498.5,538.7 495.0,535.3" fill="none" stroke="#84796a" stroke-width="1.584" stroke-linecap="round" stroke-linejoin="round"/>

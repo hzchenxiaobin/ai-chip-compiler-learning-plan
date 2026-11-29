@@ -6,8 +6,10 @@
 //      眼看要往下走——块底没有了，报告「掉出块底」；
 //   3) 现象背后的原理：基本块的定义要求「只能在最后一条指令离开」，
 //      没有终结符的块在 IR 里就是一个缺口：前驱边指向它，它的出口
-//      却是「未定义行为」。LLVM 里 builder 会自动放终结符占位，
-//      我们的迷你 CFG 选择把它留给 Verifier 点名。
+//      却是「未定义行为」。LLVM 的做法与我们一致：IRBuilder 不会自动
+//      补终结符（终结符要靠 CreateBr/CreateRet 显式创建），块允许在
+//      建造中途暂时没有出口，缺口同样交给 Verifier 点名（"Basic Block
+//      in function '...' does not have terminator!"）。
 // 编译运行（在 bugs/ 目录下）：
 //   g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src \
 //     ../src/Cfg.cpp ../src/Interpreter.cpp err_missing_term.cpp \

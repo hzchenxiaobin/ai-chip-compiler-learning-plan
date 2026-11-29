@@ -47,7 +47,7 @@
 <text x="552" y="430" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#3a4657" text-anchor="start" font-weight="500">1/1 Test #1: tensor_desc</text>
 <text x="552" y="453" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#6aa673" text-anchor="start" font-weight="500">   ......   Passed    0.00 sec</text>
 <text x="552" y="476" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#6aa673" text-anchor="start" font-weight="700">100% tests passed, 0 tests failed out of 1</text>
-<text x="552" y="499" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#3a4657" text-anchor="start" font-weight="700">all 50 assertions passed</text>
+<text x="552" y="499" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#3a4657" text-anchor="start" font-weight="700">all 51 assertions passed</text>
 <text x="740" y="546" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="11.5" fill="#6b7686" text-anchor="middle" font-weight="500">覆盖：一维 / 二维 / 三维、转置、切片、</text>
 <text x="740" y="568" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="11.5" fill="#6b7686" text-anchor="middle" font-weight="500">size-1 维、四种 Dtype、越界与非法构造</text>
 <rect x="140" y="662" width="720" height="24" fill="#e9f4ea" stroke="none" opacity="0.35"/>

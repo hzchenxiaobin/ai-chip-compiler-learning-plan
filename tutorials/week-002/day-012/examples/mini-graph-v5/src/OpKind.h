@@ -27,7 +27,7 @@ inline std::string op_name(OpKind k) {
 
 // 第 12 天：kind 的合法性检查。static_cast<OpKind>(99) 是合法的
 // uint8_t 值，只是不在枚举表里——工厂函数挡不住它（第 11 天的
-// bugs/err_silent_fake_kind.cpp 演示过它一路绿灯的后果），
+// bugs/err_unhandled_kind.cpp 演示过它一路绿灯的后果），
 // Verifier 在分发之前必须先问这一句。
 // 写成 switch 而不是「k <= Relu」：将来枚举表增删时，-Wswitch
 // 会提醒这里同步改，比较运算符不会。

@@ -82,7 +82,7 @@
 <text x="52" y="546" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="13.5" fill="#3A322A" text-anchor="start" font-weight="bold">对照实验（只改一个参数）：把 bias 从 weights 挪到 inputs，会发生什么？</text>
 <text x="52" y="570" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· IR 只差一行：%bias 从 constant 节点的结果，变成图输入（bind 的责任方也换了一行）</text>
 <text x="52" y="592" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· 语义相同：verify 双 PASS，两份 Y 都是 58 0 / 0 104</text>
-<text x="52" y="614" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· 合同不同：weights 版的 bias 编译期就在图里（第 24/47 天能对它做常量折叠）；inputs 版运行期才存在，</text>
+<text x="52" y="614" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· 合同不同：weights 版的 bias 编译期就在图里（能参与第 24/47 天的常量折叠）；inputs 版运行期才存在，</text>
 <text x="52" y="633" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">  编译器永远拿不到它的值——真实日志见 experiments/weight-position.log</text>
 <text x="500" y="682" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="12" fill="#3A322A" text-anchor="middle" font-weight="bold">验收：Debug / ASan / UBSan 三构建全绿，71 + 44 + 62 + 83 = 260 条断言，LeakSanitizer 零报告</text>
 </svg>

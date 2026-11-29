@@ -38,14 +38,14 @@ Day 30 结尾埋了两处伏笔：解剖图里 Operation 的 **Region 格子是�
 
 - **一个类比**：俄罗斯套娃。**对应到技术上是**：数据结构上 Region 极其简单——**它就是 Block 的有序列表**，没有别的字段；所以"持有一个 Region"="拥有一串 Block"。直线顺序的函数体是**单块 Region**，`scf.if` 的分支体也是单块 Region，而 `cf.cond_br` 造出来的控制流是**多块 Region**（`branch_relu` 的函数体 Region 里就有 3 个 Block）——Region 里长几个 Block，由 op 的语义决定。**类比的边界**：套娃每层只有一个内层，而一条 Operation 可以持有**多个** Region（`scf.if` 持 2 个：then 和 else），每个 Region 又可装多个 Block。
 - **一个最小例子**：实验③的 generic form 里，`"scf.if"(%1) ({…}, {…}) : (i1) -> i32`——两个大括号逗号隔开，就是 2 个 Region 的直接证据；而 `"builtin.module"() ({…})` 是持 1 个 Region 的 Operation。
-- **一个常见误解**："大括号只是语法糖。"不是——Region 在数据结构里真实存在，Pass 就靠它遍历嵌套结构。Day 33 的"渐进式 Lowering"，本质就是**把一个 Region 里的高层 op 换成低层 op，Region 这个壳反复复用**。
+- **一个常见误解**："大括号只是语法糖。"不是——Region 在数据结构里真实存在，Pass 就靠它遍历嵌套结构。Day 33 的"渐进式 Lowering"，本质就是**把一个 Region 里的高层 op 换成低层 op，外层 Region 这个壳反复复用**——复用的主语是容器：op 级替换时新 op 就地留在原来的块里；而拆控制流结构的降级（5.3 实验⑤）则连壳一起拆——被降级 op 自己的 Region 随它删除，新块搬进外层 Region。
 
 ### 3.2 Block：Day 15 基本块的重逢
 
 一句通俗解释：Block 是**顺序执行、只从第一条进、只从最后一条出**的一串操作——和 Day 15 手写的基本块完全同构，只多了一样东西：块参数。
 
 - **一个类比**：流水线上的一段直线轨道——进门先领行李（块参数），走到头必须刷卡出站（终结符），中途不许跳进跳出。**对应到技术上是**：Block = **块参数列表 ＋ 操作列表 ＋ 最后一条必须是终结符**。块与块之间由终结符的**后继（successor）**连成 CFG；反过来每个块记着自己的**前驱（predecessor）**——实验①里打印机白送的 `// pred: ^bb0` 注释就是它。**类比的边界**："必须刷卡出站"有个例外：像 `builtin.module` 这类声明了无终结符 Region 的 op，它的块可以没有终结符直接收尾（实验②的 module 块里就没有 terminator，这是 op 自己声明的特权）。
-- **沿用同一个例子**：`branch_relu` 的函数体 Region 里住着 3 个 Block——`^bb0`（入口）、`^bb1`（负数路）、`^bb2`（汇合）——正好是 Day 15 画过的菱形 CFG。
+- **沿用同一个例子**：`branch_relu` 的函数体 Region 里住着 3 个 Block——`^bb0`（入口）、`^bb1`（负数路）、`^bb2`（汇合）——正好是 Day 15 画过的菱形 CFG。还有一条配套铁律要提前打预防针：**Region 的入口块（第一个块）禁止有前驱**——手写循环时回边只能画给后面的循环头（实验⑤里回边指向 `^bb1` 而不是 `^bb0`），把跳转画给入口块会被 Verifier 当场拦下，报 `error: entry block of region may not have predecessors`。
 - **一个常见误解**："Block 和函数体是一回事。"函数体是**单块 Region** 的特例；Region 可以装任意多个 Block，多块时就有了控制流。反过来，一个模块里放两个函数，是 module 的 Region 里有两个"函数体"，不是一个 Region 里塞两个块。
 
 ### 3.3 BlockArgument：phi 的替代，函数参数的真相
@@ -87,7 +87,7 @@ Day 30 结尾埋了两处伏笔：解剖图里 Operation 的 **Region 格子是�
 
 **③ 汇合点就是 phi**。`^bb2(%val: i32)` 有两个前驱：直通边带 `%x`、负数路带 `%zero`。`return %val` 用的"是哪一个"，取决于运行时从哪条边进来——Day 17 的 phi 在这里落地。
 
-**④ 边上的括号值是硬契约**。`cf.cond_br %neg, ^bb1(%c0 : i32), ^bb2(%x : i32)`——每个后继后面括号里的操作数，个数和类型必须严格匹配目标块的参数表，第 6 节探针 2、3 专门验证这条。
+**④ 边上的括号值是硬契约**。源码原行是 `cf.cond_br %neg, ^neg_zero(%c0 : i32), ^merge(%x : i32)`（5.2 列表里逐字可搜），round-trip 后打印成 `cf.cond_br %0, ^bb1(%c0_i32 : i32), ^bb2(%arg0 : i32)`（实验①输出原行，上文②③用的 `^bb1`／`^bb2` 就是这版块名）——每个后继后面括号里的操作数，个数和类型必须严格匹配目标块的参数表，第 6 节探针 2、3 专门验证这条。
 
 ## 5. 动手实践：构造、拆解、降级、执行
 
@@ -268,7 +268,7 @@ module {
   ...
 ```
 
-一条 `scf.for` 被拆成了 4 个块的循环：入口 `cf.br ^bb1(%c1, %c0)` 带着**初始计数器和初始累加值**进循环头；`^bb1(%1, %2)` 是**循环头，2 个前驱（入口＋回边）**——`%1`、`%2` 正是 Day 17 里循环头那对 phi（新计数器、新累加值）的机器生成版；回边 `cf.br ^bb1(%5, %4)` 把"加过 1 的计数器、加过 i 的累加值"交还循环头。`if_relu` 的降级（probe.sh 同段）同样精彩：`scf.if` 变成 5 块菱形，结果值变成汇合块参数 `%1`。**高层 scf → 低层 cf，Region 反复复用、Block 拆开重组——这就是 Day 33"渐进式 Lowering"的预演。**另外注意：机器生成的菱形比手写的多两个过渡块，机器生成 IR 比手写多几块是常态。
+一条 `scf.for` 被拆成了 4 个块的循环：入口 `cf.br ^bb1(%c1, %c0)` 带着**初始计数器和初始累加值**进循环头；`^bb1(%1, %2)` 是**循环头，2 个前驱（入口＋回边）**——`%1`、`%2` 正是 Day 17 里循环头那对 phi（新计数器、新累加值）的机器生成版；回边 `cf.br ^bb1(%5, %4)` 把"加过 1 的计数器、加过 i 的累加值"交还循环头。`if_relu` 的降级（probe.sh 同段）同样精彩：`scf.if` 变成 5 块菱形，结果值变成汇合块参数 `%1`。**高层 scf → 低层 cf：`scf.for` 整条 op 连同它自己的 Region 被删除，拆出的 4 个新块全部搬进外层 `func.func` 的 Region——被反复复用的"壳"是外层函数体这个容器 Region（容器不变、Block 拆开重组），不是 scf.for 自己的 Region（输出里 `arith.addi` 已住进函数体的 `^bb2` 就是证据）——这就是 Day 33"渐进式 Lowering"的预演。**另外注意：机器生成的菱形比手写的多两个过渡块，机器生成 IR 比手写多几块是常态。
 
 **实验⑥ JIT：终端打印 10**
 
@@ -344,7 +344,7 @@ $ mlir-cpu-runner-18 /tmp/day031_closed.llvm.mlir --entry-point-result=i32
 
 ### 选做挑战：三个小扩展
 
-任选其一：(a) 给 `branch_relu.mlir` 加第三路分支 `^big`（`|x| > 100` 时返回 100，需要两个 `cmpi` 和一条三路 `cf.cond_br`——它有两个条件操作数、三个后继），跑 round-trip 看前驱注释怎么变；(b) 给 `loop_sum.mlir` 的 `iter_args` 加第二个块参数（比如同时累乘 `%prod`，初值 1），验证多 iter_args 的写法和 `scf.yield` 交还多个值的写法；(c) 查 MLIR 文档写一个 `scf.while` 版本的 `sum_to_n`（before／after 两个 Region），用 generic form 数一数它持几个 Region、各带什么块参数。
+任选其一：(a) 给 `branch_relu.mlir` 加第三路分支 `^big`（`|x| > 100` 时返回 100）。注意 `cf.cond_br` 只有 **1 个 i1 条件操作数＋恰好 2 个后继**，写不出一条"三路 cond_br"——正确做法是**级联两条 `cf.cond_br`**（需要两个 `cmpi`：先判负数，再在中间块判 `|x| > 100`），跑 round-trip 看汇合块的前驱注释怎么变成 `3 preds`；(b) 给 `loop_sum.mlir` 的 `iter_args` 加第二个块参数（比如同时累乘 `%prod`，初值 1），验证多 iter_args 的写法和 `scf.yield` 交还多个值的写法；(c) 查 MLIR 文档写一个 `scf.while` 版本的 `sum_to_n`（before／after 两个 Region），用 generic form 数一数它持几个 Region、各带什么块参数。
 
 ## 8. 今日验收
 
@@ -359,3 +359,5 @@ $ mlir-cpu-runner-18 /tmp/day031_closed.llvm.mlir --entry-point-result=i32
 今天的问题是"Day 30 解剖图里空着的 Region 格子到底是什么"；机制上要记住的是：**Operation 持有 Region，Region 是 Block 的有序列表，Block＝块参数＋操作列表＋终结符；块参数取代 phi、函数参数就是入口块参数，前驱后继关系藏在 IR 结构里**；实践上用 `branch_relu`／`if_relu`／`loop_sum` 三个例子走了"看层级→认块参数→降级→执行"的完整闭环；验证方式是打印机白送的 `// pred` 注释、`--convert-scf-to-cf` 拆出来的循环头 phi 对，以及终端里真实的 10 和 15。明天（Day 32）给今天反复出场的 `i32`、`index`、`tensor<2x3xf32>` 上户口：Type 与 Attribute——为什么常量 0 是属性 `value = 0 : i32` 而不是类型，答案就藏在"类型是值的标签、属性是 op 的铭牌"这条分工里。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

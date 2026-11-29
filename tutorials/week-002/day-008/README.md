@@ -79,7 +79,7 @@ class Value {
 
 `producer_` 是一条回指的借用指针：值知道自己是谁生产的。图输入（`a`、`b`）没有生产者，`producer_` 为空——这正是"输入"和"计算结果"在数据上的区别。
 
-那**学习目标里的 Edge（边）呢**？我们的答案是：**边不是独立对象，值本身就是边**。`n1` 的输入里出现 `%t`，就等于画了一条从 `n0` 出发到 `n1` 的边——"谁消费这个值，生产者到谁就有一条边"。这不是偷懒的发明：MLIR 里 Operation 的 operand（操作数）就是对 Value 的引用，没有独立 Edge 实体；ONNX 的 `NodeProto.input` 也只是字符串名字。反例是 Sea of Nodes 风格的 IR（如 V8 的 TurboFan），边是一等对象、还带"控制／数据／效果"类型标签——那是为调度器服务的复杂度。今天只要 DAG（有向无环图）＋打印，值即边够用。
+那**学习目标里的 Edge（边）呢**？我们的答案是：**边不是独立对象，值本身就是边**。`n1` 的输入里出现 `%t`，就等于画了一条从 `n0` 出发到 `n1` 的边——"谁消费这个值，生产者到谁就有一条边"。这不是偷懒的发明：MLIR 官方文档就把 IR 描述成"节点叫 Operations、边叫 Values"，它的 operand（操作数）是对 Value 的引用，没有可独立持有的 Edge IR 对象——"用"的那一侧要到第 10 天 Use-Def 才实体化（MLIR 的 C++ 实现里每个操作数槽位是一个 `OpOperand`，维护的正是值的 use-list）；ONNX 的 `NodeProto.input` 也只是字符串名字。反例是 Sea of Nodes 风格的 IR（如 V8 的 TurboFan）："用"侧有轻量的 Edge 实体，边还分"控制／数据／效果"——不过这不是每条边上存的标签，而是按输入位置推导出的类别——那是为调度器服务的复杂度。今天只要 DAG（有向无环图）＋打印，值即边够用。
 
 ### 3.4 数据依赖 vs 节点所有权：两种箭头不能画混
 
@@ -98,7 +98,7 @@ class Value {
 
 ![Graph、Node、Value 的类关系：所有权箭头与借用箭头](images/02-graph-node-value-ownership.svg)
 
-**图 2**：这就是计划要求的"IR 类图"。看四个区域：左上橙色 `Graph` 盒子——两个 `unique_ptr` 容器（拥有✓）加两张借用表；右上两个蓝盒子——`Node` 与 `Value`，成员里清一色裸指针借用，拷贝全部 ✗；左下实例区——`y = relu(a + b)` 真正长出来的样子，`%t` 就是从 `n0` 到 `n1` 的那条边；右侧便签——为什么没有 Edge 类。
+**图 2**：这就是计划要求的"IR 类图"。看四个区域：左上橙色 `Graph` 盒子——两个 `unique_ptr` 容器（拥有✓）加两张借用表；右上两个蓝盒子——`Node` 与 `Value`，成员里清一色裸指针借用，拷贝全部 ✗（两个类都显式写了 `= delete`，`Graph` 则是显式删除＋`unique_ptr` 成员连带删除）；左下实例区——`y = relu(a + b)` 真正长出来的样子，`%t` 就是从 `n0` 到 `n1` 的那条边；右侧便签——为什么没有 Edge 类。
 
 按图核对三个要点：
 
@@ -139,7 +139,7 @@ tutorials/week-002/day-008/examples/mini-graph/
 
 `Value.h` 和 `Node.h` 的完整内容就是 3.2／3.3 节那两个类，外加一条：构造函数放进 private，只让 `friend class Graph` 调用——**除了图，谁也不许造节点和值**，这是"唯一所有人"的类型化表达。
 
-`Graph.h` 的公开接口按学习目标分三件事——构造（`add_input`／`add_node`／`mark_output`）、观察（`name`／`num_values`／`num_nodes`／`inputs`／`outputs`）、遍历（`topological_order`／`to_string`）：
+`Graph.h` 的公开接口按学习目标分三件事——构造（`add_input`／`add_node`／`mark_output`）、观察（`name`／`num_values`／`num_nodes`／`inputs`／`outputs`／`nodes`）、遍历（`topological_order`／`to_string`）：
 
 ```cpp
 class Graph {
@@ -148,6 +148,7 @@ public:
     Graph(const Graph&) = delete;                 // 两张一样的图？今天没有理由
     Graph& operator=(const Graph&) = delete;
     Graph(Graph&&) noexcept = default;            // 移动可用：搬房产证不搬房子
+    Graph& operator=(Graph&&) noexcept = default;
 
     Value* add_input(std::string name);           // 图输入：无生产者的值
     Node* add_node(std::string kind, std::vector<const Value*> inputs,
@@ -158,6 +159,7 @@ public:
     std::int64_t num_nodes() const noexcept;
     const std::vector<const Value*>& inputs() const noexcept;
     const std::vector<const Value*>& outputs() const noexcept;
+    const std::vector<std::unique_ptr<Node>>& nodes() const noexcept;
     std::vector<const Node*> topological_order() const;   // 拓扑依赖
     std::string to_string() const;                        // 文本形式 IR
 
@@ -186,7 +188,8 @@ Node* Graph::add_node(std::string kind, std::vector<const Value*> inputs,
         }
     }
     // 1) 先造结果值，再造节点——两样都归图所有，地址从此稳定；
-    // 2) 节点借用结果、结果回指生产者（双向借用，不构成所有权环）。
+    // 2) 节点借用结果、结果回指生产者（双向借用，不构成所有权环）；
+    // 3) 入库登记——unique_ptr 进仓库，只搬房产证。
     std::unique_ptr<Value> result(new Value(next_value_id_++, std::move(result_name)));
     std::unique_ptr<Node> node(new Node(next_node_id_++, std::move(kind),
                                         std::move(inputs)));
@@ -194,7 +197,7 @@ Node* Graph::add_node(std::string kind, std::vector<const Value*> inputs,
     result->producer_ = node.get();
 
     Node* raw = node.get();
-    values_.push_back(std::move(result));   // unique_ptr 入库，仓库只搬房产证
+    values_.push_back(std::move(result));
     nodes_.push_back(std::move(node));
     return raw;
 }
@@ -202,7 +205,7 @@ Node* Graph::add_node(std::string kind, std::vector<const Value*> inputs,
 
 这里有个我真实踩过的坑，值得单独记：最初写的是 `std::make_unique<Value>(...)`，编译报错 **`Value::Value(int64_t, string) is private within this context`**——`friend class Graph` 的友情不会传递给标准库函数，`make_unique` 内部的 `new` 表达式不在友元范围内。改成由 Graph **亲自** `new`，友元恰好覆盖这一行。教训：private 构造＋friend 的模式与 `make_unique` 不兼容，两个选择：Graph 直接 `new`（今天的做法），或者把构造函数公开。
 
-`topological_order` 用 DFS 后序（先把依赖走完、再记录自己），因为图天生无环，不需要今天做环检测；`to_string` 逐行打印输入、节点、输出——就是第 13 天"文本形式 IR"的雏形。两个函数的完整实现都在仓库 `Graph.cpp` 里，加起来不到 40 行。
+`topological_order` 用 DFS 后序（先把依赖走完、再记录自己），因为图天生无环，不需要今天做环检测；`to_string` 逐行打印输入、节点、输出——就是第 13 天"文本形式 IR"的雏形。两个函数的完整实现都在仓库 `Graph.cpp` 里，加起来 40 行出头。
 
 ### 5.3 运行与观察
 
@@ -292,7 +295,7 @@ exit code: 1
 
 三段式报告读法（第 5 天的功课）：**谁**（`:30` 的 `first->id`）**读了哪块**（`0xffff83301ad0`，80 字节区域，`:17` 分配）**为什么已释放**（`:25` 的扩容把旧仓库整个还给了系统）。头两行还额外送了证据：`vals[0]` 的地址从 `0xffff83301ad0` 变成了 `0xffff82903680`——仓库真的搬了。结论是今天最重要的工程理由：**谁要用指针表达依赖，谁就要保证被指的东西不搬家**；`vector<Value>` 按值存做不到，`vector<unique_ptr<Value>>` 做到了。
 
-**实验二：给 `%t` 增加第二个消费者。** 在 `main.cpp` 里加一行（我临时改了一份做实验）：
+**实验二：给 `%t` 增加第二个消费者。** 在 `main.cpp` 里加两行（我临时改了一份做实验）：
 
 ```cpp
 Node* neg = g.add_node("neg", {add->result()}, "w");   // %t 的第二个消费者
@@ -323,7 +326,7 @@ graph "add-relu" (2 inputs, 2 outputs) {
 
 ![按值存储搬家实验与独立堆对象的对照](images/03-experiment-results.svg)
 
-**图 3**：左边是 mini-graph 的做法——每个值／节点住自己的房子（独立堆对象），Graph 手里的 `unique_ptr` 名单扩容时只搬名单；右边是实验一的反面教材——vector 按值打包搬家，旧仓库整体释放，`first` 还指着老地址。两边引用的都是真实运行输出。
+**图 3**：左边是 mini-graph 的做法——每个值住自己的房子（独立堆对象；图中 4 个值各有一条所有权箭头，2 个节点同理、未画出），Graph 手里的 `unique_ptr` 名单扩容时只搬名单；右边是实验一的反面教材——vector 按值打包搬家，旧仓库整体释放，`first` 还指着老地址。两边引用的都是真实运行输出。
 
 ![一个值两个消费者：数据依赖分叉，所有权保持唯一](images/04-multi-consumer.svg)
 
@@ -340,10 +343,10 @@ std::vector<NaiveValue> vals;          // 按值存储
 vals.push_back(...);
 const NaiveValue* first = &vals[0];    // 记下地址当"边"
 vals.push_back(...);                   // 扩容：vector 整体搬家
-first->id;                             // 悬空
+std::printf("%lld\n", static_cast<long long>(first->id));   // 真读一次：悬空
 ```
 
-- 现象：小图一切正常（没触发扩容），图变大后打印混乱或 ASan 报 `heap-use-after-free`（5.4 实验一，退出码 1）。
+- 现象：小图一切正常（没触发扩容），图变大后打印混乱或 ASan 报 `heap-use-after-free`（5.4 实验一，退出码 1）。注意悬空要"读"了才现形：只写 `first->id;` 这种丢弃值表达式不发生左值到右值转换、不产生内存读取，ASan 无感；真读一次（比如 `printf` 它）才会被抓。
 - 原因：`vector` 按值存储的对象地址不稳定——扩容时申请更大内存、逐个搬走、释放旧缓冲区，所有旧地址同时悬空。
 - 定位：ASan 三段式（分配 `:17`／释放于 `_M_realloc_insert`／悬空读 `:30`）；或打印扩容前后 `&vals[0]` 是否变化。
 - 修复：被指针引用的对象一律堆上独立分配、交给 `unique_ptr` 管（`values_`／`nodes_` 的做法）。`vector<unique_ptr<T>>` 扩容时搬的是指针数组，`T` 本体不动。
@@ -379,7 +382,7 @@ const Node* leaked = nullptr;
     ...
     leaked = relu;          // 把"借用"带出了主人的作用域
 }                            // g 析构：所有节点被释放
-leaked->kind();              // 悬空
+std::printf("%s\n", leaked->kind().c_str());   // 真读一次：悬空
 ```
 
 编译运行：`g++ -std=c++17 -g -fsanitize=address -static-libasan -I ../src ../src/Graph.cpp err_outlive.cpp -o err_outlive && ./err_outlive`，真实输出的关键行（地址列与中间模板参数略）：
@@ -425,3 +428,5 @@ exit code: 1
 明天第 9 天填第一处留白：算子表示与属性——`MatMul`、`Add`、`Relu`、`Constant` 四种节点正式登场，`kind` 字符串换成真正的类型与属性（Shape、Dtype 的记录也在那天）。今天"只支持当前需要的能力"的克制，正是为了让明天的扩展成本清清楚楚。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

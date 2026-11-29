@@ -54,7 +54,7 @@
 <text x="56" y="478" font-size="14.5" fill="#5b8bd0" text-anchor="start" opacity="1.0" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">8f 还原源码</text>
 <text x="56" y="504" font-size="11" fill="#3b3a36" text-anchor="start" opacity="1.0" font-family="'Courier New','Nimbus Mono PS',monospace">.orig 备份换回</text>
 <text x="56" y="519" font-size="11" fill="#3b3a36" text-anchor="start" opacity="1.0" font-family="'Courier New','Nimbus Mono PS',monospace">基线仍是 5/5 通过</text>
-<text x="56" y="534" font-size="11" fill="#3b3a36" text-anchor="start" opacity="1.0" font-family="'Courier New','Nimbus Mono PS',monospace">交付树＝上游原状</text>
+<text x="56" y="534" font-size="11" fill="#3b3a36" text-anchor="start" opacity="1.0" font-family="'Courier New','Nimbus Mono PS',monospace">交付树＝上游原状（仅 2 处 CAPI 适配）</text>
 <path d="M 352.0 356.0 Q 365.0 356.6 378.0 356.0" fill="none" stroke="#3b3a36" stroke-width="2.4" stroke-linecap="round" opacity="1.0"/>
 <path d="M 378.0 356.0 Q 374.8 359.8 369.8 359.7" fill="none" stroke="#3b3a36" stroke-width="2.16" stroke-linecap="round" opacity="1.0"/>
 <path d="M 378.0 356.0 Q 373.5 355.0 369.8 352.3" fill="none" stroke="#3b3a36" stroke-width="2.16" stroke-linecap="round" opacity="1.0"/>

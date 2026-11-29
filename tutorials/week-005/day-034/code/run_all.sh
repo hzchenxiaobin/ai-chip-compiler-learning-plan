@@ -14,7 +14,7 @@ LIT_BIN="$(command -v lit || true)"
 
 banner() { printf '\n\033[1;36m== %s ==\033[0m\n' "$*"; }
 
-# ── 实验⑧的改动手印：结束（或中途出错）时一律还原，交付的源码树保持上游原状 ──
+# ── 实验⑧的改动手印：结束（或中途出错）时一律还原，交付的源码树回到交付基线 ──
 M_CPP="$SRC/lib/Standalone/StandalonePasses.cpp"
 M_TD="$SRC/include/Standalone/StandalonePasses.td"
 M_T1="$SRC/test/Standalone/standalone-plugin.mlir"
@@ -52,8 +52,13 @@ echo "(4b) foo_bad_verifier.mlir：参数本来就是 i64，语法自洽 —— 
 first=$(printf '%s\n' "$err" | grep "error:" | head -n1)
 [ -n "$first" ] && printf '%s\n' "$first" || echo "(预期 error 未出现)"
 
-banner "5/8 运行示例自带 Pass：standalone-switch-bar-foo"
-"$OPT" "$HERE/bar_to_foo.mlir" --pass-pipeline="builtin.module(standalone-switch-bar-foo)"
+banner "5/8 运行示例自带 Pass：standalone-switch-bar-foo（两种写法）"
+echo "(写法一：直连旗标)"
+"$OPT" "$HERE/bar_to_foo.mlir" --standalone-switch-bar-foo
+echo "(写法二：--pass-pipeline)"
+"$OPT" "$HERE/bar_to_foo.mlir" --pass-pipeline="builtin.module(standalone-switch-bar-foo)" \
+  | diff - <("$OPT" "$HERE/bar_to_foo.mlir" --standalone-switch-bar-foo) > /dev/null \
+  && echo "(diff 为空：两种写法输出逐字节相同)"
 
 banner "6/8 官方 lit 测试：check-standalone"
 if [ -n "$LIT_BIN" ]; then
@@ -66,6 +71,10 @@ fi
 
 banner "7/8 插件机制：系统 mlir-opt-18 动态加载 StandalonePlugin.so"
 if [ -f "$BUILD/lib/StandalonePlugin.so" ]; then
+  echo "(对照：不加载插件直接跑，方言注册表当场拦下)"
+  err=$(mlir-opt-18 "$HERE/foo_demo.mlir" 2>&1 || true)
+  first=$(printf '%s\n' "$err" | grep "error:" | head -n1)
+  [ -n "$first" ] && printf '%s\n' "$first"
   mlir-opt-18 "$HERE/bar_to_foo.mlir" \
     --load-dialect-plugin="$BUILD/lib/StandalonePlugin.so" \
     --pass-pipeline="builtin.module(standalone-switch-bar-foo)"
@@ -88,7 +97,7 @@ ninja -C "$BUILD" check-standalone 2>&1 | grep -E "FAIL:|Failed Tests|Failed    
 echo "(8e) 把 CHECK 里的 @foo 更新为 @qux，测试恢复绿："
 sed -i 's/CHECK-LABEL: func @foo()/CHECK-LABEL: func @qux()/' "$M_T1" "$M_T2"
 ninja -C "$BUILD" check-standalone 2>&1 | grep -E "Passed|Failed|Unsupported"
-echo "(8f) 还原上游原状并确认基线："
+echo "(8f) 还原交付基线并确认："
 restore_mods
 ninja -C "$BUILD" >/dev/null
 "$OPT" "$HERE/bar_to_foo.mlir" --pass-pipeline="builtin.module(standalone-switch-bar-foo)" | grep "func.func @"

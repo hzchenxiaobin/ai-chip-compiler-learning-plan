@@ -49,8 +49,8 @@
 <path d="M 296.0 336.0 C 293.0 335.9, 290.0 335.9, 292.9 337.6 S 290.4 335.0, 287.0 335.8" fill="none" stroke="#cc6b6b" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="140.0" y="318.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="10.5" fill="#cc6b6b" text-anchor="middle" font-weight="600">指向同一块！</text>
 <text x="392.0" y="318.0" font-family="Xiaolai, 'Kaiti SC', KaiTi, STKaiti, 'Comic Sans MS', 'Segoe Print', cursive" font-size="10.5" fill="#cc6b6b" text-anchor="middle" font-weight="600">也指向它！</text>
-<text x="66.0" y="402.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11" fill="#3a4657" text-anchor="start" font-weight="500">~a：    delete[] 0x…ee0   ← 第一次</text>
-<text x="66.0" y="418.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11" fill="#3a4657" text-anchor="start" font-weight="500">~copy： delete[] 0x…ee0   ← 同一块，第二次！</text>
+<text x="66.0" y="402.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11" fill="#3a4657" text-anchor="start" font-weight="500">~copy： delete[] 0x…ee0   ← 第一次</text>
+<text x="66.0" y="418.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11" fill="#3a4657" text-anchor="start" font-weight="500">~a：    delete[] 0x…ee0   ← 同一块，第二次！</text>
 <text x="66.0" y="444.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#cc6b6b" text-anchor="start" font-weight="600">free(): double free detected in tcache 2</text>
 <text x="66.0" y="460.0" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, Menlo, monospace" font-size="11.5" fill="#cc6b6b" text-anchor="start" font-weight="600">Aborted (core dumped) · exit 134（昨天错误二）</text>
 <rect x="510.0" y="100.0" width="444.0" height="370.0" fill="#e9f4ea" stroke="none" opacity="0.45"/>

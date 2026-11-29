@@ -37,7 +37,8 @@ public:
     Node* add_matmul(const Value* a, const Value* b, std::string result_name,
                      bool transpose_a = false, bool transpose_b = false);
 
-    // 逐元素二元算子（今天是 Add；第 14 天的 Mul 可复用）。
+    // 逐元素二元算子：只放行真正的二元 kind（今天是 Add；第 14 天加 Mul
+    // 时扩成集合判断）。
     Node* add_elementwise(OpKind kind, const Value* x, const Value* y,
                           std::string result_name);
 

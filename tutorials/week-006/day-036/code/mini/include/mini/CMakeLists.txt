@@ -4,7 +4,9 @@
 # 生成的文件名沿用 MiniOps 前缀，与 add_mlir_dialect 的命名惯例一致——
 # 明天（Day 37）MiniOps.td 出现后，这四行可以原样换成一行
 #   add_mlir_dialect(MiniOps mini)
-# 生成的文件名不变，Dialect.h / MiniDialect.cpp 一行都不用改。
+# 生成的文件名不变，Dialect.h / MiniDialect.cpp 一行都不用改；
+# 但 lib/CMakeLists.txt 的 DEPENDS 要同步改成新目标名 MLIRMiniOpsIncGen
+# （add_mlir_dialect 的目标名规则是 MLIR + 入口名 + IncGen）。
 
 set(LLVM_TARGET_DEFINITIONS MiniDialect.td)
 mlir_tablegen(MiniOpsDialect.h.inc -gen-dialect-decls -dialect=mini)

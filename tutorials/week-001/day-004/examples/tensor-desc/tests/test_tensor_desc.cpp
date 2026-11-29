@@ -118,13 +118,13 @@ int main() {
         threw = false;
         try { TensorDesc bad({2, 3}, Dtype::Int32, {1}); }  // strides 维数不匹配
         catch (const std::invalid_argument&) { threw = true; }
-        assert(threw);                                      // ㊾
+        assert(threw);                                      // ㊿
         threw = false;
         try { TensorDesc bad({2}, Dtype::Int32, {1}, -1); } // 负 storage_offset
         catch (const std::invalid_argument&) { threw = true; }
-        assert(threw);                                      // ㊿
+        assert(threw);                                      // 51（㊿ 到此用完，本条起用普通数字）
     }
 
-    std::printf("all 50 assertions passed\n");
+    std::printf("all 51 assertions passed\n");
     return 0;
 }

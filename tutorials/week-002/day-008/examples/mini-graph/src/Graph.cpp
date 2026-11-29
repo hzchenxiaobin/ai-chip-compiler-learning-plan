@@ -28,7 +28,8 @@ Node* Graph::add_node(std::string kind, std::vector<const Value*> inputs,
     }
 
     // 1) 先造结果值，再造节点——两样都归图所有，地址从此稳定；
-    // 2) 节点借用结果、结果回指生产者（双向借用，不构成所有权环）。
+    // 2) 节点借用结果、结果回指生产者（双向借用，不构成所有权环）；
+    // 3) 入库登记——unique_ptr 进仓库，只搬房产证。
     std::unique_ptr<Value> result(new Value(next_value_id_++, std::move(result_name)));
     std::unique_ptr<Node> node(new Node(next_node_id_++, std::move(kind),
                                         std::move(inputs)));

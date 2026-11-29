@@ -33,6 +33,9 @@ int main() {
     threw = false;
     try { t.at(-1, 0); } catch (const std::out_of_range&) { threw = true; }
     assert(threw);                               ++checks;
+    threw = false;
+    try { t.at(0, -1); } catch (const std::out_of_range&) { threw = true; }
+    assert(threw);                               ++checks;
 
     // --- ④ from_data 参数检查 ---
     threw = false;

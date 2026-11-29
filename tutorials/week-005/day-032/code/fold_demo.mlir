@@ -1,8 +1,10 @@
 // fold_demo.mlir —— 常量为什么住在属性里：一次折叠实验
-// 9 条 op 里藏着一条 cast 链（extf → truncf、index_cast → sitofp），
-// --canonicalize 全部折成 1 条 arith.constant 6.0：
+// 10 条 op（含 return，其中 3 条是常量）里藏着两条 cast 链
+// （extf → truncf、index_cast → sitofp），
+// --canonicalize 全部折成 1 条 arith.constant 6.0 加 return：
 // Pass 直接读两个 value 属性算出 2.0 × 3.0 = 6.0，
-// 连转换链都被顺藤摸瓜消掉——属性「能被读出来参与计算」，类型不能。
+// 连转换链都被顺藤摸瓜消掉——属性里的常量能被读出来参与计算，
+// 类型不承载运算。
 func.func @main() -> f32 {
   %a = arith.constant 2.0 : f32
   %b = arith.constant 3.0 : f32

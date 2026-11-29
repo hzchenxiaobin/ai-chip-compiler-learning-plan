@@ -54,6 +54,7 @@ python3 -m http.server 8000 --directory public          # http://127.0.0.1:8000
 │   ├── build.py              # GitHub Pages 静态站构建
 │   ├── cannbot_daily_tutorial.sh  # 每日教程自动生成
 │   ├── cannbot_tutorial_svg_review.sh # 逐篇技术校对并按需补充 SVG
+│   ├── cannbot_apply_technical_review.sh # 按技术校对报告逐篇修订教程
 │   ├── cannbot_svg_overlap_review.sh # 逐张检查并修复 SVG 重叠
 │   ├── cannbot_weekly_overview.sh # 每周概览自动生成
 │   └── tutorial_review_tools.py  # 技术校对报告结构校验
@@ -95,6 +96,24 @@ tools/cannbot_tutorial_svg_review.sh 45    # 只审阅第 45 天
 每篇完成后会运行校对报告、教程图片校验和整站构建，并在 `README.md` 末尾写入
 `<!-- tutorial-review: v1 -->` 标记。再次运行会跳过已完成且校验通过的教程；失败自动重试，
 随后继续下一篇。日志写入 `build/cannbot_tutorial_svg_review/`，可通过 `MAX_ATTEMPTS`
+调整重试次数；可信环境中可设置 `CANNBOT_AUTO_APPROVE=1` 自动批准 cannbot 工具权限。
+
+## 应用技术校对报告
+
+`tools/cannbot_apply_technical_review.sh` 按天串行读取 `technical-review.md`，逐条处理
+【错误】【存疑】【建议】，并同步修正受影响的教程正文、代码、真实输出和图片。修订期间报告
+保持原样，因此修正文后不再运行原报告中的“原文引用”匹配校验。
+
+```bash
+tools/cannbot_apply_technical_review.sh       # 依次修订第 1～168 天
+tools/cannbot_apply_technical_review.sh 45    # 只修订第 45 天
+FORCE=1 tools/cannbot_apply_technical_review.sh 45  # 报告仍存在时忽略标记重新处理
+```
+
+每篇完成后会运行教程校验和整站构建，在 `README.md` 末尾写入
+`<!-- technical-review-applied: v1 -->` 标记，并删除当天的 `technical-review.md`；失败时保留
+报告供重试。再次运行会跳过已完成且校验通过的教程，即使报告已删除也不受影响；失败自动重试，
+随后继续下一篇。日志写入 `build/cannbot_apply_technical_review/`，可通过 `MAX_ATTEMPTS`
 调整重试次数；可信环境中可设置 `CANNBOT_AUTO_APPROVE=1` 自动批准 cannbot 工具权限。
 
 ## SVG 重叠检查与修复

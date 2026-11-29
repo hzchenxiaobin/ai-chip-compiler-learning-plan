@@ -89,7 +89,7 @@ Hello, compiler playground!
 
 生活类比：**CMake 是菜谱，Ninja 是照着菜谱炒菜的厨师**。菜谱写“做一盘 compiler-playground 需要哪些原料（源文件）、按什么火候（C++ 标准、警告选项）”；厨师拿到菜谱后只做该做的菜。
 
-**对应到技术上是**：`CMakeLists.txt` 是声明式的构建描述；`cmake -B build` 读取它，**生成** `build.ninja`（一份精确到命令的任务 + 依赖清单）；`ninja` 读这份清单，比较文件时间戳，只重跑受影响的步骤——这正是“改一个文件不全量重编”的实现方式。注意 CMake 自己不编译任何代码，它生成别的构建系统的脚本，所以叫“构建系统生成器”。
+**对应到技术上是**：`CMakeLists.txt` 是声明式的构建描述；`cmake -B build` 读取它，**生成** `build.ninja`（一份精确到命令的任务 + 依赖清单）；`ninja` 读这份清单，比较文件时间戳（还比较每条规则记录的命令行——命令变了也会重编，哪怕一行代码都没改），只重跑受影响的步骤——这正是“改一个文件不全量重编”的实现方式。注意 CMake 自己不编译任何代码，它生成别的构建系统的脚本，所以叫“构建系统生成器”。
 
 ### 3.4 项目边界：这个工程要长成什么
 
@@ -125,11 +125,14 @@ build/  构建产物，随时可整个删掉重建，不入库
 
 ### 5.1 准备目录和依赖
 
-安装依赖（Ubuntu/Debian；我在本机实际执行了第二条）：
+安装依赖（Ubuntu/Debian）：
 
 ```bash
-sudo apt-get install -y cmake ninja-build g++
+sudo apt-get install -y ninja-build g++
+pip3 install cmake
 ```
+
+一个版本坑要提前说明：Ubuntu 20.04 的 apt 源里 `cmake` 只有 3.16.3，而 5.3 节用的 `ctest --test-dir` 是 CMake 3.20 才新增的选项（官方 3.20 Release Notes 明确列出），装了 apt 版到那一步会报未知参数。所以上面把 CMake 单独用 `pip3` 装新版（Kitware 的官方 APT 源、cmake.org 的预编译包也可以）；本机验证用的 3.20.5 就是手工安装的，不来自 apt。如果你的 CMake 低于 3.20，把后文的 `ctest --test-dir build` 换成等价写法 `cd build && ctest --output-on-failure` 即可。
 
 创建目录结构：
 
@@ -223,7 +226,7 @@ int main() {
 }
 ```
 
-`tests/CMakeLists.txt` 和 `tests/test_greet.cpp`——不引入外部测试框架，用 `assert` 保持零依赖：
+`tests/CMakeLists.txt` 和 `tests/test_greet.cpp`——不引入外部测试框架，用 `assert` 保持零依赖（一个边界要记住：`assert` 在定义了 `NDEBUG` 时会被预处理器整体删除，而 `-DCMAKE_BUILD_TYPE=Release` 会自动加 `-DNDEBUG`——我实测在 Release 下把返回值改错，ctest 仍是全绿。所以跑这些测试别用 Release 配置；以后需要 Release 下也生效的断言时，再换成测试框架里不会被删除的断言宏）：
 
 ```cmake
 # 测试程序也是普通可执行文件——ctest 不认识任何测试框架，只会运行程序并检查退出码
@@ -273,7 +276,7 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-真实输出——6 个步骤正好对应图 2：2 个编译、1 个打包、3 个链接（测试和主程序都链接 `libgreet.a`）：
+真实输出——6 个步骤正好对应图 2：3 个编译、1 个打包、2 个链接（测试和主程序都链接 `libgreet.a`）：
 
 ```text
 [1/6] Building CXX object src/CMakeFiles/greet.dir/greet.cpp.o
@@ -381,15 +384,15 @@ test_greet: ../tests/test_greet.cpp:8: int main(): Assertion `greet("") == "Hell
   No tests were found!!!
   ```
 
-- 原因：顶层 `CMakeLists.txt` 忘了 `enable_testing()`（或在它之前就 `add_subdirectory(tests)`），`add_test` 没被注册进 ctest。
-- 定位：进 `build` 目录看有没有生成 `CTestTestfile.cmake`；没有就是注册环节断了。
-- 修复：在**顶层** CMakeLists 加 `enable_testing()`（注意必须加在顶层而不是 `tests/` 里，`add_test` 只会注册到最近的祖先），重新 configure。
+- 原因：顶层 `CMakeLists.txt` 忘了 `enable_testing()`（或 `add_subdirectory(tests)` 写在了它前面），`add_test` 没被注册进 ctest。
+- 定位：依次检查 `build/CTestTestfile.cmake` 和 `build/tests/CTestTestfile.cmake` 有没有生成。两种成因缺的文件不同：整个没写 `enable_testing()` 时，根目录那份就没有；`add_subdirectory(tests)` 早于它时，根目录那份还在（内容还含 `subdirs("tests")`），缺的其实是 `build/tests/` 那份——只看根目录会误判成“没问题”。
+- 修复：在**顶层** CMakeLists 加 `enable_testing()`，并放在 `add_subdirectory(tests)` 之前，重新 configure。机制方向和直觉相反：`add_test` 把测试写进**它所在目录**的 `CTestTestfile.cmake`，由构建根目录的测试文件逐级**向下包含**来收集；`enable_testing()` 只对当前目录及以下生效——放在 `tests/` 里时构建根目录根本不生成 `CTestTestfile.cmake`，ctest 从根目录收集不到测试。
 
 ## 7. 今日练习
 
 ### 必做练习
 
-在 `src/` 新增 `farewell.cpp`（定义 `std::string farewell(const std::string& name)`，返回 `"Bye, <name>!"`）和对应头文件，让它进 `greet` 库；在 `tests/test_greet.cpp` 加 1 条断言，再在 `main.cpp` 里调用打印。验收标准：`cmake --build build` 与 `ctest --test-dir build` 全绿，且能说出你改了哪几个文件、为什么不用动 `CMakeLists.txt`（或需要动哪里）。
+在 `src/` 新增 `farewell.cpp`（定义 `std::string farewell(const std::string& name)`，返回 `"Bye, <name>!"`）和对应头文件，让它进 `greet` 库；在 `tests/test_greet.cpp` 加 1 条断言，再在 `main.cpp` 里调用打印。验收标准：`cmake --build build` 与 `ctest --test-dir build` 全绿，且能说出你改了哪几个文件、三个 `CMakeLists.txt` 里哪个要动哪一行、另外两个为什么不用动（提示：新 `.cpp` 不加进 `src/CMakeLists.txt` 的 `add_library` 那行就不会参与编译，链接时你会直接见到第 6 节错误一的同款 `undefined reference`）。
 
 ### 选做挑战
 
@@ -410,3 +413,4 @@ test_greet: ../tests/test_greet.cpp:8: int main(): Assertion `greet("") == "Hell
 明天进入第 2 天“对象生命周期与 RAII”：今天 `greet()` 返回的 `std::string` 已经悄悄牵出一个问题——这块内存归谁管、什么时候释放？我们会写一个记录构造/析构日志的 `Buffer` 类，亲眼看着对象出生和销毁。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

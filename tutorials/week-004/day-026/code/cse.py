@@ -567,12 +567,16 @@ class CsePass(Pass):
 
 
 class BuggyCsePass(Pass):
-    """事故重演：照真实 CSE 的做法合并后当场删除重复语句，却忘了副作用。
+    """事故重演：像真实 CSE 那样在同一趟里删除重复语句，却忘了副作用。
 
     与正确版的两处差别，凑齐才有事故：
       1. debug 也进键表（真正的 bug）：两个 debug(%x) 结构全同 → 键相同；
-      2. 合并后当场 remove_statement（MLIR 等真实 CSE 的做法）：重复语句
-         从图里消失。纯算子删了没人看见；debug 删了，那行打印永远不发生。
+      2. 合并后当场 remove_statement：重复语句从图里消失。真实 CSE（如
+         MLIR）同样在同一 Pass 内删、不把清扫留给另一个 dce——但时序没
+         这么急：合并时只换边、记入待删清单，整趟扫完才统一 eraseOp
+         （源码注释："Replace all uses, but do not remove the operation
+         yet"）；这里的教学版加急成当场删，时机更急、后果一样。纯算子
+         删了没人看见；debug 删了，那行打印永远不发生。
     对照正确版：只换边、不删语句——即便哪天键错了，被换边的副作用语句
     还躺在图里，Day 25 的副作用规则会让 dce 留着它继续执行。只换边＋清扫
     归 dce，等于给事故上了双保险。
@@ -606,7 +610,7 @@ class BuggyCsePass(Pass):
                 if res in used:
                     graph.replace_all_uses(res, seen[key])
                     self.merges.append({"later": res, "first": seen[key], "op": op})
-                    graph.remove_statement(i)     # 真实 CSE 的做法：当场删除重复者
+                    graph.remove_statement(i)     # 同一趟内删除重复者（教学版当场删；MLIR 整趟扫完统一 eraseOp）
                     continue                      # 位置 i 现在是下一条，不推进
                 i += 1
                 continue
@@ -745,7 +749,7 @@ def demo():
     n_mid = len(g3.statements)
     ok3b, _ = run_quiet(g3, [DcePass()])
     print(f"cse-buggy：run() 返回 {ok3a}；{len(buggy.merges)} 次合并（比正确版多一次：%d2 并入 %d1），")
-    print(f"          且照真实 CSE 的做法当场删除重复语句：{len(MAIN_GRAPH)} 条 → {n_mid} 条")
+    print(f"          且照真实 CSE 的做法在同一趟里删除重复语句：{len(MAIN_GRAPH)} 条 → {n_mid} 条")
     print(f"dce：run() 返回 {ok3b}；收走无人使用的 %dead → {len(g3.statements)} 条（比正确版少一条）")
     o_bug, dbg_bug = interp(g3, {"%x": 3})
     print(f"事故现场（喂 %x=3）：输出 {o_bug}，打印 {dbg_bug}")

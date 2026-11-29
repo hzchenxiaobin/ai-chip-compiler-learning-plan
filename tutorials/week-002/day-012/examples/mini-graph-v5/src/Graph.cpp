@@ -127,8 +127,8 @@ Node* Graph::make_node_impl(OpKind kind, std::vector<const Value*> inputs, Attrs
     // 1) 先造结果值，再造节点——两样都归图所有，地址从此稳定；
     // 2) 节点借用结果、结果回指生产者（def 双向可见）；
     // 3) 登记使用：第 i 个输入槽用了我，就往我的账本里写一条 (我, i)。
-    //    raw 路径的空槽不登记——nullptr 没有账本可写；这条「缺失的
-    //    记录」正是 Verifier 账本检查要抓的缺口之一。
+    //    raw 路径的空槽不登记——nullptr 没有账本可写；空槽错误由
+    //    Verifier 结构层的空指针检查点名（账本核对循环跳过空槽）。
     std::unique_ptr<Value> result(
         new Value(next_value_id_++, std::move(result_name), std::move(result_type)));
     std::unique_ptr<Node> node(

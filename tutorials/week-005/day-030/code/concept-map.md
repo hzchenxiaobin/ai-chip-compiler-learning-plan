@@ -8,7 +8,7 @@
 | Node / 算子节点（Day 8～9） | **Operation** | MLIR 里一切都是 Operation：`arith.addi` 是，`module`、`func.func` 也是（generic form 可证） |
 | Value（Day 8） | **SSA Value** | 值的统称，只有两种具体形态：OpResult（操作产出）和 BlockArgument（块的参数） |
 | Node 的输入指针（Day 8） | **Operand** | 一次「使用」（use）：指向某个 SSA 值，登记进它的 use-list |
-| addUse / removeUse（Day 10） | use-list（`Value` 的使用者链表） | 替换使用者时 MLIR 用 `replaceAllUsesWith` 一类接口成批迁移 |
+| `Value::uses_` 账本＋`replace_all_uses_of`（Day 10，登记在 `make_node` 内部） | use-list（`Value` 的使用者链表） | 替换使用者时 MLIR 用 `replaceAllUsesWith` 一类接口成批迁移 |
 | 节点输出端口（Day 9） | **OpResult** | 一条 op 可有 0 / 1 / N 个结果（`%q, %r = func.call ...`） |
 | 函数入参 | **BlockArgument** | 不是任何 op 的结果，由所在块直接定义（Day 31 展开） |
 | Dtype / Shape / Stride（Day 4 TensorDesc） | **Type**（`i32`、`tensor<2x3xf32>`、`memref<2x3xf32, strided<[3, 1]>>`…） | 每个 SSA 值恰好一个类型；tensor 描述逻辑形状，memref 还带物理布局 |

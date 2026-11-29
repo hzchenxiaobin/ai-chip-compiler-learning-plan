@@ -1,9 +1,9 @@
 # 第 036 天：创建独立 Dialect 工程——给 mini 办一张方言“户口本”
 
-> **今日目标**：完成本教程后，你能在不修改 LLVM／MLIR 一行源码的前提下，从零搭一个**独立（out-of-tree）的 `mini` Dialect 工程**：说清 Standalone 模板的目录为什么分成 `include／lib／tools` 三层；能手写出让 `mlir-tblgen` 生成方言声明的 `.td` 文件，并解释 `-gen-dialect-decls`、`-dialect=mini` 和 `.inc` 文件各在哪一环；最后构建出一个能被 `mini-opt` 加载的**空方言**——`--show-dialects` 里出现 `mini`，一份冒烟 IR 原样 round-trip，一个 `mini.foo` 探针在两个工具上得到**两种不同的报错**。
+> **今日目标**：完成本教程后，你能在不修改 LLVM／MLIR 一行源码的前提下，从零搭一个**独立（out-of-tree）的 `mini` Dialect 工程**：说清 Standalone 模板的目录怎么分层（它的工具放在顶层 `standalone-opt/` 等目录，并没有 `tools/` 这一层），以及 `mini` 工程为什么把它整理成 `include／lib／tools` 三层；能手写出让 `mlir-tblgen` 生成方言声明的 `.td` 文件，并解释 `-gen-dialect-decls`、`-dialect=mini` 和 `.inc` 文件各在哪一环；最后构建出一个能被 `mini-opt` 加载的**空方言**——`--show-dialects` 里出现 `mini`，一份冒烟 IR 结构原样 round-trip，一个 `mini.foo` 探针在两个工具上得到**两种不同的报错**。
 > **预计时间**：学习 30 分钟 ＋ 实践 45 分钟
 > **前置准备**：Day 29 装好的 MLIR 环境（本机为 Ubuntu 20.04 aarch64、LLVM／MLIR **18.1.8**，`mlir-opt-18`、`mlir-tblgen-18`、`cmake 3.20.5`、`ninja 1.10.0`、`g++ 9.4.0`）；Day 33～34 的 Dialect 概念（命名空间＋注册表）和 Day 34 跑通过的 Standalone 工程——忘了也不怕，第 1 节会用一个探针把概念勾回来，3.1 节会再借一次 Day 34 的骨架。
-> **今日产出**：一个 10 个文件的可构建工程（`code/mini/`，其中手写的 C++／TableGen 代码合计仅 **84 行**）；`bash code/run_all.sh` 的完整真实运行日志（含注册表验收、round-trip、双探针对照和改名对照实验）；明天（Day 37）定义 `mini.matmul` 时**一行都不用改**的生成代码骨架。
+> **今日产出**：一个 10 个文件的可构建工程（`code/mini/`，其中三份核心源文件——`MiniDialect.td`（39 行）＋`MiniDialect.cpp`（20 行）＋`MiniOpt.cpp`（25 行）——合计仅 **84 行**；算上门面头 `Dialect.h` 的 15 行，手写 C++／TableGen 共 99 行，6 份 CMakeLists 另计 72 行）；`bash code/run_all.sh` 的完整真实运行日志（含注册表验收、round-trip、双探针对照和改名对照实验）；明天（Day 37）定义 `mini.matmul` 时**一行都不用改**的生成代码骨架。
 
 ## 1. 今天解决什么问题？
 
@@ -39,7 +39,7 @@ module {
 
 全流程压缩成四步（第 4 节配图逐步拆解）：
 
-1. **建**：搭一个 Standalone 目录骨架，`include`（对外的头文件与 `.td`）＋`lib`（方言实现）＋`tools`（`mini-opt` 驱动）；
+1. **建**：照 Standalone 的分层搭 `mini` 的目录骨架：`include`（对外的头文件与 `.td`）＋`lib`（方言实现）＋`tools`（`mini-opt` 驱动；Standalone 自己的工具放在顶层 `standalone-opt/` 等目录，归进 `tools/` 是 `mini` 的整理）；
 2. **生**：CMake 调 `mlir-tblgen` 读 `MiniDialect.td`，生成 `MiniOpsDialect.h.inc`／`MiniOpsDialect.cpp.inc`；
 3. **链**：手写的 `MiniDialect.cpp` `#include` 生成代码，编成静态库 `MLIRMini`，再链接进 `mini-opt`；
 4. **验**：`mini-opt --show-dialects` 看注册表，round-trip 看解析打印，`mini.foo` 探针看两种报错。
@@ -50,7 +50,7 @@ module {
 
 为什么需要“独立”工程？因为把代码塞进 LLVM 源码树里编译（in-tree）要拉整个 llvm-project、编译几小时，而 MLIR 官方早就把**库和头文件**做成了可安装的包（本机来自 `libmlir-18-dev`，CMake 配置在 `/usr/lib/llvm-18/lib/cmake/mlir`）。类比：不去改造市政系统，而是在城外自建小区，接上市政的水电（链接预编译的 `MLIRIR` 等库）就行。**对应到技术上是**：工程通过 `find_package(MLIR REQUIRED CONFIG)` 找到 MLIR 的 CMake 配置，拿到的不是源码，而是“头文件路径＋预编译静态库＋CMake 宏”（`mlir_tablegen`、`add_mlir_dialect_library` 都定义在 `AddMLIR.cmake` 里）；我们写的每个 `.cpp` 都 `#include` MLIR 的**头**，链接的是 MLIR 的**库**，全程不碰 LLVM 仓库。**类比的边界**：水电不是免费的——库的 ABI 和宏对版本敏感（本机是 18.1.8），换版本要重新编译，这是“自建小区”比“住城里”多出来的维护成本。
 
-MLIR 官方仓库里有个现成参考 `mlir/examples/standalone/`——Day 34 你已经把它跑通过一次；今天不再“跑别人的”，而是“抄骨架、换主人”：它的目录分层就是今天 `mini` 工程的骨架：
+MLIR 官方仓库里有个现成参考 `mlir/examples/standalone/`——Day 34 你已经把它跑通过一次；今天不再“跑别人的”，而是“抄骨架、换主人”。它顶层的目录是 `include／lib／test／python` 加上 `standalone-opt／standalone-translate／standalone-plugin` 几个工具目录——**没有 `tools/` 这一层**，可执行工具就各自待在顶层目录里；今天 `mini` 工程把工具归拢进 `tools/` 一层，接口／实现／工具的分层职责不变：
 
 ```text
 mini/
@@ -98,7 +98,7 @@ class MiniDialect : public ::mlir::Dialect {
   explicit MiniDialect(::mlir::MLIRContext *context);
   ~MiniDialect() override;
   ...
-  static ::llvm::StringRef getDialectNamespace() {
+  static constexpr ::llvm::StringLiteral getDialectNamespace() {
     return ::llvm::StringLiteral("mini");   // ← 来自 .td 的 let name
   }
 };
@@ -117,7 +117,7 @@ MLIR_DECLARE_EXPLICIT_TYPE_ID(::mini::MiniDialect)
 | ③ 库 | `add_mlir_dialect_library(MLIRMini MiniDialect.cpp DEPENDS MLIRMiniDialectIncGen LINK_LIBS PUBLIC MLIRIR)` | 把 `MiniDialect.cpp` 编成静态库，声明“依赖②、链接 MLIR 基础库” |
 | ④ 可执行 | `add_llvm_executable(mini-opt MiniOpt.cpp)` ＋ `target_link_libraries(mini-opt PRIVATE ... MLIRMini ...)` | 编 `mini-opt`，链接③和 MLIR 自带工具库 `MLIROptLib`（`MlirOptMain` 在这里） |
 
-这里有个**为什么**值得多说一句：`add_mlir_dialect_library` 是 MLIR 提供的“方言库专用宏”，它比普通 `add_library` 多做两件事——把库登记进全局属性 `MLIR_DIALECT_LIBS`（`tools/mini-opt/CMakeLists.txt` 第一行用 `get_property(... GLOBAL PROPERTY MLIR_DIALECT_LIBS)` 取出来自动链接），以及自动把 include 路径配好。**而今天的一个小机关**是：`include/mini/CMakeLists.txt` 没有用官方的 `add_mlir_dialect(MiniOps mini)`——那个宏以 `MiniOps.td` 为入口，而今天还没有算子文件，只有方言本体的 `MiniDialect.td`，所以我们直接写了等价的两条 `mlir_tablegen`。**生成文件名刻意沿用 `MiniOpsDialect.*.inc` 的官方命名**，这样明天 `MiniOps.td` 出现后，把这四行换成一行 `add_mlir_dialect(MiniOps mini)`，文件名不变、下游 `Dialect.h`／`MiniDialect.cpp` 一行不用改。
+这里有个**为什么**值得多说一句：`add_mlir_dialect_library` 是 MLIR 提供的“方言库专用宏”，它比普通 `add_library` 多做的关键一件事，是把库**登记进全局属性 `MLIR_DIALECT_LIBS`**（`tools/mini-opt/CMakeLists.txt` 第一行用 `get_property(... GLOBAL PROPERTY MLIR_DIALECT_LIBS)` 取出来自动链接），此外还会自动追加 `mlir-headers` 等依赖——但 include 路径它**不配**，本工程传给编译器的 `-I` 全部来自顶层那四条 `include_directories()`。还有一个初看会吓一跳的事实：`find_package(MLIR)` 时 `MLIRConfig.cmake` 已经预先把上百家官方方言库塞进了这个属性，`add_mlir_dialect_library(MLIRMini)` 只是往后面**追加**——所以 `mini-opt` 的链接命令里实际有 267 个 `.a`（本机实测数），注册表里却只有 `builtin／func／mini` 三家：**链接了上百个方言库 ≠ 注册了上百个方言**，这是“链接≠注册”（6-④）最直观的现场证据。**而今天的一个小机关**是：`include/mini/CMakeLists.txt` 没有用官方的 `add_mlir_dialect(MiniOps mini)`——那个宏以 `MiniOps.td` 为入口，而今天还没有算子文件，只有方言本体的 `MiniDialect.td`，所以我们直接写了等价的两条 `mlir_tablegen`。**生成文件名刻意沿用 `MiniOpsDialect.*.inc` 的官方命名**，这样明天 `MiniOps.td` 出现后，把这四行换成一行 `add_mlir_dialect(MiniOps mini)`，文件名不变、下游 `Dialect.h`／`MiniDialect.cpp` 一行不用改——唯一要跟着动的是 `lib/CMakeLists.txt` 里的 `DEPENDS`：新宏生成的目标名按“`MLIR`＋入口名＋`IncGen`”的规则叫 `MLIRMiniOpsIncGen`，不再是今天的 `MLIRMiniDialectIncGen`，忘了同步这行 CMake 会在不存在的目标上报错。
 
 ## 4. 图解核心机制：一张表怎么变成注册表里的一行
 
@@ -127,7 +127,7 @@ MLIR_DECLARE_EXPLICIT_TYPE_ID(::mini::MiniDialect)
 
 按图中编号逐步过一遍“发生了什么、为什么需要”：
 
-1. **填表**（源码区）：`.td` 里写 4 个字段，`name` 和 `cppNamespace` 是机器要用的，`summary`／`description` 是给人看的（`mlir-opt --help` 的方言文档、报错信息里都会引用）；
+1. **填表**（源码区）：`.td` 里写 4 个字段，`name` 和 `cppNamespace` 是机器要用的，`summary`／`description` 是给人看的——但别指望在 `--help` 或报错信息里见到它们（实测两边都搜不到，`--help` 只列命令行开关），真正消费这两个字段的是 `mlir-tblgen -gen-dialect-doc`：对本教程的 `.td` 实跑会生成含这两段文字的 Markdown 方言文档；
 2. **生成**（构建目录区）：`mlir-tblgen` 只“抄写”不“发明”——类名固定叫 `MiniDialect`，放进哪个命名空间由 `cppNamespace` 说了算，`getDialectNamespace()` 返回的字符串就是 `.td` 里的 `name`。为什么需要这一步？因为手写 TypeID、构造函数这类样板十有八九抄错，让机器生成才能保证**声明和定义、字段和字符串**永远一致；
 3. **编译**：`Dialect.h` 只 include `.h.inc`，对外暴露一个干净头文件；`MiniDialect.cpp` include `.cpp.inc` 拿到函数体，再补一行 `void mini::MiniDialect::initialize() {}`——**将来所有算子都在这个函数里注册**（Day 37 会看到 `addOperations<...>()`），今天它为空正说明“方言还没有住户”；
 4. **链接**：`MLIRMini` 只是个库，没有 `main()` 干不了活；`mini-opt` 把它和 MLIR 的 `MLIROptLib`（`MlirOptMain`）、`MLIRFuncDialect` 链在一起，成为能独立分发的工具；
@@ -147,7 +147,7 @@ code/
 │   ├── include/mini/
 │   │   ├── MiniDialect.td         # 39 行（含注释）
 │   │   ├── Dialect.h              # 15 行
-│   │   └── CMakeLists.txt         # 12 行：两条 mlir_tablegen + 目标
+│   │   └── CMakeLists.txt         # 14 行：两条 mlir_tablegen + 目标
 │   ├── lib/
 │   │   ├── MiniDialect.cpp        # 20 行
 │   │   └── CMakeLists.txt         # add_mlir_dialect_library(MLIRMini ...)
@@ -277,9 +277,11 @@ add_mlir_dialect_library(MLIRMini
 get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
 set(LIBS ${dialect_libs} MLIRFuncDialect MLIROptLib MLIRMini)
 add_llvm_executable(mini-opt MiniOpt.cpp)
-llvm_update_compile_flags(mini-opt)      # 统一 -fno-rtti 等选项，MLIR 库要求
+llvm_update_compile_flags(mini-opt)      # 统一 -fno-exceptions 等选项，与 MLIR 库一致
 target_link_libraries(mini-opt PRIVATE ${LIBS})
 ```
+
+`llvm_update_compile_flags` 的作用是把编译选项统一到和 MLIR 库一致（本机实测加进 `build.ninja` 的是 `-fno-exceptions` 等）。注意一个常见误解：Ubuntu 打包的 MLIR 是 **RTTI 开启**的构建（`LLVMConfig.cmake` 里 `LLVM_ENABLE_RTTI ON`，`libMLIRIR.a` 里能找到上百个 `typeinfo` 符号），所以这里**不会**加 `-fno-rtti`（实测编译命令中 0 次出现）——只有自己从源码编译、且默认关掉 RTTI 的 MLIR 才会。`get_property` 取出的 `${dialect_libs}` 也不只 `MLIRMini` 一家，原因见 3.3 节的“267 个 `.a`”。
 
 `.td` 全文见 3.2 节；`MiniDialect.td` 里还有一段 `class Mini_Op` 公共基类——今天没人用，是给 Day 37 的 `mini.matmul` 预留的“姓前缀”，先建工程不写一行废代码。
 
@@ -315,9 +317,9 @@ module {
 }
 ```
 
-`mini` 出现了——**空方言成立**。后面那个空 `module {}` 不是错误：没给输入文件时 `MlirOptMain` 会构造一个空 IR 照常走“解析→打印”流程。
+`mini` 出现了——**空方言成立**。后面那个空 `module {}` 不是错误：没给输入文件时 `MlirOptMain` 改读**标准输入**——交互终端裸跑会先打印 `(processing input from stdin now, hit ctrl-c/ctrl-d to interrupt)` 并等待输入（看着像“卡住”，Ctrl-D 结束即可）；空输入被解析成隐式的 `builtin.module`，再照常走“解析→打印”流程。上面两行是 stdin 已重定向／关闭时（如 `< /dev/null`）的输出。
 
-**验收二：round-trip**——`mini_smoke.mlir` 应被“解析→验证→打印”原样吐回：
+**验收二：round-trip**——`mini_smoke.mlir` 应被“解析→验证→打印”结构原样吐回（值名会按下面的规则重起）：
 
 ```console
 $ ./build/bin/mini-opt mini_smoke.mlir
@@ -424,7 +426,7 @@ MiniOpt.cpp:(.text.startup.main+0x40): undefined reference to `mlir::detail::Typ
 
 ### 必做练习
 
-**给 mini-opt 再接一家官方方言。**参考 `MiniOpt.cpp` 里 `mlir::func::FuncDialect` 的三处出现（头文件 include、`registry.insert`、`tools/mini-opt/CMakeLists.txt` 的 `MLIRFuncDialect`），把 `arith` 方言也接进来：头文件是 `mlir/Dialect/Arith/IR/ArithOps.h`，类名 `mlir::arith::ArithDialect`，库是 `MLIRArithDialect`。验收标准：`mini-opt --show-dialects` 第一行出现 `arith`；再写一份 4 行的 IR（一个 `arith.constant`），用 `mini-opt` round-trip 成功（`rc=0`）。这个练习让你独立走一遍“库→注册表→解析器”的完整链条，明天接 `mini.matmul` 时你会碰到一模一样的动作。
+**给 mini-opt 再接一家官方方言。**参考 `MiniOpt.cpp` 里 `mlir::func::FuncDialect` 的三处出现（头文件 include、`registry.insert`、`tools/mini-opt/CMakeLists.txt` 的 `MLIRFuncDialect`），把 `arith` 方言也接进来：头文件是 `mlir/Dialect/Arith/IR/Arith.h`（注意 MLIR 18 里**没有** `ArithOps.h`——别照着 `FuncOps.h` 的样子猜，`ls /usr/lib/llvm-18/include/mlir/Dialect/Arith/IR/` 验证过，目录里只有 `Arith.h`），类名 `mlir::arith::ArithDialect`，库是 `MLIRArithDialect`。验收标准：`mini-opt --show-dialects` 第一行出现 `arith`；再写一份 4 行的 IR（一个 `arith.constant`），用 `mini-opt` round-trip 成功（`rc=0`）。这个练习让你独立走一遍“库→注册表→解析器”的完整链条，明天接 `mini.matmul` 时你会碰到一模一样的动作。
 
 ### 选做挑战
 
@@ -441,8 +443,9 @@ MiniOpt.cpp:(.text.startup.main+0x40): undefined reference to `mlir::detail::Typ
 
 ## 9. 一句话总结与明天预告
 
-今天把第 5 周的“读 IR”翻面成“造 IR”：用 84 行手写代码搭起一个 out-of-tree 的 `mini` 方言工程——`.td` 填表、`mlir-tblgen` 盖章、`MLIRMini` 库承重、`registry.insert` 上户口，最后用注册表、round-trip、双探针和改名实验四种方式证明了“空方言”真实存在。分界线实验是今天最值钱的收获：**解析器认识什么，完全由注册表说了算；注册表里登记的字符串，就是方言的全部身份。**
+今天把第 5 周的“读 IR”翻面成“造 IR”：用三份核心源文件共 84 行的手写代码（.td＋两个 .cpp）搭起一个 out-of-tree 的 `mini` 方言工程——`.td` 填表、`mlir-tblgen` 盖章、`MLIRMini` 库承重、`registry.insert` 上户口，最后用注册表、round-trip、双探针和改名实验四种方式证明了“空方言”真实存在。分界线实验是今天最值钱的收获：**解析器认识什么，完全由注册表说了算；注册表里登记的字符串，就是方言的全部身份。**
 
 明天（Day 37）定义第一个算子 `mini.matmul`：`MiniOps.td` 里写 ODS（名字、两个输入、一个结果、Tensor 类型约束），`initialize()` 里的 `addOperations<...>()` 让方言第一次“住进住户”——今天刻意保留下来的 `MiniOpsDialect.*.inc` 命名和 `class Mini_Op` 基类，会在那时一处不改地接上。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

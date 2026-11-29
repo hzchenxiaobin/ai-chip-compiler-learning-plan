@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_all.sh —— 第 29 天：一键跑通三步闭环
-#   ① canonicalize：8 条 op → 2 条（Day 23/24 手写规则的"官方版"）
+#   ① canonicalize：8 条 op → 2 条（不含 return；Day 23/24 手写规则的"官方版"）
 #   ② FileCheck：  给输出判卷（lit 不可用时手动执行它底层的那条管道）
 #   ③ JIT 执行：    lower 到 LLVM 方言 → mlir-cpu-runner 真的算出 16
 # 用法：bash run_all.sh   （在 tutorials/week-005/day-029/code/ 目录下）

@@ -3,7 +3,7 @@
 // checkin 保持原样（不先优化），另加一个 main 调用它：
 //   main = checkin(10) = (10 + 0) * 1 + (2 * 3) = 16
 //
-// 两步执行（本机 Ubuntu 的 mlir-cpu-runner 不注册 func 方言，需要先 lower）：
+// 两步执行（mlir-cpu-runner 只收 LLVM 方言输入——上游设计如此，需要先 lower）：
 //   mlir-opt-18 run.mlir --convert-func-to-llvm --convert-arith-to-llvm -o run.llvm.mlir
 //   mlir-cpu-runner-18 run.llvm.mlir --entry-point-result=i32
 

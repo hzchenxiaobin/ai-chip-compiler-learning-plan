@@ -119,5 +119,5 @@
 <text x="520" y="618" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#3A322A" text-anchor="start"> -&gt; %Y : f32&lt;2x2&gt;</text>
 <text x="520" y="642" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#5B8BB9" text-anchor="start" font-weight="bold">一元：原样传播类型</text>
 <text x="500" y="696" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="12.5" fill="#3A322A" text-anchor="middle">共同点：算子特有的逻辑（结果类型怎么算、属性怎么存）都住在 Graph 的工厂函数里</text>
-<text x="500" y="714" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="12.5" fill="#3A322A" text-anchor="middle">——而不是子类的虚函数里。第 11 天比较 Visitor 与 switch 时再回到这一点。</text>
+<text x="500" y="714" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="12.5" fill="#3A322A" text-anchor="middle">——而不是子类的虚函数里。留个问题：拿到一个节点后，该走哪段处理逻辑？第 11 天比较分发方案时回答。</text>
 </svg>

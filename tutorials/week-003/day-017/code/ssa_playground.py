@@ -14,6 +14,7 @@
 """
 
 import argparse
+import sys
 
 # 原程序：S1~S7，变量 a 被赋值 3 次，e 从未被使用
 ORIGINAL = [
@@ -194,4 +195,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -7,7 +7,7 @@
 
 ## 1. 今天解决什么问题？
 
-Day 20 的结尾留了一句话："现在想象你要当 PassManager 的作者（Day 22 的预告）"。那天的 DCE 预演长这样：
+Day 20 的开篇留了一句话："现在想象你要当 PassManager 的作者（Day 22 的预告）"。那天的 DCE 预演长这样：
 
 ```python
 unused = mgr.get(UnusedAnalysis())   # 查事实
@@ -61,7 +61,7 @@ S6   →     output(%e)
 ### 3.1 Pass：一份给调度台的求职简历
 
 - **一句通俗解释**：一个 Pass 就是一趟对整张图的编译步骤——给它一张图，它要么把图改得更好，要么算出一些事实，要么明确说"我干不了"。
-- **一个类比**：给调度台投简历。简历上有姓名（`name`）、会用的工具（`requires`）、干活的手艺（`run`），并且**必须交活**：干完了要报告"成了"还是"没成"，不许沉默消失。**对应到技术上是**：`run(graph, am)` 就地修改图、通过分析管理器拿事实，成功返回 `True`，干不了返回 `False` 或抛 `PassFailure`——这对应 MLIR 里 `Pass::runOnOperation()` 返回的 LogicalResult（成功 `success()` / 失败 `failure()`），失败会中断整条管线。类比的边界：真简历可以夸大，Pass 的 `requires` 写了不存在的分析，管理器在**挂载时**就拒绝（`add()` 对照注册表检查）；反过来，管理器查得出"声明了却没用"（死声明提醒），查不出"活干得好不好"——一个把图改合法但变慢的 Pass，纪律上完全合规。
+- **一个类比**：给调度台投简历。简历上有姓名（`name`）、会用的工具（`requires`）、干活的手艺（`run`），并且**必须交活**：干完了要报告"成了"还是"没成"，不许沉默消失。**对应到技术上是**：`run(graph, am)` 就地修改图、通过分析管理器拿事实，成功返回 `True`，干不了返回 `False` 或抛 `PassFailure`——对应到 MLIR：`Pass::runOnOperation()` 本身返回 void、不带返回值，Pass 干不了时调用 `signalPassFailure()` 主动上报，同一管线内后续 Pass 不再执行，顶层 `PassManager::run()` 以 `failure()` 收场（我们的 True/False 相当于把"Pass 认输"和"管线成败"两层合成了一个返回值）。类比的边界：真简历可以夸大，Pass 的 `requires` 写了不存在的分析，管理器在**挂载时**就拒绝（`add()` 对照注册表检查）；反过来，管理器查得出"声明了却没用"（死声明提醒），查不出"活干得好不好"——一个把图改合法但变慢的 Pass，纪律上完全合规。
 - **最小例子（今天的官方交付之一：空 Pass）**：
 
   ```python
@@ -72,7 +72,7 @@ S6   →     output(%e)
           return True     # 什么都不做，必定成功
   ```
 
-  空 Pass 不是装饰：① 先证明调度台自己能转；② 开发期占位（先把管线骨架搭好，Pass 以后再写）；③ 隔离测量（空 Pass 的耗时≈管理器自身开销，真实编译器里也是这么用的）。
+  空 Pass 不是装饰：① 先证明调度台自己能转；② 开发期占位（先把管线骨架搭好，Pass 以后再写）；③ 隔离测量（空 Pass 的耗时≈管理器自身开销——这是本演练场的实验用法；LLVM 标准清单里也有 `no-op-module` / `no-op-function` 这类空 Pass，源码注明"only for testing purposes"，正式的耗时观测走 `-time-passes` / `-mlir-timing`，不靠空 Pass 标定基线）。
 - **一个常见误解**："Pass 必须改图。" 只读的 Pass（观察器、统计器）同样合法——今天必做练习的 `DeadReportPass` 就是一个。判定标准不是"改没改"，而是**守不守契约**：改图走方法、要事实走 `am.get()`、必交活。
 
 ### 3.2 PassManager：调度台的四件服务，顺序就是语义
@@ -81,9 +81,9 @@ S6   →     output(%e)
 - **四件服务**（今天的实现逐条对应）：
   1. **顺序**：`add()` 的顺序就是执行顺序。别小看它——5.3 节的顺序实验里，同一张图 `fold→dce` 得 3 条语句、`dce→fold` 得 4 条：**顺序是管线语义的一部分**，所以它必须被管理而不是散落在调用方；
   2. **验证**：入口验一次，每个 Pass 跑完再验一次（复用 Day 12 的 Verifier）。Pass 有权改图，但改出来的必须是**合法的图**；
-  3. **观测**：`print_ir` 三档——`"all"` 每个 Pass 后打印 IR（对应 `mlir-opt --mlir-print-ir-after-all`）、`"change"` 只打印真正改了图的 Pass（mlir-opt 也有只在有变化时打印的变体）、`"none"` 关闭。大图上这一档差的是九成刷屏；
+  3. **观测**：`print_ir` 三档——`"all"` 每个 Pass 后打印 IR（对应 `mlir-opt --mlir-print-ir-after-all`）、`"change"` 只打印真正改了图的 Pass（mlir-opt 的对应变体是 `-mlir-print-ir-after-change`，但它必须与其它 `mlir-print-ir-after` 旗标联用才生效，且变化检测靠前后哈希对比；我们的 `"change"` 是独立档位，没有这两条限制）、`"none"` 关闭。大图上这一档差的是九成刷屏；
   4. **记账**：每个 Pass 的修改次数（epoch 差）、语句数变化、依赖查询数，全部进日志。
-- **对应到技术上是**：MLIR 的 PassManager 同样按声明顺序跑 Pass、默认在每个 Pass 之后运行 Verifier（`--mlir-disable-verifier` 可关）、提供 IR 打印开关；LLVM 的 `-print-after-all`、`-time-passes` 是同一类可观测性服务（选做练习会给我们的管理器补上耗时列）。类比的边界有两条：① 主任不懂工艺——PassManager 里没有一行优化逻辑，优化质量好坏它判不了（那是测试和 Day 27 对照 IR 的活）；② 拉闸不回滚——停线时车上的件停在哪个工位就停在哪个工位，真实编译器同样如此：失败直接终止编译，没人把 IR 恢复原样。
+- **对应到技术上是**：MLIR 的 PassManager 同样按声明顺序跑 Pass、默认在每个 Pass 之后运行 Verifier（mlir-opt 的开关是 `-verify-each`，默认开，`-verify-each=false` 关）、提供 IR 打印开关；LLVM 的 `-print-after-all`、`-time-passes` 是同一类可观测性服务（选做练习会给我们的管理器补上耗时列）。类比的边界有两条：① 主任不懂工艺——PassManager 里没有一行优化逻辑，优化质量好坏它判不了（那是测试和 Day 27 对照 IR 的活）；② 拉闸不回滚——停线时车上的件停在哪个工位就停在哪个工位，真实编译器同样不回滚：MLIR 里 `PassManager::run()` 只是返回 `failure()`，后续由驱动决定（`mlir-opt` 这种单管线驱动就以失败退出；多线程管线下，无关的嵌套管线会跑完再汇总失败），但谁也不会把 IR 恢复原样。
 - **一个容易混淆的点**：今天的"顺序"是**管线顺序**（编译期改图的先后），不是 Day 16 拓扑排序的**执行顺序**（运行期算谁的先后）。两个"顺序"都真实存在、互不相干：拓扑序说 `%d` 算完才能算 `%e`；管线序说先折叠还是先清死代码。前者图自己长什么样就定死，后者是编译器作者的选择——今天实验证明这个选择影响产物。
 
 ### 3.3 失败处理：五种失败，一张表，三条原则
@@ -95,16 +95,16 @@ Day 12 教过"构造失败、验证失败、运行失败"三分法，今天它�
 | `entry` | 入口验证 | 图进管线前就不合法——压根不让开工 | 验证失败 |
 | `return` | 返回值检查 | Pass 明确返回 False："这活我干不了" | 运行失败（自觉上报） |
 | `raise` | 异常捕获 | Pass 抛 `PassFailure`/`GraphError`：跑到一半前提崩了 | 运行失败（半路暴露） |
-| `bypass` | 记账绊线 | 语句数变了 epoch 却没动——绕过了修改方法直接改表 | 契约违反 |
+| `bypass` | 记账绊线 | 语句数变了 epoch 却没动——绕过了修改方法直接改表 | （Day 12 无对应，今天新增） |
 | `verify` | Verifier | Pass 把图改坏了（改完不合法） | 验证失败（事后暴露） |
 
 - **绊线（tripwire）是今天的新词**：我们在记账时对账"语句数变化 vs epoch 变化"——数量变了版本没动，只可能是有人绕过了 `remove_statement`/`replace_all_uses` 这类修改方法、直接摸了 `statements` 表。**它的局限要诚实**：只能抓"数量变了"的一类；原地改写字段（改个输入名）数量不变、epoch 也不动，绊线是瞎的，那种只能靠 Verifier（改坏到不合法时）或代码评审兜底——第 6 节错误四有真实对照。
-- **三条原则**：① **越早越好**——依赖写错在挂载时就炸，图坏在入口就不开工；② **绝不静默**——返回值必查、异常必接，5.3 节 [4] 的失败报告里有肇事 Pass 名、失败种类、原因和被跳过清单；③ **不回滚**——图停在失败那一刻的状态，调用方拿到 False 自己决定怎么办。**对应到 MLIR 是**：`failure()` 沿管线向上传播，编译驱动直接以失败退出。
+- **三条原则**：① **越早越好**——依赖写错在挂载时就炸，图坏在入口就不开工；② **绝不静默**——返回值必查、异常必接，5.3 节 [4] 的失败报告里有肇事 Pass 名、失败种类、原因和被跳过清单；③ **不回滚**——图停在失败那一刻的状态，调用方拿到 False 自己决定怎么办。**对应到 MLIR 是**：`signalPassFailure()` 让同一管线内后续 Pass 不再执行，`PassManager::run()` 以 `failure()` 返回，`mlir-opt` 这类顶层驱动以失败退出。
 - **一个类比**：机场安检。入口验证是证件预检（`entry`），每站复查是安检门（`verify`），安检员开箱检查是绊线（`bypass`），旅客自己说"我带不走了"是 `return`。类比的边界：安检拦得下违规品，拦不下"合法但没用"的东西——合法性与最优性是两回事，跟 3.1 的边界一样。
 
-### 3.4 依赖：requires 声明，AnalysisManager 原样复用
+### 3.4 依赖：requires 声明，AnalysisManager 直接复用
 
-Day 20 的 AnalysisManager 今天一行不改地被请进调度台：`PassManager.run()` 开场创建一个，作为 `run(graph, am)` 的第二个参数发给每个 Pass。三件事让"依赖"从口号变成机制：
+Day 20 的 AnalysisManager 今天逻辑一行不改地被请进调度台（`get()` 的对账算法原样，仅精简了注释与提示文案，去掉了 `find_statement` / `format` 这些今天用不到的辅助方法）：`PassManager.run()` 开场创建一个，作为 `run(graph, am)` 的第二个参数发给每个 Pass。三件事让"依赖"从口号变成机制：
 
 1. **挂载检查**：`add()` 时对照注册表 `ANALYSES`（目前只有 `unused`）核对 `requires`——写错当场 `ValueError`，不等运行到一半才炸（失败要趁早，3.3 原则①）；
 2. **死声明提醒**：声明了 `requires` 却一次分析都没查询，日志里给一行提醒——不拉闸，但留案底；
@@ -114,13 +114,13 @@ Day 20 的 AnalysisManager 今天一行不改地被请进调度台：`PassManage
 
 ## 4. 图解核心机制
 
-![PassManager 的执行循环：六步一圈，③④⑤ 三处可拉闸](images/02-mechanism.svg)
+![PassManager 的执行循环：六步一圈，②③④⑤ 四处可拉闸](images/02-mechanism.svg)
 
-**图 2**：左边蓝卡是 Pass 接口（求职简历的四行）；右边是 `run()` 的执行循环。看六个带编号的步骤和三个玫瑰色（会拉闸的）关卡：
+**图 2**：左边蓝卡是 Pass 接口（求职简历的四行）；右边是 `run()` 的执行循环。看六个带编号的步骤和三个玫瑰色（会拉闸的）关卡——②里抛出异常同样当场拉闸（`raise`）：
 
 1. **① 快照**：进入每个 Pass 前记下 `epoch`、语句数、分析查询数——这是后面所有对账的基线。为什么需要它："这个 Pass 改了几次图"没法事后问图，只能拿差值；
-2. **② 运行 Pass**：`run(graph, am)`——改图只准走修改方法（Day 20 的契约），要事实只准 `am.get()`；
-3. **③ 查返回值**：契约要求成功返回 `True`。返回 False 或抛异常（`PassFailure`/`GraphError`）都拉闸——"抛 `PassFailure`"对应 MLIR 的 `failure()`，是 Pass 主动认输，不是崩溃；
+2. **② 运行 Pass**：`run(graph, am)`——改图只准走修改方法（Day 20 的契约），要事实只准 `am.get()`。代码里的 `try/except` 就包在这一步外面：Pass 抛出 `PassFailure`/`GraphError` 当场在这里拉闸（`raise`）——"抛 `PassFailure`"对应 MLIR 的 `signalPassFailure()`，是 Pass 主动认输，不是崩溃；
+3. **③ 查返回值**：契约要求成功返回 `True`，返回别的值（典型是 `False`）就拉闸（`return`）。异常不归这一步管——②的 `try/except` 已经把它们接走了；
 4. **④ 绊线**：语句数变了 epoch 没动 ⇒ 有人绕过修改方法（3.3 说过它抓哪类、抓不到哪类）；
 5. **⑤ Verifier**：改完的图必须合法——Pass 的自由止于图不变式；
 6. **⑥ 打印 IR＋记账**：`print_ir` 三档决定打不打；日志记录修改次数、语句数、依赖查询数，然后回到 ① 换下一个 Pass。
@@ -145,7 +145,7 @@ tutorials/week-004/day-022/
     └── 04-tripwire-coverage.svg
 ```
 
-运行环境：Python 3.11.4（Linux），无任何第三方依赖，`Graph`/`UnusedAnalysis`/`AnalysisManager` 从 Day 20 原样搬来，保证前后两周的演练场可以互相印证。
+运行环境：Python 3.11.4（Linux），无任何第三方依赖，`Graph`/`UnusedAnalysis`/`AnalysisManager` 从 Day 20 搬来（对账与计算逻辑一行不改，仅精简注释与文案、去掉用不到的辅助方法），保证前后两周的演练场可以互相印证。
 
 ### 5.2 编写代码
 
@@ -179,9 +179,11 @@ AnalysisManager＋epoch 管住了缓存失效；Day 21 复盘收拢了全套家�
 Day 25 DCE 的预演，只为让管线有东西可跑；今天的主角是接口和管理器本身。
 
 对应到 MLIR / LLVM 的同构设计：
-    * Pass::runOnOperation() 返回 LogicalResult，failure() 会中断整条管线；
+    * Pass::runOnOperation() 返回 void；Pass 干不了时调用 signalPassFailure()
+      主动上报，同一管线内后续 Pass 不再执行，顶层 PassManager::run() 以
+      failure() 返回（我们的 True / False 把“Pass 认输”与“管线成败”合成了一个返回值）；
     * mlir-opt --mlir-print-ir-after-all 在每个 Pass 之后打印 IR（我们的 print_ir）；
-    * mlir-opt 默认在每个 Pass 之后运行 Verifier（--mlir-disable-verifier 可关）；
+    * mlir-opt 默认在每个 Pass 之后运行 Verifier（-verify-each=false 可关）；
     * LLVM 的 -print-after-all / -time-passes 是同一类“可观测性”服务。
 """
 
@@ -209,7 +211,7 @@ class GraphError(Exception):
 
 
 class PassFailure(Exception):
-    """Pass 主动上报的失败（对应 MLIR 的 failure()）。"""
+    """Pass 主动上报的失败（对应 MLIR 的 signalPassFailure()）。"""
 
 
 # ---------- 图：Day 20 同款，可变更的正式外壳 ----------
@@ -283,7 +285,7 @@ class Graph:
         return rewired
 
 
-# ---------- 分析：Day 20 的组件原样搬来（今天只用到 unused）----------
+# ---------- 分析：Day 20 的组件搬来（逻辑同款，今天只用到 unused）----------
 
 
 class Analysis:
@@ -445,7 +447,8 @@ class PassManager:
             n_before = len(graph.statements)
             q_before = self.am.stats["queries"]
 
-            # ② 运行 Pass（① 快照已取：epoch_before / n_before / q_before）
+            # ② 运行 Pass（① 快照已取：epoch_before / n_before / q_before）。
+            #    try/except 就包在这一步：抛出 PassFailure / GraphError 当场拉闸（raise）
             try:
                 ok = p.run(graph, self.am)
             except (GraphError, PassFailure) as exc:
@@ -453,7 +456,7 @@ class PassManager:
                                   f"{p.name} 抛出 {type(exc).__name__}：{exc}",
                                   epoch_before, n_before, q_before)
 
-            # ③ 查返回值：契约要求成功返回 True
+            # ③ 查返回值：契约要求成功返回 True（异常已在 ② 被接住，这里只管返回值）
             if ok is not True:
                 extra = getattr(p, "reason", "")
                 why = f"：{extra}" if extra else ""
@@ -1127,7 +1130,7 @@ run() 返回 True；注意 noop 没改图，IR 一行没打——大图上这个
 ## 6. 常见错误与排查
 
 **错误一：不检查 `run()` 的返回值，半途而废的图被当成成功产物。**
-现象：管线 [4] 里 `no-support` 失败、`fold` 被跳过，但调用方不看返回值，继续拿 `g3` 当优化完的图去打印、去跑——得到一张没折叠的图，还以为管线没事。原因：`run()` 用 `False` 报告失败，语言本身不会强制你处理（C++ 里 `LogicalResult` 同样能被无视）。定位：`pm.describe()` 最后一行就是失败行，`pm.failure` 里有肇事者和原因。修复：把 `if not pm.run(g): ...` 当成调用管线的固定姿势——真实世界里 `mlir-opt` 编译失败时进程退出码非 0，CI 靠它拦住坏产物。
+现象：管线 [4] 里 `no-support` 失败、`fold` 被跳过，但调用方不看返回值，继续拿 `g3` 当优化完的图去打印、去跑——得到一张没折叠的图，还以为管线没事。原因：`run()` 用 `False` 报告失败，语言本身不会强制你处理（C++ 里 `LogicalResult` 同样能被无视，只是会吃 `[[nodiscard]]` 编译警告——Python 里连警告都没有）。定位：失败行就在 `pm.describe()` 结尾（它后面通常还跟着一行跳过清单），`pm.failure` 里有肇事者和原因。修复：把 `if not pm.run(g): ...` 当成调用管线的固定姿势——真实世界里 `mlir-opt` 编译失败时进程退出码非 0，CI 靠它拦住坏产物。
 
 **错误二：管线顺序写反，死代码留尾。**
 现象：就是 [3]——最终 4 条语句，`const 0 %zero` 留在图里没人用。原因：`%zero` 在 `dce` 走过之后才变死值，一趟顺序执行扫不到它；这不是 Pass 写错，是顺序与"死值随管线推进而变化"这个性质冲突。定位：看 `// IR after dce-preview` 那块 dump——若你预期它删 `%zero` 却没删，说明当时它还有使用者。修复：调整顺序（先制造死值、再清扫），或等 Day 27 的不动点方案（跑到没有变化为止）——两者今天的演练场都只演示了前者的必要条件。
@@ -1169,6 +1172,7 @@ pm.add(NoOpPass(), FoldAddZeroPass(), DeadReportPass(), DcePreviewPass())
 
 ## 9. 一句话总结与明天预告
 
-今天的问题是"优化从两个变二十个之后，调用顺序、失败、观测、依赖谁来管"；机制是 Pass 的求职简历式契约（name ＋ requires ＋ run(graph, am) → True/False）加上调度台的六步循环——快照、运行、查返回值、绊线、验证、打印记账，五种失败一律拉闸：停下、指认、跳过、返回 False、不回滚；实践是一个约 180 行的调度台核心（Pass 接口＋PassManager，图与分析组件从 Day 20 原样搬来）：空 Pass 证明调度台能转，`fold→dce` 与 `dce→fold` 的真实对照证明顺序是语义的一部分（3 条 vs 4 条），三个反面教材把 return / bypass / verify 三种失败各演示了一遍；验证靠 33 项自测和逐行可对账的 IR dump。明天（Day 23）常量折叠转正：`fold-add-zero` 要长成完整的常量折叠 Pass——成立条件（什么类型才折）、类型提升和溢出风险，以及为什么有些"看似能折"的场合必须拒绝。
+今天的问题是"优化从两个变二十个之后，调用顺序、失败、观测、依赖谁来管"；机制是 Pass 的求职简历式契约（name ＋ requires ＋ run(graph, am) → True/False）加上调度台的六步循环——快照、运行、查返回值、绊线、验证、打印记账，五种失败一律拉闸：停下、指认、跳过、返回 False、不回滚；实践是一个约 180 行的调度台核心（Pass 接口＋PassManager，图与分析组件从 Day 20 搬来、逻辑同款）：空 Pass 证明调度台能转，`fold→dce` 与 `dce→fold` 的真实对照证明顺序是语义的一部分（3 条 vs 4 条），三个反面教材把 return / bypass / verify 三种失败各演示了一遍；验证靠 33 项自测和逐行可对账的 IR dump。明天（Day 23）常量折叠转正：`fold-add-zero` 要长成完整的常量折叠 Pass——成立条件（什么类型才折）、类型提升和溢出风险，以及为什么有些"看似能折"的场合必须拒绝。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

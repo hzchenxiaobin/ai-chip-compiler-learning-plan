@@ -6,7 +6,8 @@
 //         └─ scf.yield（终结符：把新累加值交还循环头）
 // 注意：scf.for 的循环变量是 index 类型（循环下标专用类型，Day 30 见过它），
 // 所以入口用 arith.index_cast 把 i32 的 %n 转成 index，出口再转回 i32。
-// sum_to_n(5) = 1+2+3+4+5 = 15，一会儿 JIT 打印 15。
+// sum_to_n(5) = 1+2+3+4 = 10（scf.for 上界是开区间：%i < ub 才继续），
+// 一会儿 JIT 打印 10；5.4 节把上界加一（n+1）后才打印 15。
 module {
   func.func @sum_to_n(%n: i32) -> i32 {
     %zero = arith.constant 0 : index

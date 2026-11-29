@@ -169,7 +169,7 @@ class Graph:
                      f"——语句数不变，定义的名字没变")
 
 
-# ---------- 分析：Day 20 的组件原样搬来（失效实验要用）----------
+# ---------- 分析：Day 20 的组件（epoch 对账逻辑不变，精简了演示性 describe()/format()）----------
 
 class Analysis:
     name = "analysis"
@@ -235,7 +235,7 @@ class AnalysisManager:
         return result
 
 
-# ---------- Pass 接口与 PassManager：Day 22 原样搬来 ----------
+# ---------- Pass 接口与 PassManager：契约与 Day 22 一致（实现精简了 deps 记账、describe() 等演示性代码）----------
 
 class Pass:
     """最小 Pass 接口（Day 22 契约）：name ＋ requires ＋ run(graph, am) → True/False。"""
@@ -251,7 +251,7 @@ class Pass:
 
 
 class PassManager:
-    """流水线调度台（Day 22 同款）：顺序执行、逐 Pass 验证、打印 IR、记账。
+    """流水线调度台（契约与 Day 22 一致，实现精简了演示性记账）：顺序执行、逐 Pass 验证、打印 IR、记账。
 
     今天的关键细节：run() 每次调用都新建 AnalysisManager——FixpointRunner
     一轮调一次 run，上一轮的分析缓存绝无可能漏进下一轮（最朴素的失效
@@ -420,7 +420,7 @@ def fmt_const(value, dtype):
     return repr(value)
 
 
-# ---------- Day 23 的 Pass：代数化简（原样搬来）----------
+# ---------- Day 23 的 Pass：代数化简（判定与动作逻辑与原版一致，注释改写）----------
 
 class AlgebraicSimplifyPass(Pass):
     """add(x, 0) → x、mul(x, 1) → x——换边＋删除，级联在一趟内完成。
@@ -515,7 +515,7 @@ class AlgebraicSimplifyPass(Pass):
         return ("skip", None, "没有值为单位元的常量输入")
 
 
-# ---------- Day 24 的 Pass：常量求值（原样搬来）----------
+# ---------- Day 24 的 Pass：常量求值（判定与动作逻辑与原版一致，注释改写）----------
 
 class ConstEvalPass(Pass):
     """const + const → 新 const——编译期求值，五道门（Day 24）。
@@ -640,7 +640,7 @@ class ConstEvalPass(Pass):
                 f"round 到 {dtype} 名实相符，原地变身{note}")
 
 
-# ---------- Day 25 的 Pass：死代码消除（原样搬来）----------
+# ---------- Day 25 的 Pass：死代码消除（判定与动作逻辑一致，省去了 stats 记账行）----------
 
 class DcePass(Pass):
     """反向一趟清扫死值：判定表＋使用计数的减法维护（Day 25）。
@@ -788,11 +788,11 @@ class FixpointRunner:
     def run(self, graph):
         self.rounds, self.converged = [], False
         pm = PassManager(print_ir="none", verbose=False, title=self.title)
-        pm.add(*self.passes)                # 每轮 run 都新建 AnalysisManager
+        pm.add(*self.passes)
         for r in range(1, self.max_rounds + 1):
             epoch_before = graph.epoch
             stmts_before = len(graph.statements)
-            ok = pm.run(graph)
+            ok = pm.run(graph)              # 每轮 run 都新建 AnalysisManager
             if ok is not True:              # 管线失败：原样上抛
                 return False
             changes = graph.epoch - epoch_before
@@ -821,7 +821,7 @@ class FixpointRunner:
         return "\n".join(lines)
 
 
-# ---------- 语义对照（Day 25 原样搬来）----------
+# ---------- 语义对照（Day 25 搬来，逻辑一致）----------
 
 def interp(graph, feed):
     """最小解释器：按语句顺序执行图，返回（输出值列表， debug 打印行列表）。
@@ -1017,8 +1017,8 @@ def demo():
     gb1 = Graph(INTEGRATION_GRAPH)
     PassManager(print_ir="none", verbose=False).add(*fresh_order(ORDER_B)).run(gb1)
     print(ir_dump(gb1))
-    print("死值 %y、%w、%c2、%c3、%cm2 躺在图里——dce 在本轮第一位，此后再没人扫；")
-    print("它们要等第 2 轮开头的 dce。order A 一轮后 10 条、order B/C 一轮后 14 条。")
+    print("死值 %y、%w、%c2、%c3、%cm2、%c0 躺在图里（%c0 的唯一使用者 %a1 已被压轴的 simplify 删掉）——")
+    print("dce 在本轮第一位，此后再没人扫；它们要等第 2 轮开头的 dce（dce×6）。order A 一轮后 10 条、order B/C 一轮后 14 条。")
 
     print("\n== [5] 保险丝：max_rounds=2 的 order C——提前停就留残骸 ==")
     g3 = Graph(INTEGRATION_GRAPH)

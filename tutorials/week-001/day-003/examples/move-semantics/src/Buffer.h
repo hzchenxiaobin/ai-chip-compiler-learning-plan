@@ -15,8 +15,9 @@ public:
     Buffer& operator=(const Buffer&) = delete;
 
     // 移动构造 / 移动赋值：资源的所有权从 other 交接给 this。
-    // noexcept 是移动操作的"标准姿势"，标准容器只对 noexcept 的移动
-    // 放心（否则扩容时会退回拷贝以保证安全）。
+    // noexcept 是移动操作的"标准姿势"：容器扩容搬运元素时，若移动
+    // 可能抛异常而拷贝可用，会退回拷贝；拷贝不可用时即使没有
+    // noexcept 也用移动，此时它保证的是搬运过程的异常安全。
     Buffer(Buffer&& other) noexcept;
     Buffer& operator=(Buffer&& other) noexcept;
 

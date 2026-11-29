@@ -119,7 +119,7 @@ int main() {
     Graph g4("four-errors");
     Value* x = g4.add_input("x", {Dtype::F32, {2, 2}});
     Value* y = g4.add_input("y", {Dtype::F32, {2, 2}});
-    // 错误 1：枚举外的野 kind（第 11 天 bugs/err_silent_fake_kind.cpp 的主角）。
+    // 错误 1：枚举外的野 kind（第 11 天 err_unhandled_kind.cpp 的主角，本工程重建为 err_silent_fake_kind.cpp）。
     g4.add_raw_node(static_cast<OpKind>(99), {x, y}, Attrs{}, {Dtype::F32, {2, 2}}, "G");
     // 错误 2：relu 塞了两个输入。
     g4.add_raw_node(OpKind::Relu, {x, y}, Attrs{}, {Dtype::F32, {2, 2}}, "R");

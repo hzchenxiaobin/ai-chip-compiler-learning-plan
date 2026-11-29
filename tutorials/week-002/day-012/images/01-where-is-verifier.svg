@@ -124,7 +124,7 @@
 <path d="M 64.7 609.5 L 101.0 610.8 L 137.4 609.7 L 175.0 609.9 L 213.7 610.9 L 250.5 610.7" fill="none" stroke="#6FA96F" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
 <text x="64.0" y="634.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· OpBuilder::create 造 op 时不跑 Verifier——建造相信调用方</text>
 <text x="505.0" y="634.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">→ 我们的工厂 ＝ 带守卫的路；add_raw_node ＝ 不设防的路</text>
-<text x="64.0" y="664.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· mlir-opt 解析之后、每个 Pass 之后各跑一次 verify()</text>
+<text x="64.0" y="664.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· mlir-opt 解析之后、每个 Pass 之后各跑一次 verify()（默认开启）</text>
 <text x="505.0" y="664.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">→ verify_graph ＝ 两条路汇合处的安检门：只读、不改图、报告一次列全</text>
 <text x="64.0" y="694.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">· Verifier 是独立的一步，不是 builder 的附属品</text>
 <text x="505.0" y="694.0" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11.5" fill="#3A322A" text-anchor="start">→ 第 22 天起每个 Pass 跑完都来敲这扇门；明天第 13 天构造第一张端到端图</text>

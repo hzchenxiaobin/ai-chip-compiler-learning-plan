@@ -106,6 +106,11 @@ Node* Graph::add_matmul(const Value* a, const Value* b, std::string result_name,
 Node* Graph::add_elementwise(OpKind kind, const Value* x, const Value* y,
                              std::string result_name) {
     require(x != nullptr && y != nullptr, op_name(kind) + ": 输入是空指针");
+    // 枚举挡得住「拼错名字」，挡不住「传错合法枚举值」：
+    // 把 Relu 传进这个二元工厂，会静默造出 2 输入的 relu 节点——工厂自己把关。
+    //（第 14 天加 Mul 时，这里放宽成枚举集合判断。）
+    require(kind == OpKind::Add,
+            op_name(kind) + ": add_elementwise 只接受 Add，一元算子请走对应工厂");
     // 今天只支持完全一致的类型（dtype + shape 都相同）；
     // 广播是第 60 天的话题，这里明确拒绝。
     require(x->type() == y->type(),

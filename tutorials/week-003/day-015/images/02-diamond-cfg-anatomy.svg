@@ -47,7 +47,6 @@
 <path d="M 452.0 386.0 Q 406.7 436.5 378.0 498.0" fill="none" stroke="#D08A4E" stroke-width="2.6" stroke-linecap="round"/>
 <path d="M 378.0 498.0 L 379.5 507.9" fill="none" stroke="#D08A4E" stroke-width="2.4" stroke-linecap="round"/>
 <path d="M 378.0 498.0 L 369.4 503.2" fill="none" stroke="#D08A4E" stroke-width="2.4" stroke-linecap="round"/>
-<text x="300" y="240" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#D08A4E" text-anchor="middle" font-weight="bold">控制边：一次可能的跳转</text>
 <text x="60" y="100" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="10" fill="#5B8BB9" text-anchor="start" font-weight="normal" font-style="italic">入参 a（运行期绑定）</text>
 <path d="M 70.0 112.0 Q 75.9 120.6 86.0 118.0" fill="none" stroke="#5B8BB9" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="8,6"/>
 <path d="M 86.0 118.0 L 92.7 110.6" fill="none" stroke="#5B8BB9" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="8,6"/>
@@ -68,8 +67,8 @@
 <path d="M 404.0 496.0 L 400.7 505.5" fill="none" stroke="#C96A6A" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="8,6"/>
 <path d="M 404.0 496.0 L 394.0 496.6" fill="none" stroke="#C96A6A" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="8,6"/>
 <text x="501.75251408486525" y="451.57969539087014" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="9.5" fill="#C96A6A" text-anchor="middle" font-weight="normal">② 定义 u</text>
-<text x="300" y="240" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#D08A4E" text-anchor="middle" font-weight="bold">控制边（橙）：一次可能的跳转</text>
-<text x="300" y="262" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#5B8BB9" text-anchor="middle" font-weight="bold">数据边（蓝/红虚线）：值沿路径跨块流动</text>
+<text x="335" y="244" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#D08A4E" text-anchor="start" font-weight="bold">控制边（橙）：一次可能的跳转</text>
+<text x="335" y="262" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="11" fill="#5B8BB9" text-anchor="start" font-weight="bold">数据边（蓝/红虚线）：值沿路径跨块流动</text>
 <text x="300" y="616" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="10" fill="#C96A6A" text-anchor="middle" font-weight="normal">两条红虚线 = 同一个名字 u 的两个定义点，汇到同一个使用点——第 17 天 PHI 的种子；</text>
 <text x="300" y="631" font-family="'Comic Sans MS','Segoe Print','Bradley Hand','Kaiti SC','KaiTi','楷体',cursive" font-size="10" fill="#C96A6A" text-anchor="middle" font-weight="normal">「哪个定义生效」是路径问题：a=1 用的是 b2 的 u，a=3 用的是 b1 的 u</text>
 <path d="M 71.0 636.7 L 140.5 635.4 L 211.9 634.9 L 282.9 636.1 L 356.0 637.3 L 425.8 634.9 L 499.0 637.4 L 569.1 636.8 L 570.3 732.1 L 497.8 731.8 L 426.8 730.6 L 355.1 733.5 L 283.4 731.7 L 214.1 731.7 L 139.8 731.4 L 70.8 732.0 Z" fill="#DCE9F5" stroke="none"/>

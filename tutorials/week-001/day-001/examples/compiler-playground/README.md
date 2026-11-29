@@ -14,8 +14,12 @@ IR、Pass、Lowering 和测试都长在这个目录里。
 安装依赖（Ubuntu/Debian）：
 
 ```bash
-sudo apt-get install -y cmake ninja-build g++
+sudo apt-get install -y ninja-build g++
+pip3 install cmake
 ```
+
+`ctest --test-dir` 需要 CMake ≥ 3.20（Ubuntu 20.04 的 apt 源只有 3.16.3），低于 3.20 时
+改用等价写法 `cd build && ctest --output-on-failure`。
 
 ## 构建、运行与测试
 

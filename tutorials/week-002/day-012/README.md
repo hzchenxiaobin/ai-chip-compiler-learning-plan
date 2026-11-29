@@ -7,7 +7,7 @@
 
 ## 1. 今天解决什么问题？
 
-昨天（第 11 天）结尾留了一根刺：`bugs/err_silent_fake_kind.cpp` 里，`static_cast<OpKind>(99)` 这个枚举外的野值一路绿灯——`to_string()` 里它的节点行整个消失，use 表里它顶着 `?%n0` 的假面，解释器对它什么都不算，结果静默输出全 0。全程没有编译错误，没有运行期异常。
+昨天（第 11 天）结尾留了一根刺：`bugs/err_unhandled_kind.cpp` 里（今天的工程把同款现场重建为 `err_silent_fake_kind.cpp`），`static_cast<OpKind>(99)` 这个枚举外的野值一路绿灯——`to_string()` 里它的节点行整个消失，use 表里它顶着 `?%n0` 的假面，解释器对它什么都不算，结果静默输出全 0。全程没有编译错误，没有运行期异常。
 
 今天的贯穿例子是同一个错误的"放大版"：**`matmul(%A, %B)`，A 是 `f32<2x3>`，B 是 `f32<2x2>`，内维 3 ≠ 2**。这一个错误，在编译器里有三种可能的下场：
 
@@ -15,7 +15,7 @@
 - 走一条"不检查的造图路径"，图造出来了，交给一个验证器——它输出报告 `[matmul%n0]: 内维不匹配：%A 是 3，%B 是 2`——**验证失败**，一次列全；
 - 走"不检查的造图路径"而且**不验证**，直接交给解释器跑——解释器按错误的内维去读 B 的数据，读出缓冲区边界之外——这不是报错，是**未定义行为**（今天 5.4 节会在 ASan 下真实复现：`heap-buffer-overflow READ of size 8`）。
 
-为什么第三种可能真实存在？因为**图的来源不只你的工厂函数**。真实编译器里，IR 从文本解析进来、被 Pass 改来改去、由别的工具组装——这些路径没有一个会经过你写在工厂里的 `require()`。MLIR 的做法是把"建造"和"验证"拆开：`OpBuilder` 造 op 时不跑 Verifier，`mlir-opt` 在解析之后、每个 Pass 之后各跑一次验证。今天我们就把这套分工搬进 mini-graph，并顺手回答两个问题：**Verifier 该查什么、不该查什么；三种失败各自的边界在哪里。**
+为什么第三种可能真实存在？因为**图的来源不只你的工厂函数**。真实编译器里，IR 从文本解析进来、被 Pass 改来改去、由别的工具组装——这些路径没有一个会经过你写在工厂里的 `require()`。MLIR 的做法是把"建造"和"验证"拆开：`OpBuilder` 造 op 时不跑 Verifier，`mlir-opt` 在解析之后、每个 Pass 之后各跑一次验证（两个时机默认开启，`--verify-each=false` 可关掉逐 Pass 验证）。今天我们就把这套分工搬进 mini-graph，并顺手回答两个问题：**Verifier 该查什么、不该查什么；三种失败各自的边界在哪里。**
 
 ## 2. 先看全貌：今天的内容位于哪里？
 
@@ -90,7 +90,7 @@
 
 > 本节所有命令与输出都在这台机器上真实执行过：
 > Linux aarch64（Ubuntu 20.04）· g++ 9.4.0 · CMake 3.20.5 · Ninja 1.10.0。
-> 完整工程在本仓库 `tutorials/week-002/day-012/examples/mini-graph-v5/`，由第 11 天的 v4 复制而来（`Value`／`Node`／`Graph`／`NodeVisitor`／`Interpreter` 原样保留），新增和修改的只有下文四处。v4 的分发计时设施（`bench.*`）今天用不上，留在 v4 不再复制。
+> 完整工程在本仓库 `tutorials/week-002/day-012/examples/mini-graph-v5/`，由第 11 天的 v4 复制而来：`Value`／`Node`／`NodeVisitor`／`Interpreter` 等原样保留，`OpKind.h` 与 `Graph` 按下文改动一、二修改，`Verifier.h`／`Verifier.cpp` 是改动三、四的新增文件；`main.cpp` 重写为今天的三幕演示，`tests/test_verifier.cpp`、两个 `bugs/` 反面教材和 `experiments/` 也是本日新增（5.1 目录树里标 ★ 的就是它们）。v4 的分发计时设施（`bench.*`）今天用不上，留在 v4 不再复制。
 
 ### 5.1 准备文件
 
@@ -111,7 +111,7 @@ tutorials/week-002/day-012/examples/mini-graph-v5/
 │   ├── test_visitor.cpp        # 第 11 天的 44 条断言原样（回归）
 │   └── test_verifier.cpp       # ★ 今天的 62 条断言：7 组合法 ＋ 18 组非法
 ├── bugs/
-│   ├── err_silent_fake_kind.cpp   # 第 11 天遗留现场：假 kind 一路绿灯
+│   ├── err_silent_fake_kind.cpp   # 第 11 天 err_unhandled_kind.cpp 同款现象，本工程重建
 │   ├── err_oob_read.cpp           # ★ 跳过 verify 直接跑 → ASan 越界读
 │   └── err_print_on_invalid.cpp   # ★ 非法图上打印 → 段错误
 └── experiments/
@@ -155,7 +155,7 @@ Node* Graph::add_raw_node(OpKind kind, std::vector<const Value*> inputs, Attrs a
     }
 ```
 
-这条"缺失的记录"本身就成了Verifier 账本检查的靶子之一——错误不会消失，只是换了个地方等着被点名。
+这条"缺失的记录"不会让错误溜掉——空槽本身会在第 2 层结构检查里被"第 i 个输入是空指针"当场点名；账本核对反而看不见空槽（正向循环显式跳过、反向循环遍历的是已登记的 uses）。错误不会消失，只是换了个地方等着被点名。
 
 **改动三：`Verifier.h`——报告先行**（新文件，全文核心）。先定输出再定检查，是今天最重要的设计顺序：
 
@@ -332,16 +332,16 @@ bash experiments/cost-of-skipping-verify.sh
  0 0
 全程零报错。静默的错误，是最难抓的那一种。            # err_silent_fake_kind，退出码 0
 
-==742505==ERROR: AddressSanitizer: heap-buffer-overflow on address 0xffff90800b40
-READ of size 8 at 0xffff90800b40 thread T0
-    #0 0xaaaac9919608 in at ../src/Interpreter.cpp:18
-    #1 0xaaaac991a7d8 in Interpreter::run(Graph const&) ../src/Interpreter.cpp:54
-    #2 0xaaaac9922b90 in main ../bugs/err_oob_read.cpp:35                # err_oob_read，退出码 1
+==744900==ERROR: AddressSanitizer: heap-buffer-overflow on address 0xffffa8b00b40
+READ of size 8 at 0xffffa8b00b40 thread T0
+    #0 0xaaaacc836688 in at ../src/Interpreter.cpp:18
+    #1 0xaaaacc837858 in Interpreter::run(Graph const&) ../src/Interpreter.cpp:54
+    #2 0xaaaacc83fc50 in main ../bugs/err_oob_read.cpp:37                # err_oob_read，退出码 1
 
 verify 先行：FAIL（安全地报出问题）
   error: [relu%n0]: 第 0 个输入是空指针
-==743078==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000010
-    #2 0xaaaadf400ee0 in head ../src/Graph.cpp:95                        # err_print_on_invalid，退出码 1
+==744927==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000010
+    #2 0xaaaad061bf60 in head ../src/Graph.cpp:95                        # err_print_on_invalid，退出码 1
 ```
 
 三段连起来读：**假 kind 静默出错（退出码 0，最难抓）；越界读是事故不是报错；同一张带空指针的图，`verify_graph` 安全地报出问题，`to_string` 却直接段错误**。最后这个对比还说明：Verifier 自己必须是全工程最健壮的代码——它面对的就是坏图，从头到尾不能解引用任何可疑指针（所以结构检查不过关就跳过语义检查、账本核对前先跳过空槽）。
@@ -377,7 +377,7 @@ verify 先行：FAIL（安全地报出问题）
 - 现象：有人把 `verify_graph` 塞进每个工厂调用之后，小图没感觉，几千节点的图编译明显变慢（每次验证都是全图遍历，总体 O(n²) 次检查）。
 - 原因：职责错位——工厂管局部廉价检查（一次比较），Verifier 管成品全套检查（全图遍历），两者是"关卡"不是"步哨"。
 - 定位：性能剖析显示热点全在 `verify_graph`，且绝大多数报告为空。
-- 修复：只在边界调用：解析之后、（将来）每个 Pass 之后、执行之前——mlir-opt 也是在每个 Pass 之后验证一次，而不是每条指令一次。
+- 修复：只在边界调用：解析之后、（将来）每个 Pass 之后、执行之前——mlir-opt 默认也是在每个 Pass 之后验证一次（`--verify-each` 可关），而不是每条指令一次。
 
 ## 7. 今日练习
 
@@ -405,3 +405,5 @@ verify 先行：FAIL（安全地报出问题）
 明天第 13 天：构造第一张端到端计算图。词汇表、账本、遍历、验证四块基础设施今天全部就位——正好把它们串成一条完整的流水线：`MatMul → Add → Relu` 图的构造、拓扑打印、合法性检查、use-def 检查，外加文本形式 IR。今天的主角 `verify_graph` 将在链路里第一次以"出厂质检"的身份上岗。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

@@ -3,7 +3,7 @@
 > **今日目标**：能说清 `unique_ptr`、`shared_ptr`、裸指针/引用三种"持有方式"的所有权差异，并按规则给 Tensor 选型；能用 `unique_ptr` 写出"拷贝在编译期被拒绝、移动自动正确、析构自动释放"的 `Tensor` 初版；能故意制造一次堆越界，逐行读懂 ASan 报告（写到哪里、错在哪行、这块内存谁分配的），随后修复并复查通过；能区分 ASan 与 UBSan 各管哪类问题，并用 LeakSanitizer 抓住一次真实泄漏。
 > **预计时间**：学习 35 分钟 + 实践 50 分钟
 > **前置准备**：第 2 天的 RAII 与 `Buffer`、第 3 天的移动语义与所有权（今天要把那两天的手艺"装进类型系统"）；第 4 天的 `TensorDesc` 只需要 shape 的概念，今天不并入它；构建环境同前四天（CMake ≥ 3.16、Ninja、g++ 或任何支持 `-fsanitize=address` 的编译器）。
-> **今日产出**：`smart-tensor` 工程（`unique_ptr` 版 `Tensor` 初版 + 16 条断言测试 + ASan/UBSan 构建开关）、一次完整的"故意越界 → ASan 报告 → 修复 → 复查"记录、LeakSanitizer 抓泄漏与 UBSan 抓有符号溢出的真实输出。
+> **今日产出**：`smart-tensor` 工程（`unique_ptr` 版 `Tensor` 初版 + 17 条断言测试 + ASan/UBSan 构建开关）、一次完整的"故意越界 → ASan 报告 → 修复 → 复查"记录、LeakSanitizer 抓泄漏与 UBSan 抓有符号溢出的真实输出。
 
 ## 1. 今天解决什么问题？
 
@@ -93,7 +93,7 @@ auto s = std::make_shared<Tensor>(std::move(u));  // 共享：计数归零才释
 
 生活类比：合租房的电闸——最后出门的人拉闸锁门，谁都不会提前断电。
 
-**对应到技术上是**：每个 `shared_ptr` 指向同一块**控制块**（control block），里面存着强引用计数（`use_count()`）和弱引用计数；计数增减是**原子操作**——这就是它的代价：比 `unique_ptr` 多一次分配（控制块）、多一份原子开销。我在本机真实运行过一遍计数变化（`bugs/exp_shared.cpp`，完整输出见 5.3 节末）：
+**对应到技术上是**：每个 `shared_ptr` 指向同一块**控制块**（control block），里面存着强引用计数（`use_count()`）和弱引用计数；计数增减是**原子操作**——这就是它的代价：一份原子开销，外加控制块占的额外空间。分配次数则要看构造方式（本机重载全局 `operator new` 计数实测：`make_unique` 1 次、`make_shared` 1 次、`new T`＋`shared_ptr(p)` 2 次）：今天示例用的 `make_shared<T>` 把对象和控制块合并成**一次更大的分配**，并不比 `unique_ptr` 多一次；只有从裸指针构造 `shared_ptr<T>(new T)` 才会真正多出一次分配。我在本机真实运行过一遍计数变化（`bugs/exp_shared.cpp`，完整输出见 5.3 节末）：
 
 ```text
 s1.use_count() = 1
@@ -102,20 +102,20 @@ s1.reset() 后 s2.use_count() = 1
 s2 还能用：s2->at(0,0) = 1
 ```
 
-今天为什么不用它：Tensor 的数据**天然只有一个主人**——Tensor 自己；共享的原子开销没有任何收益。什么时候会回来：第 10 天的 Use-Def 关系，一个 Value 被多个 Node 使用时，"共享还是独占"会变成真问题。还有一句必须先钉住：两个 `shared_ptr` 互相持有会形成**循环引用**，计数永远不归零——"最后走的人锁门"就失效了，解法是 `weak_ptr`（弱引用，不参与计数），第 10 天展开。
+今天为什么不用它：Tensor 的数据**天然只有一个主人**——Tensor 自己；共享的原子开销没有任何收益。什么时候会回来：第 10 天的 Use-Def 关系，一个 Value 被多个 Node 使用时，"共享还是独占"会变成真问题。还有一句必须先钉住：两个 `shared_ptr` 互相持有会形成**循环引用**，计数永远不归零——"最后走的人锁门"就失效了，解法是 `weak_ptr`（弱引用——不参与决定释放时机的强引用计数，只增减控制块里单独的弱计数），第 10 天展开。
 
 类比边界：合租类比听不出任何毛病，但代码里没有"门禁日志"——循环引用时房间永远显示"有人"，这正是 LeakSanitizer 能抓到的那类泄漏。
 
 ### 3.4 ASan 与 UBSan：两个运行时检查器
 
-一句通俗解释：**ASan**（AddressSanitizer，地址消毒器）在每次内存访问前后插一句"查影子"；**UBSan**（UndefinedBehaviorSanitizer，未定义行为消毒器）在每次计算处问一句"这步数学上有定义吗"。
+一句通俗解释：**ASan**（AddressSanitizer，地址消毒器）在每次内存访问前后插一句"查影子"；**UBSan**（UndefinedBehaviorSanitizer，未定义行为消毒器）在每步关键操作处问一句"这步操作有定义吗"。
 
 生活类比：ASan 像装修时沿每面墙贴了感应条，碰到不该碰的地方当场响；UBSan 像施工前审查图纸，发现"这堵墙根本没画支撑"。
 
 **对应到技术上是**两套机制，管的错误类型互补：
 
-- ASan：编译器把每次 `load/store` 改写成"先查**影子内存**（shadow memory）再访问"。影子内存用 **1 个字节记录真实内存 8 个字节的状态**：`00` 可访问、`fa` 是**红区**（redzone，分配器在每块堆内存左右垫的警戒带）、`fd` 已释放。越界、use-after-free、double-free、泄漏（配合 LeakSanitizer，下称 LSan）都是"踩到非法状态"被当场抓获；
-- UBSan：抓**计算本身没有定义**的行为——有符号整数溢出、空指针解引用、移位越界这类。它和 ASan 的分工：ASan 管"访问了不该访问的内存"，UBSan 管"这个计算的结果 C++ 标准没规定"。
+- ASan：编译器把每次 `load/store` 改写成"先查**影子内存**（shadow memory）再访问"。影子内存用 **1 个字节记录真实内存 8 个字节的状态**：`00` 可访问、`fa` 是**红区**（redzone，分配器在每块堆内存左右垫的警戒带）、`fd` 已释放。四类错误的发现方式各不相同：越界和 use-after-free 是"踩到非法状态"、在访问当场被影子检查拦下；double-free 由分配器对内存块元数据的检查发现；泄漏不是"踩"出来的，由 LeakSanitizer（下称 LSan）在**进程退出时**扫描堆清点（5.3 节第五步的泄漏报告就出现在退出阶段，之前程序照常跑完）；
+- UBSan：抓**操作本身没有定义**的行为——有符号整数溢出、空指针解引用、移位越界这类。它和 ASan 的分工：ASan 管"访问了不该访问的内存"，UBSan 管"这步操作的结果 C++ 标准没规定"（空指针解引用就拦在"解引用"这步操作上，而不是被某个计算结果暴露）。
 
 使用方式（本机验证过的命令形态）：
 
@@ -124,7 +124,7 @@ g++ -std=c++17 -g -fsanitize=address -static-libasan ...      # ASan（含 LSan�
 g++ -std=c++17 -g -fsanitize=undefined -fno-sanitize-recover=all ...  # UBSan
 ```
 
-两个使用边界必须先记住：Sanitizer 只能抓**执行到的路径**——没跑到的分支照样漏网，所以它是日常回归工具而不是一次性体检（第 139 天验收的标准配置）；另外 ASan 构建有额外运行开销，性能测量永远用普通构建（本机的真实对照：同一套 ctest，普通构建 0.00 秒、ASan 构建 3.27 秒，见 5.3 节）。
+两个使用边界必须先记住：Sanitizer 只能抓**执行到的路径**——没跑到的分支照样漏网，所以它是日常回归工具而不是一次性体检（第 139 天验收的标准配置）；另外 ASan 构建有额外运行开销，性能测量永远用普通构建（本机的真实对照：同一套 ctest，普通构建 0.00 秒、ASan 构建 3.26 秒，见 5.3 节）。
 
 ## 4. 图解核心机制
 
@@ -134,16 +134,16 @@ g++ -std=c++17 -g -fsanitize=undefined -fno-sanitize-recover=all ...  # UBSan
 
 按图中编号顺序讲四点：
 
-1. **三张卡的箭头都指向同一块堆数据**：Tensor 的数据只有一个，差别只在"谁负责释放"——这是 3.1 节契约的图形化。`unique_ptr` 卡里那行 `data_;` 就是今天 `Tensor` 的全部秘密；
+1. **三张卡讲的是同一块堆数据**：Tensor 的数据只有一个，差别只在"谁负责释放"——这是 3.1 节契约的图形化。图中这块 24 字节画在独占卡内、由 `data_` 箭头指着，正对应今天的选择；`unique_ptr` 卡里那行 `data_;` 就是今天 `Tensor` 的全部秘密；
 2. **中间的过户箭头**：`std::move(a)` 之后 `a` 的 `data_` 是 `nullptr`、`b` 的 `raw()` 与移动前相同——对应 5.3 节真实输出的第 4 段。注意 `a` 的 `rows_/cols_` 还是旧值（整型成员的"移动"就是拷贝），所以对它调 `at(0,0)` 能**通过**边界检查然后解引用空指针——第 6 节错误二的现场；
 3. **红区**：ASan 的分配器在 24 字节区域的左右垫上标记为 `fa` 的禁区。`at_unchecked(1,3)` 算出元素位置 6，写下去正踩在**右红区第一格**——真实报告里的 "0 bytes to the right of 24-byte region" 说的就是这一脚；
-4. **影子行**：3 个 `00`（每管 8 字节）＋右侧一串 `fa`。任何访问先翻译到 shadow byte：`00` 放行，`fa/fd` 立即 abort 并打印报告。右下角"报告三要素"卡对应真实报告的四个关键行——写了什么（`WRITE of size 4`）、错在哪行（`bug_oob.cpp:13`）、内存哪来的（`Tensor.cpp:30`）、后果（`ABORTING, exit 1`）。
+4. **影子行**：3 个 `00`（每管 8 字节）＋右侧一串 `fa`。任何访问先翻译到 shadow byte：`00` 放行，`fa/fd` 立即 abort 并打印报告。右下角"报告四要素"卡对应真实报告的四个关键行——写了什么（`WRITE of size 4`）、错在哪行（`bug_oob.cpp:13`）、内存哪来的（`Tensor.cpp:30`）、后果（`ABORTING, exit 1`）。
 
 ## 5. 动手实践：完成一个最小可运行例子
 
 > 本节所有命令与输出都在这台机器上真实执行过：
 > Linux aarch64（Ubuntu 20.04）· g++ 9.4.0 · CMake 3.20.5 · Ninja 1.10.0。
-> 本机动态链接 libasan 时会报 `ASan runtime does not come first in initial library list`，解决办法是把运行时静态链接进可执行文件：**加 `-static-libasan`**（下面的命令都带上了）。
+> 本机动态链接 libasan 时会报 `ASan runtime does not come first in initial library list`，解决办法是把运行时静态链接进可执行文件：**加 `-static-libasan`**（下面的命令都带上了）。注意这个选项是 GCC 专属的：换 Clang 时直接去掉它即可——Clang 默认就把 ASan 运行时静态链接进可执行文件（本机未装 Clang，这句依据 Clang 官方文档，未在本机实测）。
 > 完整工程在本仓库 `tutorials/week-001/day-005/examples/smart-tensor/`，也可以按步骤自己敲一遍。
 
 ### 5.1 准备文件
@@ -164,7 +164,7 @@ smart-tensor/
 │   ├── main.cpp             # 观察程序：读写、边界、借用、移动、转移
 │   └── CMakeLists.txt
 ├── tests/
-│   ├── test_tensor.cpp      # 16 条断言
+│   ├── test_tensor.cpp      # 17 条断言
 │   └── CMakeLists.txt
 └── bugs/                    # 单文件演示：故意越界、修复版、泄漏、溢出、
                              # use-after-free、误用移动源、拷贝编译错误、两个实验
@@ -278,7 +278,7 @@ static float sum(const Tensor& t) { /* 逐元素累加，调 t.at(i, j) */ }
 static float consume(Tensor t) { return sum(t); }
 ```
 
-`tests/test_tensor.cpp` 按概念分组写了 16 条断言，节选三段（完整文件在仓库）：
+`tests/test_tensor.cpp` 按概念分组写了 17 条断言，节选三段（完整文件在仓库）：
 
 ```cpp
 // --- ③ 边界检查：四个方向全部抛 out_of_range ---
@@ -287,6 +287,12 @@ try { t.at(2, 0); } catch (const std::out_of_range&) { threw = true; }
 assert(threw);
 threw = false;
 try { t.at(1, 3); } catch (const std::out_of_range&) { threw = true; }
+assert(threw);
+threw = false;
+try { t.at(-1, 0); } catch (const std::out_of_range&) { threw = true; }
+assert(threw);
+threw = false;
+try { t.at(0, -1); } catch (const std::out_of_range&) { threw = true; }
 assert(threw);
 
 // --- ⑤ 移动：源置空、目标完好、指针不换 ---
@@ -354,7 +360,7 @@ ctest --test-dir build --output-on-failure
 
 100% tests passed, 0 tests failed out of 1
 
-all 16 assertions passed
+all 17 assertions passed
 ```
 
 **第三步：同一份源码换 ASan、UBSan 构建再跑一遍。**
@@ -370,10 +376,10 @@ ctest --test-dir build-asan --output-on-failure | tail -3
 ```text
 100% tests passed, 0 tests failed out of 1
 
-Total Test time (real) =   3.27 sec
+Total Test time (real) =   3.26 sec
 ```
 
-同样的 16 条断言在 ASan 构建下全绿，`./build-asan/src/smart-tensor` 输出与普通构建逐行相同，且退出时 **LeakSanitizer 没有任何报告**——"所有堆内存均已自动释放"这句打印是真的。顺带一个真实的开销对照：普通构建 ctest 用时 0.00 秒，ASan 构建 3.27 秒——这就是 3.4 节说"性能测量别用 ASan 构建"的证据。UBSan 构建同样全绿（`all 16 assertions passed`）。
+同样的 17 条断言在 ASan 构建下全绿，`./build-asan/src/smart-tensor` 输出与普通构建逐行相同，且退出时 **LeakSanitizer 没有任何报告**——"所有堆内存均已自动释放"这句打印是真的。顺带一个真实的开销对照：普通构建 ctest 用时 0.00 秒，ASan 构建 3.26 秒——这就是 3.4 节说"性能测量别用 ASan 构建"的证据。UBSan 构建同样全绿（`all 17 assertions passed`）。
 
 **第四步：故意越界——同一个 bug 的两种命运。**
 
@@ -431,7 +437,7 @@ SUMMARY: AddressSanitizer: heap-buffer-overflow .../bugs/bug_oob.cpp:13 in main
 ==702668==ABORTING
 ```
 
-逐行读这份报告（对照图 2 的"报告三要素"卡）：
+逐行读这份报告（对照图 2 的"报告四要素"卡）：
 
 - **`WRITE of size 4`**：一次 4 字节的写——正好一个 float；
 - **`#0 in main bug_oob.cpp:13`**：就是 `t.at_unchecked(1, 3) = 99.0f` 那行——出错位置；
@@ -647,7 +653,7 @@ previously allocated by thread T0 here:
 - [ ] 我能独立构建并运行 `smart-tensor` 的普通、ASan、UBSan 三种构建，指着 5.3 节输出任意一行说出它证明了什么（如 `b.raw() 和移动前相同? yes` 证明了什么）；
 - [ ] 我能逐行读懂 5.3 节那份 ASan 报告：`WRITE of size 4`、`0 bytes to the right of 24-byte region`、`bug_oob.cpp:13`、`Tensor.cpp:30` 各自回答哪个问题；
 - [ ] 我能凭现象区分错误一/二/三：编译期 `use of deleted function`、`SEGV on address 0x0`、`heap-use-after-free`，并说出各自的一句修复方案；
-- [ ] 我保存了 `smart-tensor` 工程（含 16 条断言测试）、5.3/5.4 节全部真实运行记录，以及三个错误的复现程序（`bugs/` 目录）。
+- [ ] 我保存了 `smart-tensor` 工程（含 17 条断言测试）、5.3/5.4 节全部真实运行记录，以及三个错误的复现程序（`bugs/` 目录）。
 
 ## 9. 一句话总结与明天预告
 
@@ -656,3 +662,5 @@ previously allocated by thread T0 here:
 明天进入第 6 天"完成最小 Tensor 类"：把第 4 天的 `TensorDesc`（取数说明书）、今天的存储管理（`unique_ptr`）和数据访问整合成正式的最小 `Tensor`——支持创建、读取、写入、移动和基本信息打印，并且 Debug 与 Sanitizer 双构建跑同一套测试。地基今天已经全部就位。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

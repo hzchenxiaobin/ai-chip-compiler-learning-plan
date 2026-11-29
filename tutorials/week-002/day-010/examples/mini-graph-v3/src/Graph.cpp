@@ -138,9 +138,12 @@ void Graph::replace_all_uses_of(const Value* from, const Value* to) {
             "replace: 类型不一致 %" + from->name() + " : " + from->type().to_string() +
                 " vs %" + to->name() + " : " + to->type().to_string());
 
-    // 先把账本拷一份再遍历：改写输入槽的同时会往 to 的账本里添记录，
-    // 若 to 恰好也是 from 的使用者，边遍历边改 from->uses_ 就是
-    // 「迭代中修改容器」的经典错误（漏改、越界都可能出现）。
+    // 先把账本拷一份再遍历（防御性写法，当前并非必需）：循环体只改
+    // 槽位、往 to 的账本添记录，from->uses_ 全程不动；且门口已排除
+    // from == to，往 to->uses_ 的 push_back 不会弄坏 from->uses_ 的
+    // 迭代器——直接遍历同样正确（实测删掉拷贝后三构建 71 条断言全过、
+    // 输出逐位一致）。拷贝为将来兜底：一旦放宽 from != to、或改成边
+    // 遍历边注销旧记录，就真会踩「迭代中修改容器」。
     const std::vector<Use> moved = from->uses_;
     for (const Use& u : moved) {
         u.user->inputs_[u.operand] = to;  // 槽位改指向 to（Graph 是 Node 的友元）

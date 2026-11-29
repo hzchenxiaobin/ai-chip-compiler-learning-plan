@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700">
 <rect width="1000" height="700" fill="#fdfaf2"/>
-<text x="46" y="46" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="25" fill="#3b352d" text-anchor="start" font-weight="bold">PassManager 的执行循环：六步一圈，三处拉闸</text>
+<text x="46" y="46" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="25" fill="#3b352d" text-anchor="start" font-weight="bold">PassManager 的执行循环：六步一圈，四处拉闸</text>
 <text x="46" y="76" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="14.5" fill="#84796a" text-anchor="start">第 22 天 · 对应 code/pass_manager.py 的 run()——每一步都能在 5.3 节真实输出里对上号</text>
 <rect x="40" y="108" width="262" height="420" rx="10" fill="#dce7f6" opacity="0.55"/>
 <path d="M 36.5,108.0 Q 48.7,106.9 61.0,108.0 Q 73.2,107.9 85.4,108.0 Q 97.6,108.8 109.9,108.0 Q 122.1,108.6 134.3,108.0 Q 146.5,108.7 158.8,108.0 Q 171.0,107.8 183.2,108.0 Q 195.5,108.9 207.7,108.0 Q 219.9,108.1 232.1,108.0 Q 244.4,106.7 256.6,108.0 Q 268.8,107.9 281.0,108.0 Q 293.3,106.6 305.5,108.0" fill="none" stroke="#5d8fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -39,7 +39,7 @@
 <path d="M 763.5,236.0 Q 750.8,237.4 738.1,236.0 Q 725.3,234.9 712.6,236.0 Q 699.9,235.3 687.2,236.0 Q 674.5,237.4 661.8,236.0 Q 649.0,235.9 636.3,236.0 Q 623.6,236.8 610.9,236.0 Q 598.2,234.9 585.4,236.0 Q 572.7,234.9 560.0,236.0 Q 547.3,236.6 534.6,236.0 Q 521.8,235.7 509.1,236.0 Q 496.4,236.0 483.7,236.0 Q 471.0,236.7 458.2,236.0 Q 445.5,236.2 432.8,236.0 Q 420.1,236.3 407.4,236.0 Q 394.7,236.1 381.9,236.0 Q 369.2,234.6 356.5,236.0" fill="none" stroke="#3b352d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 360.0,239.5 Q 359.2,224.2 360.0,209.0 Q 358.8,193.8 360.0,178.5" fill="none" stroke="#3b352d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="380" y="205" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="14" fill="#3b352d" text-anchor="start" font-weight="bold">② 运行 Pass</text>
-<text x="380" y="224" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#84796a" text-anchor="start">run(graph, am)</text>
+<text x="380" y="224" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#84796a" text-anchor="start">run(graph, am)；try/except 就包在这步（抛异常 ⇒ raise）</text>
 <path d="M 560.0,236.0 Q 560.6,244.0 560.0,252.0" fill="none" stroke="#3b352d" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 560.0,252.0 Q 557.4,247.1 554.8,242.3" fill="none" stroke="#3b352d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 560.0,252.0 Q 562.6,247.2 565.2,242.3" fill="none" stroke="#3b352d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -49,7 +49,7 @@
 <path d="M 763.5,306.0 Q 750.8,306.8 738.1,306.0 Q 725.3,307.2 712.6,306.0 Q 699.9,305.5 687.2,306.0 Q 674.5,306.8 661.8,306.0 Q 649.0,305.6 636.3,306.0 Q 623.6,307.0 610.9,306.0 Q 598.2,304.6 585.4,306.0 Q 572.7,305.5 560.0,306.0 Q 547.3,306.6 534.6,306.0 Q 521.8,307.3 509.1,306.0 Q 496.4,305.0 483.7,306.0 Q 471.0,304.8 458.2,306.0 Q 445.5,306.5 432.8,306.0 Q 420.1,307.2 407.4,306.0 Q 394.7,304.6 381.9,306.0 Q 369.2,304.8 356.5,306.0" fill="none" stroke="#d17b7b" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 360.0,309.5 Q 361.2,294.2 360.0,279.0 Q 359.1,263.8 360.0,248.5" fill="none" stroke="#d17b7b" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="380" y="275" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="14" fill="#d17b7b" text-anchor="start" font-weight="bold">③ 查返回值</text>
-<text x="380" y="294" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#84796a" text-anchor="start">不是 True ⇒ 拉闸（return）；抛异常 ⇒ raise</text>
+<text x="380" y="294" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11.5" fill="#84796a" text-anchor="start">不是 True ⇒ 拉闸（return）——异常已在 ② 被接住</text>
 <text x="744" y="275" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="15" fill="#d17b7b" text-anchor="end" font-weight="bold">✗</text>
 <path d="M 560.0,306.0 Q 560.3,314.0 560.0,322.0" fill="none" stroke="#3b352d" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 560.0,322.0 Q 557.5,317.1 554.8,312.3" fill="none" stroke="#3b352d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -117,5 +117,5 @@
 <path d="M 560.0,516.0 Q 561.3,536.0 560.0,556.0" fill="none" stroke="#7db37f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 560.0,556.0 Q 557.1,551.3 554.8,546.3" fill="none" stroke="#7db37f" stroke-width="1.54" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M 560.0,556.0 Q 562.3,551.0 565.2,546.3" fill="none" stroke="#7db37f" stroke-width="1.54" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="40" y="678" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="12.5" fill="#84796a" text-anchor="start">✓ 六步、绊线与拉闸全部来自真实代码；③④⑤ 的玫瑰色＝会拉闸的关卡。</text>
+<text x="40" y="678" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="12.5" fill="#84796a" text-anchor="start">✓ 六步、绊线与拉闸全部来自真实代码；② 的异常与 ③④⑤ 的玫瑰色＝会拉闸的关卡。</text>
 </svg>

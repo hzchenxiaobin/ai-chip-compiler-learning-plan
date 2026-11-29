@@ -24,7 +24,7 @@ matmul_ok.mlir:5:10: error: custom op 'mini.matmul' is unknown
 %c = mini.matmul %a, %b : tensor<2x3xf32>, tensor<3x2xf32> -> tensor<2x2xf32>
 ```
 
-今天结束时，这份 IR 能在 `mini-opt` 里**原样 round-trip**（解析→验证→打印，一个字符都不差），而三个故意写错类型的负例会被 ODS 生成的约束检查拒绝。
+今天结束时，这份 IR 能在 `mini-opt` 里 round-trip（解析→验证→打印，IR 语义与算子的自定义语法形态无损保留；SSA 值名会被规范化成 `%arg0`／`%0`，见 5.3 第 2 步），而三个故意写错类型的负例会被 ODS 生成的约束检查拒绝。
 
 **术语先对齐**（每条一句人话，详细展开在第 3 节）：**ODS（Operation Definition Specification，算子定义规范）**是 MLIR 用 TableGen 描述算子的那套“表格格式”；**TableGen（.td）**是“描述结构、生成代码”的小语言；**mlir-tblgen**是读 `.td`、吐 C++ 的生成器；**`.inc`**是生成的 C++ 片段，`#include` 进源码再编译；**类型约束（type constraint）**是“操作数／结果必须是什么类型”的机器可检查声明；**assemblyFormat（声明式汇编格式）**是一行描述算子文本语法的声明，能同时生成解析器和打印器。
 
@@ -55,10 +55,10 @@ matmul_ok.mlir:5:10: error: custom op 'mini.matmul' is unknown
 | ② 参数 | `let arguments = (ins Mini_F32Tensor2DPlus:$lhs, Mini_F32Tensor2DPlus:$rhs)` | 操作数访问器 `getLhs()`／`getRhs()`、`build()` 重载 |
 | ③ 结果 | `let results = (outs Mini_F32Tensor2DPlus:$res)` | 结果访问器 `getRes()`、结果类型检查 |
 | ④ 类型约束 | `Mini_F32Tensor2DPlus`（3.2 节单独讲） | `verifyInvariantsImpl()` 里的逐操作数／结果检查 |
-| ⑤ 描述 | `let summary = "…"`＋`let description = [{…}]` | 生成代码里的文档注释，也供人阅读 |
+| ⑤ 描述 | `let summary = "…"`＋`let description = [{…}]` | 供人阅读；`mlir-tblgen -gen-op-doc` 能导出成 Markdown 文档（不进今天的 `.inc`） |
 | ⑥ 语法票 | `let assemblyFormat = [{…}]`（3.3 节单独讲） | `parse()` 与 `print()` 一对 |
 
-注意 ① 里 `Mini_Op` 是 Day 36 就备好的公共基类（`MiniDialect.td` 里 `Op<…>` 的封装，负责把“姓”`mini` 绑到每个算子上），`[Pure]` 是 **trait**（特征标记）：声明这个算子没有副作用、可以随意移动或重排——这是给第 7 周优化 Pass 的“承诺书”，今天只要知道它会被展开成 `OpTrait::Pure` 等一组 C++ trait 即可。
+注意 ① 里 `Mini_Op` 是 Day 36 就备好的公共基类（`MiniDialect.td` 里 `Op<…>` 的封装，负责把“姓”`mini` 绑到每个算子上），`[Pure]` 是 **trait**（特征标记）：声明这个算子没有副作用、可以随意移动或重排——这是给第 7 周优化 Pass 的“承诺书”。它的真实展开要落到实处：上游 `SideEffectInterfaces.td` 把 `Pure` 定义为 `TraitList<[AlwaysSpeculatable, NoMemoryEffect]>`，在生成的 `MiniOps.h.inc` 里落地为 `ConditionallySpeculatable::Trait`、`AlwaysSpeculatableImplTrait`、`MemoryEffectOpInterface::Trait` 三个 C++ trait（Day 38 会细讲）。
 
 ### 3.2 类型约束：`RankedTensorOf` 怎么读
 
@@ -70,7 +70,7 @@ def Mini_F32Tensor2DPlus
       "ranked f32 tensor with rank >= 2">;
 ```
 
-读法：`RankedTensorOf<[元素类型列表], [形状谓词列表], "摘要文本">`——**是“有秩张量”∧“元素是 f32”∧“秩 ≥ 2”** 三条判断的 AND（前两条由 `RankedTensorOf` 与 `[F32]` 展开，第三条由 `HasRankGreaterOrEqualPred<2>` 展开，都来自 MLIR 自带的 `mlir/IR/CommonTypeConstraints.td`）。第三个参数是**摘要字符串**——它不是注释，而是**报错文案**：谁违反约束，Verifier 就用这句话告诉他“你给的东西不达标”。第 5.3 节的三条负例报错和 5.4 节的对照实验会反复验证这一点。
+读法：`RankedTensorOf<[元素类型列表], [形状谓词列表], "摘要文本">`——**是“有秩张量”∧“元素是 f32”∧“秩 ≥ 2”** 三条判断的 AND（前两条由 `RankedTensorOf` 与 `[F32]` 展开，第三条由 `HasRankGreaterOrEqualPred<2>` 展开，都来自 MLIR 自带的 `mlir/IR/CommonTypeConstraints.td`）。第三个参数是**摘要字符串**——它不是注释，而是**报错文案的骨干**：谁违反约束，Verifier 就用这句话告诉他“你给的东西不达标”，再拼上 `[F32]` 元素约束展开出的 ` of 32-bit float values` 和 `but got '实际类型'`（见 5.3 第 4 步）。第 5.3 节的三条负例报错和 5.4 节的对照实验会反复验证这一点。
 
 一个常见误解：**约束 ≠ 形状检查**。`rank >= 2` 只查“有几个维度”，不查“维度的数值是否匹配”。`2x3 · 2x3 -> 2x3` 的内维并不相等（3 ≠ 2），但三个张量都满足“f32 ∧ 有秩 ∧ 秩≥2”，所以今天能通过——这正是 5.3 节探针 5 的内容，也是 Day 39 Verifier 要补的洞。
 
@@ -92,7 +92,7 @@ let assemblyFormat = [{
 | （紧跟其后的空位） | `attr-dict`：可省的属性字典，今天没有属性，解析时自动为空 |
 | `: tensor<2x3xf32>, tensor<3x2xf32> -> tensor<2x2xf32>` | `type($lhs) `,` type($rhs) `->` type($res)` |
 
-其中 `` `,` ``／`` `:` ``／`` `->` `` 是**字面量**（带反引号的文本原样出现），`type($lhs)` 等引用操作数的类型。`mlir-tblgen` 读这一行，**同时**生成 `MatmulOp::parse()` 和 `MatmulOp::print()`——所以 pretty 文本和 generic 文本（`"mini.matmul"(%arg0, %arg1) : …`）可以无损互换，5.3 节第 3 步会看到两种形态。
+其中 `` `,` ``／`` `:` ``／`` `->` `` 是**字面量**（带反引号的文本原样出现），`type($lhs)` 等引用操作数的类型。`mlir-tblgen` 读这一行，**同时**生成 `MatmulOp::parse()` 和 `MatmulOp::print()`。pretty 文本和 generic 文本（`"mini.matmul"(%arg0, %arg1) : …`）可以无损互换，但原因不是 ⑥ 同时生成了两者——generic 形态由 MLIR 框架为**每个** op 兜底提供（哪怕没有 ⑥ 也能解析和打印 generic），⑥ 驱动的只是 pretty 这一支；5.3 节第 3 步会看到两种形态。
 
 ## 4. 图解核心机制
 
@@ -116,7 +116,7 @@ let assemblyFormat = [{
     // ……对第 2 个操作数、对结果同样的循环……
 ```
 
-2. **⑥语法票**（蓝色）同时生成 `parse()` 和 `print()`：`parse()` 按声明顺序逐段解析（操作数→逗号→操作数→属性字典→冒号→三个类型），`print()` 按同一份语法打印回去。**round-trip 成立**意味着 `parse ∘ print = id`——文本进、文本出，一个字符不差。
+2. **⑥语法票**（蓝色）同时生成 `parse()` 和 `print()`：`parse()` 按声明顺序逐段解析（操作数→逗号→操作数→属性字典→冒号→三个类型），`print()` 按同一份语法打印回去。**round-trip 成立**意味着 `print ∘ parse` 把输入文本规范化为同一 IR 的稳定打印（再进再出就不再变化）——保真的是 IR 语义和算子的自定义语法形态，不是逐字符一致：SSA 值名会被规范化（`%a`→`%arg0`、`%c`→`%0`，`func.return` 打印为 `return`，注释也不保留），5.3 第 2 步的真实输出就是这么做的。
 3. **装配**：`Ops.h` 用 `#define GET_OP_CLASSES` 打开 `.inc` 的“开关”（不定义这个宏，`MiniOps.h.inc`／`MiniOps.cpp.inc` 的大块内容会被预处理直接跳过——第 6 节错误 1 就是漏了它的真实链接报错）；`MiniDialect.cpp` 再用 `GET_OP_LIST` 把算子名单喂给 `addOperations`，住户正式挂进户口本。
 
 ## 5. 动手实践：完成一个最小可运行例子
@@ -134,7 +134,7 @@ code/
 │   │   ├── MiniOps.td                ▲  # 今天的主角：ODS 定义 mini.matmul
 │   │   ├── Dialect.h                     # 方言类声明头（仅改注释）
 │   │   ├── Ops.h                     ▲  # 算子类声明头：GET_OP_CLASSES 开关
-│   │   └── CMakeLists.txt           △  # 11 行 → 1 行 add_mlir_dialect(MiniOps mini)
+│   │   └── CMakeLists.txt           △  # 14 行 → 1 行 add_mlir_dialect(MiniOps mini)
 │   ├── lib/
 │   │   ├── MiniDialect.cpp          △  # initialize() 里挂算子 + include 生成代码
 │   │   └── CMakeLists.txt           △  # 依赖 MLIRMiniDialectIncGen → MLIRMiniOpsIncGen
@@ -202,7 +202,7 @@ void MiniDialect::initialize() {
 }
 ```
 
-为什么两处都要 `#define`？`.inc` 文件是“一鱼三吃”的：同一份 `MiniOps.cpp.inc`，用 `GET_OP_CLASSES` 打开“类实现”段落，用 `GET_OP_LIST` 打开“算子名单”段落——宏就是选段的开关。`MiniOpt.cpp` 只新增 `#include "mini/Ops.h"` 一行，注册表与 `main()` 完全不动：**算子跟着方言走**，这是 Day 36 架构的直接红利。
+为什么两处都要 `#define`？`.inc` 文件是“一鱼三吃”的：同一份 `MiniOps.cpp.inc`，用 `GET_OP_CLASSES` 打开“类实现”段落，用 `GET_OP_LIST` 打开“算子名单”段落——宏就是选段的开关。`MiniOpt.cpp` 只新增 `#include "mini/Ops.h"` 一行，注册表与 `main()` 完全不动：**算子跟着方言走**，这是 Day 36 架构的直接红利。注意这一行只是把类声明暴露给 `main()` 所在的翻译单元，**不是算子注册的承重点**——实测删掉它照常构建、正例照常 round-trip；注册真正承重的是上面 `MiniDialect.cpp` 的两处（宏开关＋`addOperations`）。
 
 ### 5.3 运行与观察
 
@@ -218,15 +218,15 @@ $ bash code/run_all.sh
 
 ```console
 == 1/6 构建：mlir-tblgen 生成代码 + 编译 mini-opt ==
-[1/10] Building MiniOps.h.inc...
-[6/10] Building MiniOpsDialect.h.inc...
+[1/10] Building MiniOps.cpp.inc...
+[5/10] Building MiniOps.h.inc...
 [9/10] Linking CXX static library lib/libMLIRMini.a
 [10/10] Linking CXX executable bin/mini-opt
 ```
 
-（编译期会刷出几十条 MLIR 头文件的 `-Wunused-but-set-parameter` 警告，来自上游 18.1.8 自身的实例化，与我们的代码无关，可忽略。）
+（ninja 并行调度下各步的先后顺序有波动——`MiniOps.h.inc` 落在第几步不固定，但“前 6 步生成 `.inc`、后 4 步编译链接”的结构稳定。另外编译期会刷出 17 条 MLIR 头文件的 `-Wunused-but-set-parameter` 警告，全部来自 `Attributes.h`／`Types.h`／`OperationSupport.h` 等上游 18.1.8 头文件的实例化——同版本工具链下条数稳定，与我们的代码无关，可忽略。）
 
-**第 2 步——正例 round-trip**：注意 `%a` 变成了 `%arg0`（与 `mlir-opt` 一致的重命名习惯），其余逐字符一致，`rc=0`：
+**第 2 步——正例 round-trip**：注意 `%a`／`%b` 变成了 `%arg0`／`%arg1`、`%c` 变成了 `%0`，`func.return` 打印成 `return`，文件头注释也不保留——MLIR 18 的文本 round-trip 默认不保留 SSA 名，保真的是 IR 语义与算子的自定义语法形态（与 `mlir-opt` 的习惯一致），`rc=0`：
 
 ```console
 == 2/6 正例：matmul_ok.mlir round-trip（解析→验证→打印） ==
@@ -239,13 +239,13 @@ module {
 rc=0
 ```
 
-**第 3 步——揭底牌**：加 `--mlir-print-op-generic` 看同一 IR 的 generic 形态，pretty↔generic 可无损互换，证明 ⑥ 语法票同时驱动两种打印：
+**第 3 步——揭底牌**：加 `--mlir-print-op-generic` 看同一 IR 的 generic 形态，pretty↔generic 可无损互换——generic 形态由 MLIR 框架为每个 op 兜底提供，这个开关强制走框架的 generic 打印器、绕过生成的 `print()`；对照实验可以佐证：删掉 `assemblyFormat` 重新构建后，generic 输入仍能 round-trip（`rc=0`），pretty 形态则报 `custom op 'mini.matmul' has no custom assembly form`——⑥ 语法票驱动的只是 pretty 这一支：
 
 ```console
 %0 = "mini.matmul"(%arg0, %arg1) : (tensor<2x3xf32>, tensor<3x2xf32>) -> tensor<2x2xf32>
 ```
 
-**第 4 步——三条负例**：各自 `rc=1`，报错文案恰好是 3.2 节的**摘要字符串**＋“但实际收到什么”：
+**第 4 步——三条负例**：各自 `rc=1`，报错文案由三段拼成——3.2 节的**摘要字符串**（`ranked f32 tensor with rank >= 2`）、`[F32]` 元素约束展开的 ` of 32-bit float values`、以及“但实际收到什么”（`but got '…'`）：
 
 ```console
 --- matmul_bad_result_type.mlir ---
@@ -259,6 +259,8 @@ error: 'mini.matmul' op operand #0 must be ranked f32 tensor with rank >= 2
        of 32-bit float values, but got 'tensor<2x3xi32>'          ← 负例 D：元素 i32
 rc=1（三条各一次）
 ```
+
+（折行与缩进是排版所加——真实输出里每条报错是**单行**，且 `error` 之后还跟一条 `note: see current operation: %0 = "mini.matmul"(...) : …` 指明问题算子，这里按“日志有删节”略去。）
 
 注意报错**精确到部位**：`operand #0`／`result #0`——`verifyInvariantsImpl()` 按操作数、结果的编号逐个查（第 4 节生成代码里的 `index++` 就是在数这个）。
 
@@ -287,7 +289,7 @@ $ cmake -G Ninja -B /tmp/opencode/day037_exp/build -S /tmp/opencode/day037_exp \
 $ cmake --build /tmp/opencode/day037_exp/build
 ```
 
-两点值得注意：`.td` 变了，ninja 的依赖会**自动重跑 tblgen** 再重新编译（日志里能看到 `[1/10] Building MiniOps.h.inc...` 重来一遍）；改 `HasRankGreaterOrEqualPred<2>` 的同时把摘要字符串同步改成 `rank >= 3`。然后拿**同一份** `matmul_ok.mlir`（秩恰好为 2）去试，以下为真实结果：
+两点值得注意：`.td` 变了，ninja 的依赖会**自动重跑 tblgen** 再重新编译（日志里能看到生成 `.inc` 的步骤重来一遍，如 `[1/10] Building MiniOps.cpp.inc...`——ninja 并行调度下具体序号有波动）；改 `HasRankGreaterOrEqualPred<2>` 的同时把摘要字符串同步改成 `rank >= 3`。然后拿**同一份** `matmul_ok.mlir`（秩恰好为 2）去试，以下为真实结果：
 
 ```console
 $ /tmp/opencode/day037_exp/build/bin/mini-opt matmul_ok.mlir
@@ -296,7 +298,7 @@ matmul_ok.mlir:5:10: error: 'mini.matmul' op operand #0 must be ranked f32 tenso
 rc=1
 ```
 
-同一份输入，昨天 rc=0、改表后 rc=1——**约束检查代码确实由 `.td` 生成，改表即生效**；而且报错文案里的 `rank >= 3` 正是我们在 `.td` 里改的那句摘要字符串。再补一个反向对照（同样真实复现过）：把 `lib/MiniDialect.cpp` 里 `#define GET_OP_CLASSES` 注释掉再构建，链接器立刻点名三件套：
+同一份输入，改表前 rc=0、改表后 rc=1——**约束检查代码确实由 `.td` 生成，改表即生效**；而且报错文案里的 `rank >= 3` 正是我们在 `.td` 里改的那句摘要字符串。再补一个反向对照（同样真实复现过）：把 `lib/MiniDialect.cpp` 里 `#define GET_OP_CLASSES` 注释掉再构建，链接器立刻点名三件套（完整报错共 5 个符号，另有 `getEffects`、`TypeIDResolver<mini::MatmulOp>::id`，以下节选）：
 
 ```console
 undefined reference to `mini::MatmulOp::parse(mlir::OpAsmParser&, mlir::OperationState&)'
@@ -308,12 +310,12 @@ undefined reference to `mini::MatmulOp::verifyInvariantsImpl()'
 
 ## 6. 常见错误与排查
 
-![第 37 天排错分诊图：四类报错按口径分诊到四个层级——解析期 rc=74 的 Dialect not found 对应关卡 0 注册表，修法是换用 mini-opt；解析期 rc=1 的 op unknown 对应装配链断裂，修法是补 Ops.h 与 addOperations 两处装配点；验证期 rc=1 的 must be…but got 对应 ODS 类型约束把关，修法是改 .td 约束或改 IR 类型；链接期 undefined reference 对应 .inc 宏开关没打开，修法是把 GET_OP_CLASSES 放回 include 之前](images/04-error-triage.svg)
+![第 37 天排错分诊图：四类报错按口径分诊到四个层级——解析期 rc=74 的 Dialect not found 对应关卡 0 注册表，修法是换用 mini-opt；解析期 rc=1 的 op unknown 对应装配链断裂，修法是补 MiniDialect.cpp 的宏开关与 addOperations 承重装配；验证期 rc=1 的 must be…but got 对应 ODS 类型约束把关，修法是改 .td 约束或改 IR 类型；链接期 undefined reference 对应 .inc 宏开关没打开，修法是把 GET_OP_CLASSES 放回 include 之前](images/04-error-triage.svg)
 
 **图 4**：遇到报错先认口径，再定层级。四行对应第 6 节的错误 2（`Dialect not found`→注册表）、错误 3（`op unknown`→装配链）、5.3 节负例（`must be … but got`→类型约束）和错误 1（链接期 `undefined reference`→宏开关），每行三步：① 报错长什么样 → ② 哪一层出问题 → ③ 怎么修。自上而下层层收窄：前两类是“工具与装配”问题，后两类是“约束与代码生成”问题——与今日验收第 4 条的四个口径一一对应。错误 4（内维不匹配放行）不是报错，不在图上，它正是第三行注脚“内维／Shape 检查是 Day 39 Verifier 的活”要说的事。
 
 **错误 1：链接期 `undefined reference to mini::MatmulOp::parse/print/verifyInvariantsImpl`**
-- 现象：`cmake --build` 到链接 `mini-opt` 时报上节那三条 undefined reference（5.4 节末尾是真实报错）。
+- 现象：`cmake --build` 到链接 `mini-opt` 时报上节节选的那三条 undefined reference（完整共 5 个符号）。
 - 原因：`MiniDialect.cpp` 里漏了 `#define GET_OP_CLASSES`（或写在了 `#include` 之后）。`.inc` 的大块内容被 `#ifdef` 包着，宏没定义就整块跳过，编译期不报错、链接期才暴露。
 - 定位：报错函数名全在 `MiniOps.cpp.inc` 里 → 打开 `build/include/mini/MiniOps.cpp.inc` 搜 `#ifdef GET_OP_CLASSES`。
 - 修复：把 `#define GET_OP_CLASSES` 放在 `#include "mini/MiniOps.cpp.inc"` **之前**。
@@ -328,10 +330,10 @@ undefined reference to `mini::MatmulOp::verifyInvariantsImpl()'
 - 现象：算子定义文件没被装配时，`mini-opt` 解析到 `mini.matmul` 报“未知算子”（本文第 1 节开头的真实报错就是它——用 Day 36 的空方言工程跑今天正例的输出）。
 - 原因：`MiniOps.td` 存在但没走完装配链：常见于 `MiniDialect.cpp` 忘了 `addOperations`、或 `initialize()` 还是空函数体。
 - 定位：`mini-opt --show-dialects` 里能看到 `mini`（方言在），但解析 op 失败（算子不在）。
-- 修复：对照 5.2 节检查两处装配点——`#include "mini/Ops.h"` 与 `initialize()` 的 `addOperations<GET_OP_LIST>`。
+- 修复：对照 5.2 节检查**承重装配点**——`MiniDialect.cpp` 里的 `#define GET_OP_CLASSES`＋`#include "mini/MiniOps.cpp.inc"` 与 `initialize()` 的 `addOperations<GET_OP_LIST>`。注意 `MiniOpt.cpp` 里的 `#include "mini/Ops.h"` **不算**：它只是把类声明暴露给那个翻译单元，实测删掉它照样构建、round-trip 不受影响（5.2 节末尾的实验）。
 
 **错误 4（容易误判成 bug）：内维不匹配的 IR 居然通过**
-- 现象：`2x3 · 2x3 -> 2x3` 的 `matmul_inner_dim.mlir` 得到 `rc=0`，被原样 round-trip。
+- 现象：`2x3 · 2x3 -> 2x3` 的 `matmul_inner_dim.mlir` 得到 `rc=0`，被 round-trip 放行（同样会规范化 SSA 名）。
 - 原因：不是 bug。ODS 约束只查**类型**（f32 ∧ 有秩 ∧ 秩≥2），不查**形状**（内维相等、输出 Shape 正确）。数学正确性检查属于 Day 39 的 C++ Verifier。
 - 定位：读 3.2 节约束展开的三条 AND，确认其中没有一条涉及维度的**数值**。
 - 修复：今天不修——这是刻意的课程设计；Day 39 会补上内维与输出 Shape 检查。
@@ -348,7 +350,7 @@ undefined reference to `mini::MatmulOp::verifyInvariantsImpl()'
 
 ## 8. 今日验收
 
-- [ ] 我能用自己的话说清 ODS 五要素各自写在 `.td` 的哪里、分别生成什么（名称→操作名、参数→访问器、结果→结果检查、约束→`verifyInvariantsImpl`、描述→文档注释），以及“语法票”`assemblyFormat` 为什么能同时生成 `parse` 和 `print`；
+- [ ] 我能用自己的话说清 ODS 五要素各自写在 `.td` 的哪里、分别生成什么（名称→操作名、参数→访问器、结果→结果检查、约束→`verifyInvariantsImpl`、描述→人读文档与 `-gen-op-doc` 导出），以及“语法票”`assemblyFormat` 为什么能同时生成 `parse` 和 `print`；
 - [ ] 我能独立运行 `bash code/run_all.sh`，指出 6 步各自的退出码（0、0、0、三个 1、0、74）并解释每个数字为什么是它；
 - [ ] 我能修改 `.td` 的秩约束（2→3）并**预测**哪个文件会从放行变成拒绝、报错文案会怎么变（5.4 节对照实验）；
 - [ ] 我能根据报错口径定位错误层级：`Dialect not found`→注册表问题（用错工具）、`op unknown`→装配链问题、`must be … but got`→类型约束问题、链接期 `undefined reference`→`.inc` 宏开关问题；
@@ -356,7 +358,7 @@ undefined reference to `mini::MatmulOp::verifyInvariantsImpl()'
 
 ## 9. 一句话总结与明天预告
 
-今天从“户口本里没有住户”出发，用一张 71 行的 `MiniOps.td` 申请表定义了 `mini.matmul`：五要素声明它的名字、两个输入、一个输出、f32 秩≥2 的类型门槛和给人看的文档，一张语法票让 `mlir-tblgen` 生成了解析器、打印器和约束检查三件套（131＋267 行 `.inc`，零手写样板）。六次真实运行验证了分工：类型不符被 ODS 拒绝（三条负例 `rc=1`，报错文案就来自约束的摘要字符串），正例无损 round-trip（`rc=0`），内维不匹配今天放行——那是 Day 39 Verifier 的活。对照实验（2→3）证明改一行 `.td` 就能改变把关规则，链接错误实验则暴露了 `GET_OP_CLASSES` 这个 `.inc` 宏开关的存在。
+今天从“户口本里没有住户”出发，用一张 71 行的 `MiniOps.td` 申请表定义了 `mini.matmul`：五要素声明它的名字、两个输入、一个输出、f32 秩≥2 的类型门槛和给人看的文档，一张语法票让 `mlir-tblgen` 生成了解析器、打印器和约束检查三件套（131＋267 行 `.inc`，零手写样板）。六次真实运行验证了分工：类型不符被 ODS 拒绝（三条负例 `rc=1`，报错文案里嵌着约束的摘要字符串），正例 round-trip 放行（`rc=0`，语义与算子语法无损），内维不匹配今天放行——那是 Day 39 Verifier 的活。对照实验（2→3）证明改一行 `.td` 就能改变把关规则，链接错误实验则暴露了 `GET_OP_CLASSES` 这个 `.inc` 宏开关的存在。
 
 明天（Day 38）在同一张工程上再填三张表：`mini.add`、`mini.relu`（逐元素算子，约束比 matmul 更宽松）和 `mini.constant`（第一个带**属性**的算子）——方法与今天完全相同，这正是 ODS“填表”范式的红利。
 
@@ -365,3 +367,5 @@ undefined reference to `mini::MatmulOp::verifyInvariantsImpl()'
 
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

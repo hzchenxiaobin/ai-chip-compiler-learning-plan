@@ -2,8 +2,8 @@
 
 > **今日目标**：能脱稿画出 `Tensor → TensorDesc ＋ Buffer` 结构图并说清每个成员的所有权语义；能亲手让一个"裸指针＋随意拷贝"的 NaiveTensor 以别名和 double free 两种方式死掉（真实运行），再逐条对应到本周搭起的防线上；能修复本周遗留（把第 6 天作业 `add()` 补进 mini-tensor，Debug 与 ASan 构建下 53＋12 条断言全绿）；最后合上教程，用五句话回答压轴题——"为什么 Tensor 不能简单持有裸指针并随意拷贝"。
 > **预计时间**：学习 30 分钟 ＋ 实践 45 分钟
-> **前置准备**：第 1～6 天教程（尤其第 5 天的 `unique_ptr`／Sanitizer 和第 6 天的最小 Tensor）；构建环境同前六天（CMake ≥ 3.16、Ninja、g++ 或 clang++）。今天不引入任何新概念——复盘日的规矩是只收拢、不扩张。
-> **今日产出**：一页复盘（正文第 8 节就是我的版本，你可以对照着写自己的）；修复遗留后的 `mini-tensor`（新增 `ops.h/.cpp` ＋ 12 条断言）；反面教材 `naive-tensor.cpp` 及它的三种真实结局（退出码 134／ASan 双栈报告／编译期拒绝）。
+> **前置准备**：第 1～6 天教程（尤其第 5 天的 `unique_ptr`／Sanitizer 和第 6 天的最小 Tensor）；构建环境同前六天（CMake ≥ 3.16、Ninja、g++ 或 clang++；5.3 节的 `ctest --test-dir` 选项要 CMake ≥ 3.20，见当处说明）。今天不引入任何新概念——复盘日的规矩是只收拢、不扩张。
+> **今日产出**：一页复盘（正文第 8 节就是我的版本，你可以对照着写自己的）；修复遗留后的 `mini-tensor`（新增 `ops.h/.cpp` ＋ 12 条断言）；反面教材 `naive-tensor.cpp` 及它的三种真实结局（退出码 134／ASan 三段栈回溯报告／编译期拒绝）。
 
 ## 1. 今天解决什么问题？
 
@@ -97,7 +97,7 @@ Tensor add(const Tensor& a, const Tensor& b);   // ← 第 6 天作业的原签�
 1. **结构**：`Tensor` 组合（has-a，不是继承 is-a）一个 `TensorDesc desc_`（蓝卡：`shape=(2,3)`、`strides=(3,1)`、`offset=0`、`dtype=float32`，纯值、不拥有任何内存）和一个 `Buffer storage_`（绿卡：`unique_ptr<byte[]>`、24 字节、拷贝 ✗ 移动 ✓，只认字节不解释内容）；
 2. **堆内存**：`storage_` 独占指向对象外面那块 24 字节——`at({1,2})` 沿说明书翻译到元素 5、换算到字节 20~23，读出 6；
 3. **三种操作**（左下表，逐格背）：**拷贝**——`desc_` 本可以整份复制，但 `storage_` 的拷贝已删除，所以 `Tensor` 整体的拷贝被编译器连带删除（编译期报错）；**移动**——`desc_` 的 `vector` 被搬空（源变空壳）、`storage_` 指针过户（字节不动）；**析构**——`vector` 自动析构、`unique_ptr` 自动 `delete[]` 恰好一次（RAII，第 2 天的红利）；
-4. **一生**（右下时间线）：构造（先检查 `need ≤ have`、后转移，强异常保证）→ 使用（`at()` 四步：检查→翻译→换算→解释）→ 移动（换主人）→ 析构（自动释放）。橙色便签是构造期不变量：对象活着期间，任何合法下标一定落在仓库里——查一次，免检一生。
+4. **一生**（右下时间线）：构造（先检查 `need ≤ have`、后转移——顺序纪律：会抛的检查排在动成员之前，失败时成员从未碰过资源、报错信息能打全说明书；但它给不了“调用方实参原封不动”的强异常保证——按值形参在调用边界就完成搬运，`std::move` 传入的具名实参在函数体开跑前已被搬空，第 6 天 3.3 节实测过）→ 使用（`at()` 四步：检查→翻译→换算→解释）→ 移动（换主人）→ 析构（自动释放）。橙色便签是构造期不变量：对象活着期间，任何合法下标一定落在仓库里——查一次，免检一生。
 
 画不出第 3 步的表格，通常说明把"拷贝被连带删除"和"移动搬空 vector"这两件事混了；画不出第 4 步的不变量，通常说明第 6 天的 `check_fit` 还没真正内化。
 
@@ -112,7 +112,7 @@ Tensor add(const Tensor& a, const Tensor& b);   // ← 第 6 天作业的原签�
 ```text
 tutorials/week-001/day-007/examples/
 ├── naive-tensor.cpp              # ★ 反面教材：裸指针＋默认拷贝（单文件，g++ 直接编译）
-└── mini-tensor/                  # 第 6 天工程的延续（整体复制过来）＋ 今天补的 add
+└── mini-tensor/                  # 第 6 天工程的延续（src／tests／CMakeLists 复制过来，第 6 天的三个 bugs 反面教材未带）＋ 今天补的 add
     ├── CMakeLists.txt            # 同第 6 天：默认 Debug ＋ ENABLE_ASAN / ENABLE_UBSAN 开关
     ├── src/
     │   ├── Buffer.h/.cpp         # 原样
@@ -226,7 +226,7 @@ Aborted (core dumped)
 exit code: 134
 ```
 
-两个死法先后兑现：前四行是**别名**——两个指针同一地址，改 `b` 变 `a`；最后一行是 **double free**——glibc 的 tcache 检测到重复释放，`SIGABRT`，退出码 134。注意这段代码"看起来挺规矩"：析构写了、也没忘释放——**它不是死于忘写代码，而是死于所有权从未被定义**。
+两个死法先后兑现：第 2～5 行是**别名**——两个指针同一地址，改 `b` 变 `a`；倒数第三行是 **double free**——glibc 的 tcache 检测到重复释放，`SIGABRT`，退出码 134。注意这段代码"看起来挺规矩"：析构写了、也没忘释放——**它不是死于忘写代码，而是死于所有权从未被定义**。
 
 **第二步：ASan 接管——给死亡开一张解剖报告。**
 
@@ -239,7 +239,7 @@ g++ -std=c++17 -g -fsanitize=address -static-libasan naive-tensor.cpp -o naive-a
 真实输出（帧的十六进制地址列略；`←` 为笔者标注）：
 
 ```text
-……（前五行与上面相同，指针为 0xffff9b000b80）……
+……（前六行与上面相同，指针为 0xffff9b000b80）……
 ==710701==ERROR: AddressSanitizer: attempting double-free on 0xffff9b000b80 in thread T0:
     #1 in NaiveTensor::~NaiveTensor() naive-tensor.cpp:38
     #2 in main naive-tensor.cpp:60        ← a 的析构（第二次 delete[]）
@@ -264,6 +264,8 @@ ctest --test-dir build --output-on-failure
 cmake -S . -B build-asan -G Ninja -DENABLE_ASAN=ON && cmake --build build-asan
 ctest --test-dir build-asan --output-on-failure
 ```
+
+> `--test-dir` 是 CMake 3.20 才引入的 ctest 选项（本节两处 `ctest` 命令都在用）；CMake 3.16～3.19 的等价写法是 `cd build && ctest --output-on-failure`。
 
 Debug 构建的真实输出：
 
@@ -314,7 +316,7 @@ naive-tensor.cpp:21:7: note: 'NaiveTensor::NaiveTensor(const NaiveTensor&)' is i
       because the default definition would be ill-formed:
 ```
 
-同一个 `b = a`，三种结局排成一个阶梯：**运行期崩溃**（glibc，退出码 134）→ **运行期报告**（ASan 双栈）→ **编译期拒绝**（deleted copy）。越往右，错误暴露得越早、修复成本越低。本周六天的家底，本质上就是把错误沿这个阶梯往右推：第 2 天 RAII 管析构、第 3 天移动语义管过户、第 5 天 `unique_ptr` 把拷贝从"静默错误"变成"编译错误"、Sanitizer 把剩下的运行期错误变成"当场报告"。
+同一个 `b = a`，三种结局排成一个阶梯：**运行期崩溃**（glibc，退出码 134）→ **运行期报告**（ASan：分配＋两次释放共三段栈回溯）→ **编译期拒绝**（deleted copy）。越往右，错误暴露得越早、修复成本越低。本周六天的家底，本质上就是把错误沿这个阶梯往右推：第 2 天 RAII 管析构、第 3 天移动语义管过户、第 5 天 `unique_ptr` 把拷贝从"静默错误"变成"编译错误"、Sanitizer 把剩下的运行期错误变成"当场报告"。
 
 ## 6. 常见错误与排查
 
@@ -343,7 +345,7 @@ b.data()[0] = 100.0f;          // a.data()[0] 也变成 100
 
 ```cpp
 // bugs/err_by_value.cpp：故意按值传参（正确版本是 const Tensor&）
-Tensor by_value_add(Tensor a, Tensor b) {   // ← 编译器在这一行拒绝
+Tensor by_value_add(Tensor a, Tensor b) {   // ← 病根在这一行（报错出现在调用点）
     return add(a, b);
 }
 ```
@@ -418,3 +420,5 @@ err_by_value.cpp:20:33: error: use of deleted function 'Tensor::Tensor(const Ten
 
 明天进入第 2 周：第 8 天开始设计极简计算图 IR——`Graph`、`Node`、`Value` 的最小接口。今天的 Tensor 将升级为图中的"值"，而"谁拥有谁"的问题会原样出现在节点与边之间（提示：数据依赖和节点所有权是两回事）。本周的所有权直觉，下周直接复用。
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

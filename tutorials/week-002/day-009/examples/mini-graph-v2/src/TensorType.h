@@ -31,7 +31,8 @@ struct TensorType {
         return dtype == other.dtype && shape == other.shape;
     }
 
-    // 打印成 MLIR 风格：f32<2x3>
+    // 打印 "f32<2x3>"：维度用 x 连接学 MLIR（MLIR 写作 tensor<2x3xf32>，
+    // 元素类型放在形状后面）；dtype 提前是本课程自己的紧凑写法。
     std::string to_string() const {
         std::string s = dtype_name(dtype) + "<";
         for (std::size_t i = 0; i < shape.size(); ++i) {

@@ -25,9 +25,11 @@ AnalysisManager＋epoch 管住了缓存失效；Day 21 复盘收拢了全套家�
 Day 25 DCE 的预演，只为让管线有东西可跑；今天的主角是接口和管理器本身。
 
 对应到 MLIR / LLVM 的同构设计：
-    * Pass::runOnOperation() 返回 LogicalResult，failure() 会中断整条管线；
+    * Pass::runOnOperation() 返回 void；Pass 干不了时调用 signalPassFailure()
+      主动上报，同一管线内后续 Pass 不再执行，顶层 PassManager::run() 以
+      failure() 返回（我们的 True / False 把“Pass 认输”与“管线成败”合成了一个返回值）；
     * mlir-opt --mlir-print-ir-after-all 在每个 Pass 之后打印 IR（我们的 print_ir）；
-    * mlir-opt 默认在每个 Pass 之后运行 Verifier（--mlir-disable-verifier 可关）；
+    * mlir-opt 默认在每个 Pass 之后运行 Verifier（-verify-each=false 可关）；
     * LLVM 的 -print-after-all / -time-passes 是同一类“可观测性”服务。
 """
 
@@ -55,7 +57,7 @@ class GraphError(Exception):
 
 
 class PassFailure(Exception):
-    """Pass 主动上报的失败（对应 MLIR 的 failure()）。"""
+    """Pass 主动上报的失败（对应 MLIR 的 signalPassFailure()）。"""
 
 
 # ---------- 图：Day 20 同款，可变更的正式外壳 ----------
@@ -129,7 +131,7 @@ class Graph:
         return rewired
 
 
-# ---------- 分析：Day 20 的组件原样搬来（今天只用到 unused）----------
+# ---------- 分析：Day 20 的组件搬来（逻辑同款，今天只用到 unused）----------
 
 
 class Analysis:
@@ -291,7 +293,8 @@ class PassManager:
             n_before = len(graph.statements)
             q_before = self.am.stats["queries"]
 
-            # ② 运行 Pass（① 快照已取：epoch_before / n_before / q_before）
+            # ② 运行 Pass（① 快照已取：epoch_before / n_before / q_before）。
+            #    try/except 就包在这一步：抛出 PassFailure / GraphError 当场拉闸（raise）
             try:
                 ok = p.run(graph, self.am)
             except (GraphError, PassFailure) as exc:
@@ -299,7 +302,7 @@ class PassManager:
                                   f"{p.name} 抛出 {type(exc).__name__}：{exc}",
                                   epoch_before, n_before, q_before)
 
-            # ③ 查返回值：契约要求成功返回 True
+            # ③ 查返回值：契约要求成功返回 True（异常已在 ② 被接住，这里只管返回值）
             if ok is not True:
                 extra = getattr(p, "reason", "")
                 why = f"：{extra}" if extra else ""

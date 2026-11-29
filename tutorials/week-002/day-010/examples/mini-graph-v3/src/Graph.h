@@ -49,7 +49,7 @@ public:
 
     // 把 from 的所有使用者改写成 to（类型必须完全一致）。
     // 只搬账本、改输入槽，不删除任何节点——删节点是 erase_node 的职责，
-    // 两步分开正是第 45 天 Rewriter「先 replaceUses 再 eraseOp」的雏形。
+    // 两步分开正是第 45 天 Rewriter「先 replaceAllUsesWith 再 eraseOp」的雏形。
     void replace_all_uses_of(const Value* from, const Value* to);
 
     // 删除节点 n，连同它的结果值一起归还。

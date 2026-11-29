@@ -35,14 +35,14 @@ Day 29 结尾留了个尾巴：`mlir-opt --canonicalize` 前后，同一条加�
 一句通俗解释：MLIR 里没有"节点""语句""容器"的区别，**一切皆 Operation**——`arith.addi` 是一条，`func.func` 是一条，整个文件的 `module` 也是一条（只是它恰好能装下别的操作）。
 
 - **一个类比**：流水线上的一个工位——原料从左边进，成品从右边出，工位上还贴着出厂铭牌。**对应到技术上是**：一条 Operation 的完整身份证是五件套：**名字**（`arith.maxsi` = 方言名 `arith` ＋ 算子名 `maxsi`，这是身份的一部分，不能随便改）、**操作数**（要读谁）、**属性**（编译期常量，如 `arith.constant` 的 `value = 0 : i32`）、**Region**（嵌套的子结构，`module` 装函数靠它，Day 31 展开）、**结果**（产出谁）。（还有个冷门成员 successors——终结符跳转用的块列表，Day 31 见。）**类比的边界**：工位是平铺的，Operation 可以嵌套——`module` 里套 `func.func` 里套算术 op，generic form 能把这层嵌套完整打出来（5.3 实验③）。
-- **一个最小例子**：`%sum = arith.addi %x, %b : i32`——名字 `arith.addi`，操作数 `%x`、`%b`，结果 `%sum`，属性和 Region 为空。
+- **一个最小例子**：`%sum = arith.addi %x, %b : i32`——名字 `arith.addi`，操作数 `%x`、`%b`，结果 `%sum`，Region 为空；属性并不是空的：它带着固有属性 `overflowFlags`（默认值 `none`，pretty form 不打印，实验③的 generic form 里现形）。属性、Region 双空的干净示例是 `arith.maxsi`——图 2 拆的正是它。
 - **一个常见误解**："`module` 和 `func.func` 是容器不是操作。"实验③的 generic form 第一行就是证据：`"builtin.module"() (...) : () -> ()`——它就是一条零操作数、零结果、带一个 Region 的 Operation。
 
 ### 3.2 Operand 与 Result：值的使用与定义
 
 一句通俗解释：操作数回答"这一步**读谁**"，结果回答"这一步**产出谁**"——两者合起来就是一条边（use-def）的两端。
 
-- **一个类比**：快递单——"取件货架"和"放回货架"。**对应到技术上是**：Operand 在数据结构上是对某个 SSA 值的一次**使用**（use），登记在被用值的 **use-list** 里——你 Day 10 手写的 `addUse`/`removeUse` 的工业版；Result 不是"值"这个名字，而是值的一种具体形态（**OpResult**），挂在这一端成为**定义**。Day 45 的"把使用者替换到新值"，做的就是把 use-list 里那些登记项成批改指到新结果上。**类比的边界**：快递单引用货架，但操作数引用的是"值本身"——替换操作改的是引用的指向，不会把值复制一份过来。
+- **一个类比**：快递单——"取件货架"和"放回货架"。**对应到技术上是**：Operand 在数据结构上是对某个 SSA 值的一次**使用**（use），登记在被用值的 **use-list** 里——你 Day 10 在 `Value::uses_` 账本里做过的登记与迁移的工业版；Result 不是"值"这个名字，而是值的一种具体形态（**OpResult**），挂在这一端成为**定义**。Day 45 的"把使用者替换到新值"，做的就是把 use-list 里那些登记项成批改指到新结果上。**类比的边界**：快递单引用货架，但操作数引用的是"值本身"——替换操作改的是引用的指向，不会把值复制一份过来。
 - **沿用同一个例子**：`bias_relu` 全函数的 5 个值、5 次使用（这就是今天最重要的那张表）：
 
 | 值 | 定义方式 | 定义者 | 使用者 | 类型 |
@@ -61,14 +61,14 @@ Day 29 结尾留了个尾巴：`mlir-opt --canonicalize` 前后，同一条加�
 
 - **一个类比**：身份证号 vs 外号——外号随便起，身份证号不变。**对应到技术上是**：名字只存在于文本里，解析完成后没有进入 IR 的身份；打印时按三条规则**重新分配**：函数参数按序号叫 `%arg0、%arg1…`，匿名结果按出现顺序叫 `%0、%1…`，部分算子提供"建议名"（如 `arith.constant` 的结果叫 `%c0_i32`：值＋类型）。5.3 实验①②会亲眼看到这三条规则，以及"换一整套名字、打印输出一个字都不变"的铁证。**类比的边界**：身份证号是永久的，而 MLIR 的"结构身份"在 IR 被 Pass 改写后自然变化——这也是为什么调试时要看结构而不是盯名字。
 - **值的两种来源**（第二张重要的小表）：**OpResult**（操作产出，如 %c0、%sum、%r）和 **BlockArgument**（块参数——%x、%b 不是任何 op 的结果，由所在块直接定义；Day 31 讲 Block 时补全细节）。
-- **一个常见误解**："两个函数里都叫 %a 会撞名。"不会——名字作用域是块级的。`probe.sh` 里的命名作用域探针实测：两个函数各自用 `%x` 和 `%a`，相安无事。
+- **一个常见误解**："两个函数里都叫 %a 会撞名。"不会——SSA 名字的作用域跟着 **region（函数体）**走：每个函数体一套名字，平行的函数互不可见。`probe.sh` 里的命名作用域探针实测：两个函数各自用 `%x` 和 `%a`，相安无事。反方向别想岔：**作用域不是块级**——同一个函数体里换个块重用同名值，报的正是错误 1 那条 `redefinition`（LangRef 的表述：值名只在定义它的（嵌套）region 内有效）；Day 31 讲多块函数时会再撞见它。
 
 ### 3.4 类型系统：每个值恰好一个类型
 
 一句通俗解释：每个 SSA 值都随身带一个类型标签，且只有一个——`%x: i32` 里 `: i32` 标的就是它。操作数、结果、函数参数全要标注。
 
 - **一个类比**：行李箱上的托运标签——同一件行李不会同时是"易碎"和"重型机械"。**对应到技术上是**：类型写在值的定义处，使用处再声明一次时必须完全一致，否则解析器直接报错（第 6 节错误 3 实测）。**类比的边界**：托运标签是贴上去可换的，类型在 MLIR 里是值身份的一部分，换类型必须经过显式转换操作（Day 32 讲 Cast 时展开）。
-- **沿用一个例子看类型家族**（`probe.sh` 实验⑥真实解析）：`i32`（整数）、`f32`（浮点）、`index`（宽度与目标相关的整数，循环下标专用）、`tensor<2x3xf32>`（逻辑形状＋元素类型）、`memref<2x3xf32, strided<[3, 1]>>`（还带物理布局）。**Day 4 的 TensorDesc（Shape/Dtype/Stride 三件套）在这里对上号**：tensor 描述逻辑形状，memref 连物理 stride 一起管。深挖留给 Day 32。
+- **沿用一个例子看类型家族**（`probe.sh` 实验⑥真实解析）：`i32`（整数）、`f32`（浮点）、`index`（宽度等于目标机器字长、不带符号性标记的整数——官方叫 signless；尺寸、维度、下标都用它，如 `memref.dim` 的下标就是 index，循环下标只是最常见的一例）、`tensor<2x3xf32>`（逻辑形状＋元素类型）、`memref<2x3xf32, strided<[3, 1]>>`（还带物理布局）。**Day 4 的 TensorDesc（Shape/Dtype/Stride 三件套）在这里对上号**：tensor 描述逻辑形状，memref 连物理 stride 一起管。深挖留给 Day 32。
 - **一个常见误解**："类型可以像 Python 那样隐式转换。"`arith.addi %x, %y : i32` 里 `%y` 若是 `f32`，当场报错，没有任何"帮你转一下"。
 
 ## 4. 图解核心机制
@@ -77,7 +77,7 @@ Day 29 结尾留了个尾巴：`mlir-opt --canonicalize` 前后，同一条加�
 
 ![Operation 解剖图：以 %r = arith.maxsi %sum, %c0 : i32 为例，左边两个值圆圈经操作数箭头进入大 Operation 框，框内标注操作数区、属性区（空）、Region（空）、结果区，底部类型签名 (i32,i32)->i32，右边 %r 圆圈流向使用者 func.return，下方 pretty/generic 两种打印对照和 constant 属性对比卡](images/02-mechanism.svg)
 
-**图 2**：从左往右看。左列两个蓝圈是**被读取的 SSA 值**（`%sum`、`%c0`，都是 OpResult）；①两条箭头就是**两个操作数**——每次使用都会登记进被用值的 use-list；中间琥珀色大框是 Operation 本体，内部从上到下是操作数区、③属性区（本 op 为空——常量才走属性）、Region（空，Day 31 见）、②结果区（1 个 → `%r`）、④类型签名 `(i32, i32) -> i32`；右边 `%r` 继续流向它的使用者 `func.return`——⑤注意它头上的红字：`%r` 只是外号，round-trip 后就变 `%1` 了。底部两张卡是同一 op 的两种打印和 constant 的属性对比。
+**图 2**：从左往右看。左列两个蓝圈是**被读取的 SSA 值**（`%sum`、`%c0`，都是 OpResult）；①两条箭头就是**两个操作数**——每次使用都会登记进被用值的 use-list；中间琥珀色大框是 Operation 本体，内部从上到下是操作数区、③属性区（本 op 为空；常量走属性，见右下对比卡——3.1 也说过 `arith.addi` 的 `overflowFlags` 住这里）、Region（空，Day 31 见）、②结果区（1 个 → `%r`）、④类型签名 `(i32, i32) -> i32`；右边 `%r` 继续流向它的使用者 `func.return`——⑤注意它头上的红字：`%r` 只是外号，round-trip 后就变 `%1` 了。底部两张卡是同一 op 的两种打印和 constant 的属性对比。
 
 按编号讲四步：
 
@@ -144,7 +144,7 @@ module {
 }
 ```
 
-三个阅读要点：**(a)** 注释在 round-trip 后会消失——注释是文本层的，不属于 IR，所以这份标注要靠文件本身保存；**(b)** `arith.maxsi` 是"取两者较大值"（signed max），标量 ReLU 恰好是 `max(x, 0)`；**(c)** `return` 是 `func.return` 的简写（方言名在无歧义时可以省略），读 IR 时两种写法都会遇到。
+三个阅读要点：**(a)** 注释在 round-trip 后会消失——注释是文本层的，不属于 IR，所以这份标注要靠文件本身保存；**(b)** `arith.maxsi` 是"取两者较大值"（signed max），标量 ReLU 恰好是 `max(x, 0)`；**(c)** `return` 是 `func.return` 的简写——但省前缀不是通用规则：`func.func` 体内只有 func 方言的 op（`return`、`call`）享受这份待遇，这是解析器的"默认方言"机制（只补 `func.` 前缀去查找）；裸写 `addi`、`br` 这类其他方言的 op 会报 `error: custom op 'addi' is unknown (tried 'func.addi' as well)`。读 IR 时带前缀、省前缀两种写法都会遇到。
 
 副例子 `divmod.mlir` 的关键部分（完整文件见 `code/divmod.mlir`）：
 
@@ -213,7 +213,7 @@ $ mlir-opt-18 code/bias_relu.mlir --mlir-print-op-generic
 }) : () -> ()
 ```
 
-这就是图 2 的文字版，五件套版式对每条 op 都成立：**圆括号里是操作数，尖括号 `{}` 里是属性，冒号后是类型签名，`(...)` 大括号包着的是 Region**。四个一眼可见的事实：`"builtin.module"` 和 `"func.func"` 都是 Operation（嵌套关系打出来了）；`arith.constant` 的 0 在属性 `value = 0 : i32` 里、圆括号是空的（无操作数）；`func.return` 的签名是 `(i32) -> ()`（只读不写）；`^bb0(%arg0: i32, %arg1: i32):` 是块头——`%x`、`%b` 的真正定义者，Day 31 的主角提前露脸。
+这就是图 2 的文字版，五件套版式对每条 op 都成立：**`(...)` 圆括号里是操作数，`<{...}>` 尖括号里是属性（MLIR 18 的正式名字叫 properties，装的是固有属性；可丢弃属性走另一个裸 `{...}` 槽位，本篇示例里没出现），`:` 冒号后是类型签名，`({...})` 圆括号包着花括号的是 Region 列表**。四个一眼可见的事实：`"builtin.module"` 和 `"func.func"` 都是 Operation（嵌套关系打出来了）；`arith.constant` 的 0 在属性 `value = 0 : i32` 里、圆括号是空的（无操作数）；`func.return` 的签名是 `(i32) -> ()`（只读不写）；`^bb0(%arg0: i32, %arg1: i32):` 是块头——`%x`、`%b` 的真正定义者，Day 31 的主角提前露脸。
 
 **实验④ 多结果：一条 op 定义两个值**
 
@@ -299,8 +299,8 @@ $ mlir-cpu-runner-18 /tmp/qonly.llvm.mlir --entry-point-result=i32
 
 **错误 2：`error: use of undeclared SSA value name`**
 现象：`%r = arith.addi %x, %ghost : i32`，`%ghost` 从未定义。
-原因：使用先于定义（或根本没有定义）；MLIR 的普通块内不允许前向引用。
-定位：报错的 `^` 直接指在 `%ghost` 上；搜索它的定义处会一无所获。
+原因：使用先于定义（或根本没有定义）；MLIR 的普通块内不允许前向引用。这条铁律有两种报错形态：名字**从未定义**（本例）在解析层就被拦；名字**晚于使用处才定义**（前向引用：`%r = arith.addi %a, %x` 在前、`%a = arith.constant 1 : i32` 在后）则解析放行、由验证层报 `error: operand #0 does not dominate this use`（`note: operand defined here` 指回定义处）——"支配"（dominance）说的就是定义要先于所有使用。probe.sh 的错误探针 2 会把两种形态都重放。
+定位：报错的 `^` 直接指在 `%ghost` 上；搜索它的定义处会一无所获（前向引用形态则顺着 note 找到"定义得太晚"的那一行）。
 修复：先定义再用；若确实是函数入参，补进参数表（BlockArgument）。
 
 **错误 3：`error: use of value '%y' expects different type than prior uses: 'i32' vs 'f32'`**
@@ -340,3 +340,4 @@ $ mlir-cpu-runner-18 /tmp/qonly.llvm.mlir --entry-point-result=i32
 今天的问题是"Day 29 结尾那串变来变去的名字到底是什么"；机制上要记住的是：**一切皆 Operation（五件套：名字·操作数·属性·Region·结果），Operand 是一次使用、Result 是一次定义，SSA 值的身份在 use-def 结构而不在名字，类型是每个值唯一的标签**；实践上给 `bias_relu.mlir` 做了逐行标注，用六个实验（round-trip 换名、generic form、多结果、JIT、类型巡游）和四个错误探针把这些概念全部落到真实输出上；验证方式就是 diff 的空输出、终端的 `5` 和 `3`，以及四条被当场拦截的铁律。明天（Day 31）把图 2 中间那个空着的 Region 格子填上：Region、Block 与控制流——今天已经打过照面的 `module` 大括号和 `^bb0(%arg0, %arg1)` 就是主角。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

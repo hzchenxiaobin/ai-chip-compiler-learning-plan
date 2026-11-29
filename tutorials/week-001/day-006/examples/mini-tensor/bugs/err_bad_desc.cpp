@@ -17,6 +17,10 @@ int main() {
     } catch (const std::invalid_argument& e) {
         std::printf("caught: %s\n", e.what());
     }
+    // 按值形参在调用边界就完成初始化：std::move(bad_desc) 一执行，bad_desc 就被搬空，
+    // 构造函数体内“先检查后转移”的顺序救不了它（3.3 节的时序细节）。
+    std::printf("构造失败后 bad_desc 也已是空壳（std::move 在调用边界就完成搬运）：rank() = %d\n",
+                bad_desc.rank());
     // 同一份说明书配大仓库（32 字节 = 8 格）就装得下
     Tensor good(TensorDesc({2, 3}, Dtype::Float32, {5, 1}), Buffer(32));
     std::printf("换成 32 字节仓库：at({1,2}) 落在元素 %lld，读出 %g\n",

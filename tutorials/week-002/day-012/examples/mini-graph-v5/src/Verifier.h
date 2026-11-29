@@ -33,6 +33,8 @@ struct VerifyReport {
 //      结果类型——经 NodeVisitor 分发（第 11 天框架的第一个正式客户）；
 //   4) 账本核对：use-def 双向一致性，双向各数一遍。
 // 边界：环检测留给第 16 天的拓扑排序，今天不查。
-// 对应 MLIR 的 Operation::verify() / verify()——解析之后、
-// 每个 Pass 之后各跑一次。
+// 对应 MLIR 的公开验证入口：自由函数 mlir::verify(Operation*)
+// （mlir/IR/Verifier.h；Operation 类没有公开的 verify() 成员）。
+// mlir-opt 里解析之后、每个 Pass 之后各跑一次（默认开启，
+// --verify-each=false 可关掉逐 Pass 验证）。
 VerifyReport verify_graph(const Graph& g);

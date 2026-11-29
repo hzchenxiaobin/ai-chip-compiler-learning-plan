@@ -8,7 +8,7 @@
 smart-tensor/
 ├── CMakeLists.txt            # 含 ENABLE_ASAN / ENABLE_UBSAN 两个开关
 ├── src/                      # Tensor 初版（unique_ptr<float[]>）+ 观察程序
-├── tests/                    # test_tensor：16 条断言
+├── tests/                    # test_tensor：17 条断言
 └── bugs/                     # 单文件演示：故意越界、泄漏、溢出、UAF 与修复版
 ```
 

@@ -148,7 +148,7 @@ VerifyReport verify_graph(const Graph& g) {
     NodeVerifier semantics(rep);
     for (const std::unique_ptr<Node>& n : g.nodes()) {
         // 顺序有讲究：kind 合法性必须最先查——apply_visitor 的 switch
-        // 对野 kind 会静默跳过（第 11 天 bugs/err_silent_fake_kind.cpp
+        // 对野 kind 会静默跳过（第 11 天 bugs/err_unhandled_kind.cpp
         // 演示的正是这个洞），不能把检查交给分发本身。
         if (!is_valid_kind(n->kind())) {
             rep.fail(where(*n) + ": 未知的算子类型 " +

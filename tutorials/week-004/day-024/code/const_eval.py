@@ -469,7 +469,9 @@ def removable(stmt):
 def round_float(value, dtype):
     """把 value 舍入到 dtype 精度（f16/f32/f64）；不支持或无法表示返回 None/inf。
 
-    “const 0.1” 配 f32 的意思是 f32(0.1)——C 字面量同款约定（0.1f）。
+    “const 0.1” 配 f32 的意思是 f32(0.1)——C 字面量同款约定（0.1f）；
+    边界：常量文本先经 float() 舍到 f64、再到 dtype 是双舍入，对足够长
+    的十进制字面量可能与直接舍入差一个相邻值（今天的字面量两条路径一致）。
     pack 溢出（OverflowError）按 IEEE 舍入到 ±inf；bf16 没有 struct 码，
     返回 None——今天不求值（选做挑战：手写 bf16 的 round-to-nearest-even）。
     """

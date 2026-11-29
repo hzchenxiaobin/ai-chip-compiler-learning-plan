@@ -73,11 +73,11 @@ bias : 常量 [0, -100, -150, -50]┘
 struct TensorType {
     Dtype dtype = Dtype::F32;          // f32 / f16 / i32 / i64
     std::vector<std::int64_t> shape;   // 如 {2, 3}
-    // num_elements() / bytes() / to_string()：打印成 MLIR 风格 "f32<2x3>"
+    // num_elements() / bytes() / to_string()：打印 "f32<2x3>"
 };
 ```
 
-类型挂在 `Value` 上而不是 `Node` 上，理由要想清楚：类型是"值"的性质——将来一个节点有多个输出时（比如拆分算子），每个输出各带各的类型；而"输入必须是什么类型"是算子的性质，由工厂函数在构造时检查。`f32<2x3>` 这个写法学 MLIR：dtype 在前、维度用 `x` 连接，一眼可读。
+类型挂在 `Value` 上而不是 `Node` 上，理由要想清楚：类型是"值"的性质——将来一个节点有多个输出时（比如拆分算子），每个输出各带各的类型；而"输入必须是什么类型"是算子的性质，由工厂函数在构造时检查。`f32<2x3>` 里维度用 `x` 连接是学 MLIR 的习惯——不过 MLIR 把元素类型放在形状**后面**（写作 `tensor<2x3xf32>`），本课程为紧凑起见把 dtype 提到前面，读真实 MLIR 时别把两种写法弄混。
 
 ## 4. 图解核心机制
 
@@ -124,7 +124,7 @@ tutorials/week-002/day-009/examples/mini-graph-v2/
 
 ### 5.2 编写代码
 
-**四个新头文件**（`Dtype.h`／`TensorType.h`／`OpKind.h`／`Attrs.h`）加起来约 140 行。`OpKind.h`：
+**四个新头文件**（`Dtype.h`／`TensorType.h`／`OpKind.h`／`Attrs.h`）加起来约 130 行。`OpKind.h`：
 
 ```cpp
 enum class OpKind : std::uint8_t {
@@ -145,7 +145,7 @@ inline std::string op_name(OpKind k) {   // 叫 op_name 不叫 to_string：
 }
 ```
 
-`Attrs` 是一个普通结构体：具名字段 `transpose_a`／`transpose_b`／`data`。四种算子用具名字段够用且类型安全；等算子多起来再换成"名字 → 值"的通用字典（MLIR 的做法），今天不预支那个复杂度。
+`Attrs` 是一个普通结构体：具名字段 `transpose_a`／`transpose_b`／`data`。四种算子用具名字段够用且类型安全；等算子多起来再换成"名字 → 值"的通用字典（MLIR 的做法），今天不预支那个复杂度。一个边界要先交代：`data` 按 `double` 存放，f32／f16／i32 的取值都能被 double 精确表示，但 i64 超过 2^53 的整数会静默失真（构造成功、打印时错一位）——今天的例子全是 f32，不碰这条边界，沿用这个结构存大 i64 常量时要记得它。
 
 **`Node` 与 `Value` 的升级**：成员对比一目了然——
 
@@ -195,6 +195,8 @@ Node* Graph::add_matmul(const Value* a, const Value* b, std::string result_name,
 ```
 
 读三件事：**想记录输出 Shape，就必须先算它**——`[M,K]×[K,N]→[M,N]`，算它就必须看内维，所以内维检查是"记录"的必要部分，不是提前实现第 12 天的 Verifier（"这个值属不属于本图"之类的全套检查今天仍然不做）；**transpose 变成属性**，同一个 `matmul` 工厂通吃；**错误消息带上两个维度和输入类型**（`where(a)` 拼出 `（输入 %A : f32<2x3>）`），定位不用调试器。
+
+枚举挡得住**拼错名字**，挡不住**传错合法枚举值**——把 `OpKind::Relu` 传给 `add_elementwise` 这个二元工厂，会静默造出一个 2 输入的 relu 节点（解释器只读第一个输入，第二个被悄悄丢弃）。所以 `add_elementwise` 开头多一条 `require(kind == OpKind::Add, ...)`，把这类"合法但不属于这个工厂"的枚举值也拦在构造期；第 14 天加 `Mul` 时再放宽成枚举集合判断。
 
 `to_string` 的打印升级成带类型的 IR：值行追加 `: f32<2x3>`，属性跟在算子名后——`Constant` 打 `{data = [...]}`，带转置的 `matmul` 打 `{transpose_b}`，都是 MLIR 的排版习惯。
 
@@ -363,7 +365,7 @@ graph "bias-as-input" (3 inputs, 1 outputs) {        ← 正确版本 2 inputs
 
 **图 5**：错误四的因果链，左右对照。左（✗）错误版：bias 是输入，数值运行期才可见，而第 24／47 天的常量折叠偏偏要**在编译期读它**——读不到，折叠机会直接丢失，调用方还被迫多喂一份本该固化在图里的数据。右（✓）正确版：`data` 构图时就写进 `Attrs`，随图一起保存，打印 IR 就能看到，优化器编译期拿得到数值。两版 IR 摘自真实输出，输入个数 3 vs 2 一眼可辨。
 
-顺带一个第 8 天对照：v1 里 `g.add_node("mutl", ...)` 拼错只是打出怪图；v2 里字符串 API 已被枚举工厂取代，同样的写法**编译失败**（`bugs/err_kind_string.cpp`，真实编译输出：`error: 'class Graph' has no member named 'add_node'`）——一类运行期问题被挪到了编译期。
+顺带一个第 8 天对照：v1 里 `g.add_node("mutl", ...)` 拼错只是打出怪图；v2 里字符串 API 已被枚举工厂取代，同样的写法**编译失败**（`bugs/err_kind_string.cpp`，真实编译输出：`error: 'class Graph' has no member named 'add_node'; did you mean 'make_node'?`——后半句是 g++ 的 did-you-mean 提示，直接点出最接近的成员名）——一类运行期问题被挪到了编译期。
 
 ## 7. 今日练习
 
@@ -391,3 +393,4 @@ graph "bias-as-input" (3 inputs, 1 outputs) {        ← 正确版本 2 inputs
 明天第 10 天填第 8 天的第二处留白：Use-Def 关系。今天回答"谁生产 `%C`"靠 `producer_` 回指，但"谁在用 `%C`"仍然要扫全图——第 45 天替换节点、第 25 天死代码消除都重度依赖这个反向查询。明天把它维护成一张使用者表，并保证替换、删除节点时两边同步更新。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

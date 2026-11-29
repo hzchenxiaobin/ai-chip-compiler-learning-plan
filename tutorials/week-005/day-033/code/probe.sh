@@ -64,9 +64,9 @@ run mlir-opt-18 $OUT/p1.mlir -allow-unregistered-dialect
 echo "======== 探针② 顺序错了：linalg→loops 直接吃 tensor 版 → 静默无效 ========"
 run mlir-opt-18 matmul_run.mlir --convert-linalg-to-loops
 
-echo "======== 探针③ 欠条没还：漏 --convert-index-to-llvm ========"
-run mlir-opt-18 matmul_run.mlir $PIPE1 $PIPE2 $PIPE3 --convert-cf-to-llvm --convert-func-to-llvm --convert-arith-to-llvm --finalize-memref-to-llvm -o $OUT/p3.mlir
-echo "—— 残留的欠条（builtin.unrealized_conversion_cast）："
+echo "======== 探针③ 欠条没扫：漏 --canonicalize（5 个 LLVM 转换全在） ========"
+run mlir-opt-18 matmul_run.mlir $PIPE1 $PIPE2 $PIPE3 --convert-cf-to-llvm --convert-func-to-llvm --convert-arith-to-llvm --convert-index-to-llvm --finalize-memref-to-llvm -o $OUT/p3.mlir
+echo "—— 残留的欠条（builtin.unrealized_conversion_cast，全都没有使用者＝死代码）："
 grep "unrealized_conversion_cast" $OUT/p3.mlir | head -3
 run mlir-cpu-runner-18 $OUT/p3.mlir --entry-point-result=i32
 

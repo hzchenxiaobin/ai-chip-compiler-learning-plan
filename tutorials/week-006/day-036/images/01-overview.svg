@@ -50,5 +50,5 @@
 <text x="66" y="733" font-size="11.4" fill="#3b352d" text-anchor="start" font-weight="normal" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">✓ 空方言注册成功：Available Dialects: builtin,func,mini    ✓ round-trip rc=0</text>
 <text x="66" y="750" font-size="11.4" fill="#3b352d" text-anchor="start" font-weight="normal" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">✓ mini.foo 双探针：custom op unknown vs Dialect not found    ✓ 改名实验：mini→miniv2 重建成功</text>
 <text x="876" y="733" font-size="10.6" fill="#84796a" text-anchor="middle" font-weight="normal" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">环境：Ubuntu 20.04 aarch64</text>
-<text x="876" y="750" font-size="10.6" fill="#84796a" text-anchor="middle" font-weight="normal" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">LLVM/MLIR 18.1.8 · 手写 84 行</text>
+<text x="876" y="750" font-size="10.6" fill="#84796a" text-anchor="middle" font-weight="normal" font-family="'Comic Sans MS','Segoe Print','Kaiti SC','KaiTi','STKaiti','marker felt',sans-serif">LLVM/MLIR 18.1.8 · 核心三件 84 行</text>
 </svg>

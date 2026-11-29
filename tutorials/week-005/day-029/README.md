@@ -1,15 +1,15 @@
 # 第 029 天：搭好 MLIR 工作台——让 mlir-opt、FileCheck 和 JIT 都听你指挥
 
-> **今日目标**：完成本教程后，你能说清 MLIR 和 LLVM 的关系以及"版本匹配"到底在匹配什么；能在自己的机器上装好一套同版本的 MLIR 工具（mlir-opt、FileCheck、mlir-cpu-runner）；跑通一条最小闭环——`checkin.mlir`（8 条 op）经 `mlir-opt --canonicalize` 变成 2 条 op，FileCheck 判卷通过，最后 JIT 真的在终端打印出 `16`；并且看到 `Dialect 'func' not found`、`expected ','` 这类报错时，知道它是环境问题、语法问题还是结构问题。
+> **今日目标**：完成本教程后，你能说清 MLIR 和 LLVM 的关系以及"版本匹配"到底在匹配什么；能在自己的机器上装好一套同版本的 MLIR 工具（mlir-opt、FileCheck、mlir-cpu-runner）；跑通一条最小闭环——`checkin.mlir`（8 条 op）经 `mlir-opt --canonicalize` 变成 2 条 op（op 计数不含 return，下同），FileCheck 判卷通过，最后 JIT 真的在终端打印出 `16`；并且看到 `Dialect 'func' not found`、`expected ','` 这类报错时，知道它是环境问题、语法问题还是结构问题。
 > **预计时间**：学习 25 分钟 ＋ 实践 45 分钟
-> **前置准备**：一台能用 apt（或其他包管理器）装 LLVM 18 的 Linux 机器、约 200 MB 磁盘、基本命令行操作；建议快速回忆 Day 23（代数化简）和 Day 24（常量计算）做过什么——今天会在真正的 MLIR 里再见到它们。
+> **前置准备**：一台能用 apt（或其他包管理器）装 LLVM 18 的 Linux 机器、约 400 MB 磁盘、基本命令行操作；建议快速回忆 Day 23（代数化简）和 Day 24（常量计算）做过什么——今天会在真正的 MLIR 里再见到它们。
 > **今日产出**：`code/` 下四份文件（`env_check.sh` 环境记录、`checkin.mlir`、`run.mlir`、`run_all.sh` 一键闭环）和它们在本机的真实运行记录；一份能回答"装什么、验什么、错在哪"的环境清单。
 
 ## 1. 今天解决什么问题？
 
 Day 28 收官时预告：第二阶段（Day 29～56）从 MLIR 开始。但真上手第一分钟就会撞上一堆很"工程"的问题：`mlir-opt` 从哪来？为什么有 `mlir-opt-18` 这种带后缀的名字？`FileCheck` 是什么、跟 `mlir-opt` 什么关系？为什么把 `.mlir` 文件直接喂给 `mlir-cpu-runner` 会报 `Dialect 'func' not found`？这些问题的答案没有一个属于"编译原理"，但任何一个没解决，后面 28 天的每一步都会打折。**环境是第二阶段的地基，今天只干这一件事。**
 
-贯穿全文的例子是 `checkin(x) = (x + 0) × 1 + (2 × 3)`。三处冗余你都不陌生：`x + 0` 和 `× 1` 是 Day 23 手写的代数化简，`2 × 3` 是 Day 24 手写的常量计算。今天我们把这条函数写成 MLIR，让真正的 MLIR 优化器（而不是你上周的 Python 脚本）把它从 8 条 op 化简成 2 条，再用 JIT 把 `checkin(10) = 16` 真实地算出来。**同一道题，两个世界的做法**——这就是换工作台的意义。
+贯穿全文的例子是 `checkin(x) = (x + 0) × 1 + (2 × 3)`。三处冗余你都不陌生：`x + 0` 和 `× 1` 是 Day 23 手写的代数化简，`2 × 3` 是 Day 24 手写的常量计算。今天我们把这条函数写成 MLIR，让真正的 MLIR 优化器（而不是你上周的 Python 脚本）把它从 8 条 op 化简成 2 条（`func.return` 自己也是一条 op，严格计数是 9 条变 3 条；本教程口径与图 3 一致，只数运算类 op、不计 return），再用 JIT 把 `checkin(10) = 16` 真实地算出来。**同一道题，两个世界的做法**——这就是换工作台的意义。
 
 **术语先对齐**：MLIR（Multi-Level Intermediate Representation，多层中间表示）是 LLVM 社区开发的编译基础设施，允许在一个程序里同时存在多层"方言"级的中间表示；**canonicalize（规范化）**指把 IR 改写成更标准、更简形式的一组内置重写规则；**JIT（just-in-time，即时编译）**指不生成磁盘上的可执行文件、直接在内存里编译并运行；**dialect（方言）**是 MLIR 里一组相关操作和类型的命名空间，比如 `arith`（算术）、`func`（函数）；**FileCheck** 是 LLVM 的逐行模式匹配工具，编译器测试的"阅卷老师"。
 
@@ -17,7 +17,7 @@ Day 28 收官时预告：第二阶段（Day 29～56）从 MLIR 开始。但真�
 
 ![第 29 天全局定位：第一阶段自制编译器收官、今天搭工作台（环境记录＋构建命令＋一个成功示例）、第二阶段 MLIR 核心能力开工，底部是环境装好后即可跑通的 checkin 流水线](images/01-overview.svg)
 
-**图 1**：看三个区域。左边蓝色是第一阶段搭好的四层自制编译器（数据底座、表达层、事实层、变换层——零件全是自己造的）；右边绿色是第二阶段的路线（Operation/Region/Type → mini Dialect → Shape 推导与折叠 → 算子融合）；中间琥珀色是今天的"搭工作台"任务和三个产出；底部是环境一装好就能跑通的那条链——`checkin.mlir` 经 `mlir-opt-18 --canonicalize` 变成 2 条 op，FileCheck 判卷通过，JIT 在终端打印 `16`（均为本机真实结果）。
+**图 1**：看三个区域。左边蓝色是第一阶段搭好的四层自制编译器（数据底座、表达层、事实层、变换层——零件全是自己造的）；右边绿色是第二阶段的路线（Operation/Region/Type → mini Dialect → Shape 推导与折叠 → 算子融合）；中间琥珀色是今天的"搭工作台"任务和三个产出；底部是环境一装好就能跑通的验证闭环——`checkin.mlir` 经 `mlir-opt-18 --canonicalize` 变成 2 条 op（＋ return）后由 FileCheck 判卷通过，JIT 那条支线走的是 `run.mlir` 的 lower 路径（图中虚线只表示"同一个程序的两条验证路"，不是把 canonicalize 的输出喂给 runner），终端打印 `16`（均为本机真实结果）。
 
 全局四步，今天走完前三步：
 
@@ -42,10 +42,10 @@ Day 28 收官时预告：第二阶段（Day 29～56）从 MLIR 开始。但真�
 
 - **`mlir-opt`（今天的主角）**：读入 IR 文本 → 解析 → 验证 → 按你给的开关跑 Pass → 打印。它是"变换器"，本身不执行程序。本机实测它的帮助里有 **388 个 Pass 开关**（`mlir-opt-18 --help-list` 数出来的），第二阶段我们既会用现成的，也会自己写新的挂进去。
 - **`FileCheck`（阅卷老师）**：从测试文件里读 `CHECK:` 系列注释当"标准答案"，拿 `mlir-opt` 的输出当"学生答卷"，逐条匹配。它不关心语义，只关心文本模式——所以考卷要写得精确。
-- **`mlir-cpu-runner`（真跑）**：把已经是 LLVM 方言的 IR 即时编译并执行，适合小规模验证。**注意**：它只认自己注册过的方言——本机的这个构建不注册 `func` 方言，所以必须先用 `mlir-opt` 把 `func/arith` 转成 LLVM 方言再喂给它（5.3 节第 ③ 步就是这么做的）。
+- **`mlir-cpu-runner`（真跑）**：把已经是 LLVM 方言的 IR 即时编译并执行，适合小规模验证。**注意**：它只认 LLVM 方言的输入——这是上游的固有设计而非 Ubuntu 打包的特殊性（`mlir-cpu-runner` 的源码 `main` 里只注册 LLVM IR 相关翻译，不含 `func`/`arith`），所以必须先用 `mlir-opt` 把 `func/arith` 转成 LLVM 方言再喂给它（5.3 节第 ③ 步就是这么做的）。
 - **`mlir-lsp-server`（实时检查）**：语言服务器，配合编辑器插件（如 VS Code 的 MLIR 插件）可以实现边写边标红。
 - **`mlir-tblgen`**：从 TableGen 描述生成 C++ 代码的工具，Day 36 起定义我们自己的 `mini` Dialect 时才正式登场，今天认个脸即可。
-- **一个类比**：这套工具像一支翻译团队——`mlir-opt` 是改稿编辑，`FileCheck` 是校对，`mlir-cpu-runner` 是试讲的演讲者。**对应到技术上是**：每个工具只在**自己注册过的方言集合**上工作——这叫**方言注册表**（dialect registry）。编辑认识所有方言（`mlir-opt` 注册了全部上游方言），但本机构建的 `mlir-cat` 和 `mlir-cpu-runner` 只认识很小的子集。**类比的边界**：不是"翻译官水平不行"，而是"这个岗位的翻译官本来就不被允许读这种方言"——遇到 `Dialect 'func' not found` 时，正确动作是换工具或先 lower，而不是修改你的 IR。
+- **一个类比**：这套工具像一支翻译团队——`mlir-opt` 是改稿编辑，`FileCheck` 是校对，`mlir-cpu-runner` 是试讲的演讲者。**对应到技术上是**：每个工具只在**自己注册过的方言集合**上工作——这叫**方言注册表**（dialect registry）。编辑认识所有方言（`mlir-opt` 注册了全部上游方言），但 `mlir-cpu-runner` 和 `mlir-cat` 只认识很小的子集——而且这是上游的设计，不是本机打包的偶然：runner 的源码只注册 LLVM IR 翻译；`mlir-cat` 本是上游的一个示例工具，一个方言都不注册，只允许以通用形式（generic form）读未注册操作（Ubuntu 把它打进了 `mlir-18-tools` 包）。**类比的边界**：不是"翻译官水平不行"，而是"这个岗位的翻译官本来就不被允许读这种方言"——遇到 `Dialect 'func' not found` 时，正确动作是换工具或先 lower，而不是修改你的 IR。
 
 ## 4. 图解核心机制
 
@@ -55,9 +55,9 @@ Day 28 收官时预告：第二阶段（Day 29～56）从 MLIR 开始。但真�
 
 **图 2**：从上往下四层。上层蓝色/绿色/琥珀色是 `mlir-opt` 的**四站流水线**；中层红色和绿色两个面板分别是"报错归属"和"观测手段"；中部琥珀色横条是版本匹配；下层四张卡片是工具地图；最底部红条是今天最容易踩的方言注册表陷阱。按编号讲：
 
-**① 四站流水线**。`Parser` 把文本变成内存里的 Operation 树（语法错了在这站报）；`Verifier` 检查结构约束，比如操作数个数、索引数量（结构不合法在这站报）；`Pass 管线`按命令行开关逐个跑（`--canonicalize`、`--cse` 都在这站）；`Printer` 把结果打印成规范文本。**为什么需要分清站**：报错信息的第一行都是 `文件名:行:列: error: ...`，知道站号你才能判断"是我 IR 写错了"还是"我的 Pass 用法错了"。
+**① 四站流水线**。`Parser` 把文本变成内存里的 Operation 树（语法错了在这站报）；`Verifier` 检查结构约束，比如操作数个数、索引数量（结构不合法在这站报）；`Pass 管线`按命令行开关逐个跑（`--canonicalize`、`--cse` 都在这站）；`Printer` 把结果打印成规范文本。**一个必要的补充**：Verifier 不止跑一次——`mlir-opt` 默认开启 `--verify-each`（帮助原文："Run the verifier after each transformation pass"），Pass 管线里每个 Pass 跑完都会再验证一遍，哪一步把 IR 改坏当场就能抓住，后面（Day 45 起）写自定义 Pass 调试时全靠它。**为什么需要分清站**：报错信息的第一行都是 `文件名:行:列: error: ...`，知道站号你才能判断"是我 IR 写错了"还是"我的 Pass 用法错了"。
 
-**② 报错归属（三条都是本机真实触发）**。`expected ','`——`addi` 少写一个操作数，第①站；`use of value '%x' expects different type: 'i64' vs 'i32'`——SSA 值类型对不上，第①站（还带 `note:` 指出第一次使用的位置）；`'memref.load' op incorrect number of indices, expected 2 but got 3`——给二维 memref 三个索引，第②站。**共同点**：都不用你猜，行号列号直接指到出错字符。
+**② 报错归属（三条都是本机真实触发）**。`expected ','`——`addi` 少写一个操作数，第①站；`use of value '%x' expects different type than prior uses: 'i64' vs 'i32'`——SSA 值类型对不上，第①站（还带 `note: prior use here` 指出第一次使用的位置）；`'memref.load' op incorrect number of indices for load, expected 2 but got 3`——给二维 memref 三个索引，第②站。**共同点**：都不用你猜，行号列号直接指到出错字符。
 
 **③ 观测手段**。`--mlir-print-ir-after-all` 让每个 Pass 跑完都 dump 一次 IR——5.4 节会看到 canonicalize 之后接 cse，第二次 dump 一行没变（没有公共子表达式了）。这相当于第一阶段给 PassManager 加的"每步打印"，只是这次是现成的。
 
@@ -74,9 +74,11 @@ sudo apt-get install -y mlir-18-tools    # 提供 mlir-opt-18、mlir-cpu-runner-
 sudo apt-get install -y llvm-18-tools    # 提供 FileCheck-18（判卷工具在这里，别漏装）
 ```
 
+磁盘账本（按 dpkg 元数据实测）：`mlir-18-tools` 约 243 MiB，加上它的硬依赖 `libllvm18`（`mlir-opt` 链接的就是 `libLLVM-18.so`）约 111 MiB、`llvm-18-tools` 约 3 MiB，干净系统上合计约 356 MiB（≈374 MB）——所以前置准备按 400 MB 预留。
+
 装完用 `mlir-opt-18 --version` 核对：本机输出 `Ubuntu LLVM version 18.1.8`（arm64）。其他发行版同理：让包管理器装同一版本的 LLVM/MLIR 工具集即可；macOS／Windows 用户可用各自的包管理器安装 LLVM，装完同样用 `--version` 和 `which` 核对，或直接走路线 B／容器路线——核心要求不变：**工具齐全、版本一致**。另外提醒一句：PyPI 上没有官方维护的 `mlir-opt` 现成包（本机 `pip` 实测搜不到可用的），别装到同名占位包。
 
-**路线 B：源码构建（学习计划要求"了解"的路线；以下为官方文档命令，本机未执行——完整构建通常需要几十分钟到数小时）**。当你需要改 MLIR 源码、调试 Pass 框架或使用系统包还没有的新特性时走这条路。命令来自 [MLIR 官方 Getting Started](https://mlir.llvm.org/getting_started/)：
+**路线 B：源码构建（学习计划要求"了解"的路线；本机未执行——完整构建通常需要几十分钟到数小时）**。当你需要改 MLIR 源码、调试 Pass 框架或使用系统包还没有的新特性时走这条路。命令来自 [MLIR 官方 Getting Started](https://mlir.llvm.org/getting_started/)，只有一处删减：官方页写的是 `-DLLVM_TARGETS_TO_BUILD="Native;NVPTX;AMDGPU"`，纯 CPU 学习环境省掉两个 GPU 后端后写成 `"Native"`（要 GPU 支持请照抄官方原值）：
 
 ```bash
 git clone https://github.com/llvm/llvm-project.git
@@ -106,7 +108,7 @@ tutorials/week-005/day-029/
     └── run_all.sh       ← 一键跑通 ①②③ 三步闭环
 ```
 
-`checkin.mlir` 全文如下（顶部的 `CHECK` 注释就是给 FileCheck 的考卷）：
+`checkin.mlir` 的关键内容如下（省去了文件开头的说明注释；`CHECK` 系列注释就是给 FileCheck 的考卷）：
 
 ```mlir
 // CHECK-LABEL: func.func @checkin(
@@ -139,7 +141,7 @@ module {
 
 以下全部为本机真实运行输出（Ubuntu 20.04，arm64，LLVM 18.1.8，2026-11-12；也可用 `bash code/run_all.sh` 一键重放）。
 
-**① canonicalize：8 条 op → 2 条**
+**① canonicalize：8 条 op → 2 条（不含 return）**
 
 ```bash
 $ mlir-opt-18 code/checkin.mlir --canonicalize
@@ -152,7 +154,7 @@ module {
 }
 ```
 
-观察三件事：`x+0`、`×1` 消失了（使用者直接改读 `%arg0`——换边）；`2×3` 变成了常量 `6`（变身）；函数体从 8 条 op 缩到 2 条。**这正是你在 Day 23/24 手写的规则，由 MLIR 的 canonicalizer 一条命令完成。**
+观察三件事：`x+0`、`×1` 消失了（使用者直接改读 `%arg0`——换边）；`2×3` 变成了常量 `6`（变身）；函数体从 8 条 op 缩到 2 条（连同 `return` 严格算是 9 条变 3 条，图 3 标的"2 条 op（＋ return）"就是这个口径）。**这正是你在 Day 23/24 手写的规则，由 MLIR 的 canonicalizer 一条命令完成。**
 
 **② FileCheck：给输出判卷**
 
@@ -162,7 +164,7 @@ $ echo $?
 0
 ```
 
-`run_all.sh` 里会显式打出一行 `FileCheck PASS`（命令以 `&&` 连接 echo）。管道左边的 `mlir-opt` 是"答卷"，右边的 `FileCheck-18` 拿 `checkin.mlir` 顶部的 CHECK 注释当"标准答案"。**说明**：上游 MLIR 测试用 `lit`＋`RUN:` 行自动做这件事；本机没有打包 lit，所以手动执行它底层的那条管道——效果相同，Day 45 写第一个 RewritePattern 测试时你会更熟练地用它。
+`run_all.sh` 里会显式打出一行 `FileCheck PASS`（命令以 `&&` 连接 echo）。管道左边的 `mlir-opt` 是"答卷"，右边的 `FileCheck-18` 拿 `checkin.mlir` 顶部的 CHECK 注释当"标准答案"。**说明**：上游 MLIR 测试用 `lit`＋`RUN:` 行自动做这件事；Ubuntu 的 LLVM 18 包不提供可直接调用的 `lit` 命令（本机 PATH 里若有 lit，也是另行安装的，不属于这两个 deb 包），所以这里手动执行它底层的那条管道——效果相同，Day 45 写第一个 RewritePattern 测试时你会更熟练地用它。
 
 **③ JIT：真的算出 16（两步）**
 
@@ -172,7 +174,7 @@ $ mlir-cpu-runner-18 run.llvm.mlir --entry-point-result=i32
 16
 ```
 
-为什么两步？因为本机的 `mlir-cpu-runner-18` 不注册 `func` 方言（直接喂原始 IR 会报第 6 节的错误 1），所以先用 `mlir-opt` 把 `func/arith` 转到 LLVM 方言（这一步叫 **lowering**，降低抽象层级），再交给 runner 即时编译执行。`--entry-point-result=i32` 表示"运行 `@main` 并把返回值打印出来"——`checkin(10) = (10+0)×1+2×3 = 16`。
+为什么两步？因为 `mlir-cpu-runner-18` 只收 LLVM 方言输入——这是上游设计（它的源码只注册 LLVM IR 翻译，`func`/`arith` 不在其中），直接喂原始 IR 会报第 6 节的错误 1，所以先用 `mlir-opt` 把 `func/arith` 转到 LLVM 方言（这一步叫 **lowering**，降低抽象层级），再交给 runner 即时编译执行。`--entry-point-result=i32` 表示"运行 `@main` 并把返回值打印出来"——`checkin(10) = (10+0)×1+2×3 = 16`。
 
 **④ 环境留档：env_check.sh**
 
@@ -241,7 +243,7 @@ canonicalize 一步到位后，`--cse` 无事可做。对比第一阶段：同�
 
 **错误 1：`Dialect 'func' not found for custom op 'func.func'`**
 现象：把未 lower 的 IR 喂给 `mlir-cpu-runner-18`，或用 `mlir-cat-18` 拼接含 `func` 的文件，直接报此错并退出。
-原因：不是 IR 写错了，是这个工具的方言注册表里没有 `func` 方言——不同工具注册的方言集合不同（本机构建如此；上游某些构建的 runner 会注册更多方言，所以"网上能跑我这不能跑"多半是构建差异）。
+原因：不是 IR 写错了，是这个工具的方言注册表里没有 `func` 方言——不同工具注册的方言集合不同。这不是 Ubuntu 打包的特殊性：上游 `mlir-cpu-runner` 的源码本身就只注册 LLVM IR 翻译、不含 `func`/`arith`，"runner 只收 lower 后的 LLVM 方言"是这个工具的固有契约；网上教程"能跑"的常见原因是它们已经先做了 lower，而不是换一个构建就能直接喂 `func` IR。
 定位：换 `mlir-opt-18` 跑同一个文件——如果能正常解析，就说明 IR 没问题，是工具不认识。
 修复：给 runner 之前先用 `mlir-opt --convert-func-to-llvm --convert-arith-to-llvm` lower（5.3 节第 ③ 步）；需要拼接文件就换支持该方言的工具。
 
@@ -249,7 +251,7 @@ canonicalize 一步到位后，`--cse` 无事可做。对比第一阶段：同�
 现象：`%r = arith.addi %x : i32`（二元加法只写了一个操作数），Parser 阶段报错，箭头 `^` 指向缺逗号的位置，并给出 `文件名:行:列`。
 原因：`addi` 需要两个操作数，通用解析器读到 `: i32` 时发现语法不完整。
 定位：看报错的行:列，直接跳到出错字符。
-修复：补上第二个操作数 `%r = arith.addi %x, %y : i32`。**这类"语法错"卡在四站流水线的第①站，和 Verifier 无关。**
+修复：补上第二个操作数 `%r = arith.addi %x, %y : i32`。**这类"语法错"卡在四站流水线的第①站，和 Verifier 无关**——同一条"操作数个数"约束要在第②站报，得把 op 写成通用形式（如 `%r = "arith.addi"(%x) : (i32) -> i32`，此时报 `'arith.addi' op expected 2 operands, but found 1`）：自定义语法下 Parser 先拦，通用形式下 Verifier 把关，约束本身是同一条。
 
 **错误 3：`use of value '%x' expects different type than prior uses: 'i64' vs 'i32'`**
 现象：`%r = arith.addi %x, %x : i64` 而 `%x` 声明为 `i32`；报错之外还有一行 `note: prior use here` 指向函数参数表里 `%x` 第一次出现的位置。
@@ -258,7 +260,16 @@ canonicalize 一步到位后，`--cse` 无事可做。对比第一阶段：同�
 修复：统一类型，或先插入显式转换（第二阶段后续会讲 `arith.extsi` 这类操作）。
 
 **错误 4：`'memref.load' op incorrect number of indices for load, expected 2 but got 3`**
-现象：给 `memref<2x3xf32>` 的 load 提供三个索引；这次报错发生在**第②站 Verifier**——语法本身是通的（load 的语法允许任意个索引），但"索引个数必须等于 memref 的秩"这条结构约束不满足，报错里还会用 `note: see current operation:` 打印出通用格式（generic form）的完整操作帮你确认。
+现象：给 `memref<2x3xf32>` 的 load 提供三个索引。**复现要点：索引必须是 SSA 值**，最小复现如下（`%m` 是二维 memref 参数）：
+
+```mlir
+%c0 = arith.constant 0 : index
+%c1 = arith.constant 1 : index
+%c2 = arith.constant 2 : index
+%v = memref.load %m[%c0, %c1, %c2] : memref<2x3xf32>
+```
+
+这样写，报错发生在**第②站 Verifier**——语法本身是通的（load 的语法允许任意个索引），但"索引个数必须等于 memref 的秩"这条结构约束不满足，报错里还会用 `note: see current operation:` 打印出通用格式（generic form）的完整操作帮你确认。初学者更顺手的写法是字面量 `memref.load %m[0, 1, 2]`——注意这条路到不了第②站：操作数位置不接受裸整数，第①站就会报另一个错 `expected ']'`（别因此怀疑上面的站点分类）。
 定位：数一下 memref 类型的维度数和方括号里的索引数。
 修复：二维 memref 配两个索引。
 

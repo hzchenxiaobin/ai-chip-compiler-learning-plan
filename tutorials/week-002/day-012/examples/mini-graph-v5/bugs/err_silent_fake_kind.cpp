@@ -1,4 +1,4 @@
-// 反面教材（第 11 天遗留，今天被 Verifier 封堵）：一个「不在枚举表里」
+// 反面教材（第 11 天 err_unhandled_kind.cpp 的同款现象，本工程重建；今天被 Verifier 封堵）：一个「不在枚举表里」
 // 的 kind，一路绿灯走到底。
 // 现象（三连）：
 //   1) to_string() 里这个节点整个消失——apply_visitor 的 switch
