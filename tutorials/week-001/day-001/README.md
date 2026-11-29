@@ -321,6 +321,8 @@ Total Test time (real) =   0.00 sec
 **实验一：增量构建。** 只改 `greet.cpp`（`touch` 即可），重新构建：
 
 ```bash
+# touch 只把 greet.cpp 的修改时间戳刷新成“现在”，内容一个字不改——不动代码就能
+# 演示增量构建；&& 表示前一条成功才执行后一条
 touch src/greet.cpp && cmake --build build
 ```
 
