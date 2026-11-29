@@ -278,6 +278,9 @@ cmake -S . -B build -G Ninja
 ```
 
 ```bash
+# --build build  去 build/ 里执行实际构建：CMake 自动调起该目录对应的构建工具（这里
+#                是 ninja，等价于手敲 ninja -C build）；命令本身不绑定生成器，即使
+#                第一步换成生成 Makefile，这行也不用改
 cmake --build build
 ```
 
