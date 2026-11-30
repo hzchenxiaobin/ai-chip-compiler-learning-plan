@@ -292,7 +292,7 @@ def img2():
     p.append(sketch_rect(40, 418, 1160, 78, "#ffffff", RED, 2.0, 5))
     p.append(txt(56, 442, "logits (8,1000,256) + bias (256,1)：", 12, INK))
     p.append(txt(56, 464, "  右对齐 → (8,1000,256) vs (1,256,1)：第 1 维 1000 vs 256，既不相等也没有 1 → 失配", 11.5, RED, bold=True))
-    p.append(txt(56, 486, "  ValueError: shape mismatch: objects cannot be broadcast to a single shape.  Mismatch is between arg 0 with shape (8, 1000, 256) and arg 1 with shape (256, 1).", 10, MUTED))
+    p.append(txt(56, 486, "  ValueError: operands could not be broadcast together with shapes (8,1000,256) (256,1)", 10, MUTED))
 
     # ---- 下：stride-0 ----
     p.append(txt(40, 532, "「扩展」的物理真相：广播维 stride = 0，一格数据反复读，从不拷贝：",
@@ -346,7 +346,7 @@ def img2():
     p.append(txt(tx2, 750, "strides = (0, 0)", 11, MUTED))
 
     # 底部结论
-    p.append(txt(40, 792, "关键结论：广播的「扩展」是地址映射不是数据复制——b 的 12 MiB 版本 (100000,3) 与 3 个元素共享存储（实测）；",
+    p.append(txt(40, 792, "关键结论：广播的「扩展」是地址映射不是数据复制——b 的 1.2 MB 版本 (100000,3) 与 3 个元素共享存储（实测）；",
                  12.5, RED, bold=True))
     p.append(txt(40, 814, "stride 0 也解释了为什么广播视图只读：两个逻辑位置指着同一格，写哪个都说不清（numpy: assignment destination is read-only）。",
                  11, INK))
@@ -534,7 +534,7 @@ def img4():
         ("① shape.broadcast 折叠成常数", BLUE,
          "shape.const_shape [2,3] 与 [3] 做 shape.broadcast\n--canonicalize 直接折成 const_shape [2, 3]\nbias 例 (8,1000,256)+(256,) 折成 [8, 1000, 256]\n——编译期就完成输出形状推导"),
         ("② 失配形状静态不报错（缺口）", RED,
-         "(2,3) 与 (4,) 的 shape.broadcast\n--canonicalize 原样保留、exit=0 不报错\n错误要等运行期才暴露\nnumpy / mini.broadcast 都是静态拦——该补"),
+         "(2,3) 与 (4,) 的 shape.broadcast\n--canonicalize 原样保留、exit=0 不报错\n失配结果是「错误形状」值：!shape.shape\n可承载，随数据流传播，何时可见看消费方\nnumpy / mini 静态拦；cstr_broadcastable\n是方言自带的运行期断言（Day 61 再见）"),
         ("③ 广播降成「少一个下标」", GREEN,
          "linalg：b 的 indexing_map (d0,d1) -> (d1)\n--convert-linalg-to-loops 之后：\n  %8 = memref.load %1[%arg1] : memref<3xf32>\n列向量则是 [%arg0, %c0]：d1 被钉死 0\n= mini 的 stride 0，同一件事两种说法"),
         ("④ Verifier 拒绝非法广播", ORANGE,

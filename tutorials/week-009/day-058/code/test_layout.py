@@ -40,14 +40,14 @@ def elem_strides(a: np.ndarray) -> tuple[int, ...]:
 
 
 def build(n: int, c: int, h: int, w: int):
-    """同一逻辑张量 v(n,c,h,w) = c*(h*w) + h*w + w 的两种物理摆放。"""
+    """同一逻辑张量 v(n,c,h,w) = c*(H*W) + h*W + w 的两种物理摆放（大写=维度尺寸，小写=下标）。"""
     nchw = np.arange(n * c * h * w, dtype=np.float32).reshape(n, c, h, w)
     nhwc = np.ascontiguousarray(nchw.transpose(0, 2, 3, 1))
     return nchw, nhwc
 
 
 def phys_offsets(a: np.ndarray, idxs) -> list[int]:
-    """地址反查：逻辑下标落在 a 自身缓冲的第几格（元素）。"""
+    """地址反查：逻辑下标相对 a 首元素的第几格（元素；当天视图 offset 均为 0）。"""
     base = a.ctypes.data
     out = []
     for idx in idxs:

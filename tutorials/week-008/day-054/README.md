@@ -24,7 +24,7 @@
 
 还是昨天那组贯穿数字：`A=[[1,-2,3],[-4,5,-6]]`，`B=[[1,0],[-1,2],[3,-3]]`，`bias=[[10,-10],[20,-20]]`；直算得 `%m=[[12,-13],[-27,28]]`、`%s=[[22,-23],[-7,8]]`、`%r=[[22,0],[0,8]]`——今天所有形态的图求值出来都必须还是这三个值。
 
-看起来第 8 周的融合主线已经通了？但真实编译器的 Pass 里从来不止一个 Pattern。把第 51 天的 `Add+Relu`、昨天的 `MatMul+Bias(+Relu)`、可能还有前天的 `Relu(Relu(x))` 全部塞进**同一个** `RewritePatternSet` 之后，立刻出现三个昨天没暴露的问题：
+看起来第 8 周的融合主线已经通了？但真实编译器的 Pass 里从来不止一个 Pattern。把第 51 天的 `Add+Relu`、昨天的 `MatMul+Bias(+Relu)`、可能还有第 45 天的 `Relu(Relu(x))` 全部塞进**同一个** `RewritePatternSet` 之后，立刻出现三个昨天没暴露的问题：
 
 1. **两阶段 vs 直接**：把 `MatMul+Add` 融成两算子（P1），再让另一个 Pattern 把 Relu 吸收进 epilogue（P2）——这两步之间需要人工安排先后吗？还是驱动自己会衔接？
 2. **优先级**：P1（一次吃 2 个算子）和 P3（一次吃 3 个算子）锚在同一个 `mini.add` 上，谁先出手？谁说了算？
@@ -76,7 +76,7 @@
 
 ### 3.2 Pattern 优先级（benefit）：只管同一个 root 里的座次
 
-benefit（`PatternBenefit`）一句通俗的解释：**同一场选秀里选手的出场顺位权重**。对应到技术上是：MLIR 的 PatternApplicator 把 Pattern **按 root 算子分组**，每个 root 的列表按 benefit **稳定降序**排序（0~65535 的无量纲整数，同 benefit 保持插入序）；驱动访问某个算子时，只在它那个 root 的列表里从高到低试，**第一个命中的生效，本轮结束**。
+benefit（`PatternBenefit`）一句通俗的解释：**同一场选秀里选手的出场顺位权重**。对应到技术上是：MLIR 的 PatternApplicator 把 Pattern **按 root 算子分组**，每个 root 的列表按 benefit **稳定降序**排序（0~65534 的无量纲整数——上限 65535 被保留为「不可能匹配」的哨兵值，不能设置；同 benefit 保持插入序）；驱动访问某个算子时，只在它那个 root 的列表里从高到低试，**第一个命中的生效，本轮结束**。
 
 三个必须说清的边界，今天所有的坑都长在这三条缝里：
 
@@ -84,11 +84,11 @@ benefit（`PatternBenefit`）一句通俗的解释：**同一场选秀里选手�
 |---|---|---|
 | benefit 管谁？ | 只管**同一个 root** 内的尝试顺序 | P1 和 P3 都锚 `mini.add`，P3 benefit=2 > P1 benefit=1，`--set=all` 时 P3 稳定先出手（1 次改写到位） |
 | benefit 不管谁？ | **不同 root 之间的访问先后**——那由工作表弹出顺序（遍历方向）决定 | P51 锚 `mini.relu`、P3 锚 `mini.add`，`--set=steal` 时 bottom-up 和 top-down 得到两个不同的不动点（§5.3） |
-| benefit 高=更优？ | 不一定，它只是**尝试顺序**；更高的 benefit 让你先出手，不保证你的结果更好 | Unfuse 的 benefit=3 压过一切，它带来的只有不收敛（§5.6） |
+| benefit 高=更优？ | 不一定，它只是**尝试顺序**；更高的 benefit 让你先出手，不保证你的结果更好 | Unfuse 的 benefit=3 是全集合最高，但它独占自己的 root、从不与 P1/P2/P3 发生比较——带来的只有不收敛（§5.6） |
 
 关于量纲，MLIR 官方的建议恰好和直觉一致：**一次匹配吃掉的算子数**。P1 吃 2 个（benefit 1 也可以，只要 < P3 的），P3 吃 3 个（benefit 2），所以「大融合先出手」——这不是性能优化，是**让更具体的 Pattern 先试，更泛化的当兜底**，和第 49 天「组合 Pattern 时先特判后兜底」是同一个道理。
 
-一个常见误解要当场拆掉：「我把 P3 的 benefit 调到最大，是不是就万事大吉了？」——只在 P3 和 P1 抢同一个 root 时成立。P51 的 root 是 `mini.relu`，P3 的 benefit 就是调到 65535，也管不到「P51 和 P3 谁先被访问」。**benefit 是 root 内的座次表，不是全局的时间表。**
+一个常见误解要当场拆掉：「我把 P3 的 benefit 调到最大，是不是就万事大吉了？」——只在 P3 和 P1 抢同一个 root 时成立。P51 的 root 是 `mini.relu`，P3 的 benefit 就是调到 65534（合法上限），也管不到「P51 和 P3 谁先被访问」。**benefit 是 root 内的座次表，不是全局的时间表。**
 
 ### 3.3 重复匹配：两阶段不需要剧本的机制来源
 
@@ -97,9 +97,9 @@ benefit（`PatternBenefit`）一句通俗的解释：**同一场选秀里选手�
 回到 §3.1 的两阶段日志逐行对账（bottom-up，工作表初始 `[matmul, add, relu]`，从尾部弹）：
 
 1. 弹出 `relu`：P2 尝试 → 操作数由 `add` 定义 → 不匹配，无事发生；
-2. 弹出 `add`：P1 尝试 → 命中！创建 `fused_matmul_bias`（**新算子入队**），`add`/`matmul` 的结果被替换，使用者（`relu`，**输入变了，重新入队**）；
-3. 弹出 `fused_matmul_bias`：P1/P3 都锚 `add`，此 root 没它的份；P2 锚 `relu` 也没份——无匹配；
-4. 弹出 `relu`（第二次！）：P2 尝试 → 操作数由 `fused_matmul_bias` 定义 → 命中！创建 `fused_matmul_bias_relu`，替换、擦除。
+2. 弹出 `add`：P1 尝试 → 命中！创建 `fused_matmul_bias`（**新算子入队**），替换 `add` 的结果 `%s`（`matmul` 的结果 `%m` 随算子一并被擦除，无需替换），使用者（`relu`，**输入变了，重新入队**）——此时工作表 = `[matmul, fused_matmul_bias, relu]`；
+3. 弹出 `relu`（第二次！P1 刚把它压回队尾）：P2 尝试 → 操作数由 `fused_matmul_bias` 定义 → 命中！创建 `fused_matmul_bias_relu`，替换、擦除——`fused_matmul_bias` 也正是在这步被擦除的；
+4. 依次弹出 `fused_matmul_bias_relu`、`fused_matmul_bias`、`matmul`：第一个在两阶段集合里没有锚它的 Pattern（P1 锚 `add`、P2 锚 `relu`），无匹配；后两个都已被擦除，弹出时直接跳过——连「尝试 Pattern」都不发生。
 
 ![重复匹配的时间线：两阶段融合的工作表演化与真实决策日志对照](images/05-rematch-worklist.svg)
 
@@ -161,9 +161,10 @@ tutorials/week-008/day-054/code/
 ├── test_three_op_fusion.py     # 12 个稳定性测试（合流、抢跑、修法、不收敛）
 └── mlir-mini/                 # 真实 MLIR 版（C++17 + MLIR 18）
     ├── MiniOps.td             #   方言：matmul/add/relu + 3 个融合算子
-    ├── MiniDialect.{h,cpp}    #   方言实现（含 classifyBias 三分类，Day 53 口径）
-    ├── MiniRules.h            #   共享规则：bias 三分类、找乘积对
+    ├── MiniDialect.{h,cpp}    #   方言实现（手写 Verifier，规则来自 MiniRules.h）
+    ├── MiniRules.h            #   共享规则：classifyBias 三分类（Day 53 口径）
     ├── mini-fuse3.cpp         #   7 种 Pattern 集合 × --top-down × --max-rewrites
+    │                          #   （含 findMatmulPair「找乘积对」共享判定）
     ├── CMakeLists.txt         #   mlir-tblgen 生成 + 链接 MLIR 库
     ├── inputs/                #   4 张测试图（主线/共用/纯Add+Relu/乘积多使用者）
     ├── run_all.sh             #   18 组实验一键复跑 -> outputs/test-summary.txt
@@ -239,7 +240,7 @@ Pattern 集: P1(benefit 1) + P2(benefit 1) + P3(benefit 2)——同 root(add) �
 
 ![抢跑事故实验：同一 Pattern 集合 [P51,P3] 在两种遍历方向下得到两个不同的不动点](images/03-steal-experiment.svg)
 
-**图 4**：左右两条是真实运行结果的对照。左边 bottom-up：`relu` 先出队，P51 抢走 `Add+Relu` 融成 `fused_add_relu(%m, bias)`——乘积 `%m` 被迫作为操作数存活（账本：遍数 6）；右边 top-down：`add` 先出队，P3 一步到三合一（遍数 4）。两次 rc 都是 0、verify 都过、数值都是 `[[22,0],[0,8]]`——**差异只体现在代价账本上，不会报警**。中间标出了事故机理：P51 和 P3 的 root 不同，benefit 无从比较，先后全由工作表弹出顺序决定。
+**图 4**：左右两条是真实运行结果的对照。左边 bottom-up：`relu` 先出队，P51 抢走 `Add+Relu` 融成 `fused_add_relu(%m, bias)`——乘积 `%m` 被迫作为操作数存活（账本：遍数 6）；右边 top-down：`add` 先出队，P3 一步到三合一（遍数 4）。两次 rc 都是 0、verify 都过（数值在 Python 版同口径求值下核对一致，都是 `[[22,0],[0,8]]`）——**差异只体现在代价账本上，不会报警**。中间标出了事故机理：P51 和 P3 的 root 不同，benefit 无从比较，先后全由工作表弹出顺序决定。
 
 **以下为真实执行结果**（`run_all.sh` B 组）：
 
@@ -247,6 +248,8 @@ Pattern 集: P1(benefit 1) + P2(benefit 1) + P3(benefit 2)——同 root(add) �
 |---|---|---|---|
 | bottom-up | `[P51] 匹配 Add + Relu -> fused_add_relu（Add+Relu 小融合）` | `mini.matmul + mini.fused_add_relu` | 6 |
 | top-down | `[P3] 匹配 MatMul + Add + Relu -> fused_matmul_bias_relu（直接三算子，一步到位）` | `mini.fused_matmul_bias_relu` | 4 |
+
+（决策日志与最终形态两列来自上表的 MLIR 真实输出；「遍数」一列不是 `mini-fuse3` 的产物——它只打印 IR 与决策日志，不算账本、不求值。遍数与 `[[22,0],[0,8]]` 数值来自 Python 版的同口径代价模型与求值（`mini_fuse_pipeline.py` 的 `op_cost`/`evaluate`，`test_steal_order_dependent_fixpoint` 断言）。）
 
 bottom-up 融合后的 IR（真实输出节选）——注意 `%0` 的 matmul 还活着，它的结果要作为 `%1` 的操作数：
 
@@ -320,15 +323,15 @@ bool c2 = runGreedy(std::move(phase2), "第 2 轮 {P51}");
 
 昨天两个负例今天必须在新管道（多个 Pattern 共存）下重新过一遍——**稳定性修法不能以放宽合法性为代价**：
 
-- **`%s` 共用**（`inputs/shared_result.mlir`，加法结果被 `relu` 和 `return` 同时使用）：`--set=two-stage`、`--set=direct`、`--set=steal` 三种集合都停在**同一个**半融合形态（真实结果，E 组，rc 均 0）：
+- **`%s` 共用**（`inputs/shared_result.mlir`，加法结果被 `relu` 和 `return` 同时使用）：`--set=two-stage`、`--set=direct`、`--set=steal` 三种集合都停在**同一个**半融合形态（真实结果，E 组，rc 均 0；以下为 `outputs/two_stage_shared.out` 融合后段落的逐字选录）：
 
   ```mlir
-  %s' = mini.fused_matmul_bias %arg0, %arg1, %arg2 : tensor<2x2xf32>
-  %r = mini.relu %s' : tensor<2x2xf32>
-  return %r, %s'
+  %0 = mini.fused_matmul_bias %arg0, %arg1, %arg2 : tensor<2x3xf32>, tensor<3x2xf32>, tensor<2x2xf32> -> tensor<2x2xf32>
+  %1 = mini.relu %0 : tensor<2x2xf32>
+  return %1, %0 : tensor<2x2xf32>, tensor<2x2xf32>
   ```
 
-  P2 的日志明说拒绝原因：`[P2] 融合结果 %s' 有 2 个使用者 -> 不能吸收 Relu`；P3 则直接只做两算子融合（`%s` 多使用者时不吸收 Relu）。有趣的是 **steal 集合也停在这里**：P51 想抢 `Add+Relu`，但 `%s` 双使用者连 P51 的 `hasOneUse()` 门槛都过不了——三种互相竞争的 Pattern 在这张图上殊途同归，半融合是**所有路线的共同不动点**（测试 `test_shared_result_half_fused_stable`：3 集合 × 2 遍历共 6 组合全数验证）。
+  P2 的日志明说拒绝原因：`[P2] 融合结果有 2 个使用者 -> 不能吸收 Relu（Day 53 场景 E 的规则）`；P3 则直接只做两算子融合（`%s` 多使用者时不吸收 Relu）。有趣的是 **steal 集合也停在这里**：P51 想抢 `Add+Relu`，但 `%s` 双使用者连 P51 的 `hasOneUse()` 门槛都过不了——三种互相竞争的 Pattern 在这张图上殊途同归，半融合是**所有路线的共同不动点**（测试 `test_shared_result_half_fused_stable`：3 集合 × 2 遍历共 6 组合全数验证）。
 
 - **乘积多使用者**（`inputs/multi_user_product.mlir`，`%m` 被 add 和另一个 relu 同时使用）：`--set=all` 下 IR 原样返回（`all_multi`，rc=0），P1/P3 的日志各打一行拒绝：`乘积使用者 2 -> 拒绝（Day 52 规则），保留整条链`。测试 `test_multi_user_product_identity` 断言的不只是算子名单不变，连**代价账本都原样**——拒绝必须是恒等变换，无副作用。
 
@@ -341,7 +344,7 @@ bool c2 = runGreedy(std::move(phase2), "第 2 轮 {P51}");
 timeout 10 ./build/mini-fuse3 inputs/bias_relu.mlir --set=oscillate          # 无护栏版
 ```
 
-**以下为真实执行结果**（F 组）：护栏版在改写上限处停下，`rc=2`（驱动自己报告未收敛），决策日志里 P1、P2、Unfuse 的成功改写分别为 1、30、29 次，合计 60 次后戛然而止——`--max-rewrites=6` 限制的是单轮改写数，驱动默认最多迭代 10 轮（`maxIterations`）；无护栏版 10 秒内未返回，被 `timeout` 杀掉（`rc=124`），此时 **Unfuse 已执行 1,928,635 次**仍在拉锯——不收敛不是「慢」，是「永远不停」。
+**以下为真实执行结果**（F 组）：护栏版在改写上限处停下，`rc=2`（驱动自己报告未收敛），决策日志里 P1、P2、Unfuse 的成功改写分别为 1、30、29 次，合计 60 次后戛然而止——`--max-rewrites=6` 限制的是单轮改写数，驱动默认最多迭代 10 轮（`maxIterations`）；无护栏版 10 秒内未返回，被 `timeout` 杀掉（`rc=124`），此时 **Unfuse 已执行 1,928,635 次**仍在拉锯——不收敛不是「慢」，是「永远不停」。（仓库说明：无护栏版的决策日志 `oscillate_hang.err` 约 410MB，因体积原因被 `.gitignore` 排除、不入库——克隆后 `outputs/` 里有 17 组 `.err` 加上 `oscillate_hang.out`；Unfuse 执行次数记录在 `test-summary.txt` 的 F 组行里，需要完整 18 组时复跑 `bash run_all.sh` 约 10 秒即可再生。）
 
 ![第 54 天 18 组实验结果汇总：三条路线合流、抢跑事故、两种修法与护栏止损](images/04-results-matrix.svg)
 
@@ -373,7 +376,7 @@ timeout 10 ./build/mini-fuse3 inputs/bias_relu.mlir --set=oscillate          # �
 
 **错误 2：把两阶段的衔接寄托在 Pattern 注册顺序上**
 - **现象**：担心「先注册 P2 会不会先跑、看到的全是不匹配」——Python 版场景 A1' 特意把插入序换成 `[P2, P1]` 跑过，与 `[P1, P2]` 一样正常收敛到三合一（`test_two_stage_confluent` 断言了 2 种插入序 × 2 种访问序共 4 种组合）。
-- **原因**：两阶段的衔接靠的是**重复匹配**：P1 命中后 `%r` 的输入被替换，工作表把它重新入队，P2 的第二次访问才匹配成功。注册顺序只影响工作表的初始排列，不影响「谁在改写后被重新访问」。
+- **原因**：两阶段的衔接靠的是**重复匹配**：P1 命中后 `%r` 的输入被替换，工作表把它重新入队，P2 的第二次访问才匹配成功。注册顺序只影响**同 root、同 benefit 时 root 表内的尝试顺序**（§5.7 的对照实验）；工作表的初始排列由播种决定（Python 版按程序序，MLIR 按遍历方向的 postorder/preorder），与注册顺序无关，「谁在改写后被重新访问」同样与它无关。
 - **定位**：在 P2 里像本文一样打「不匹配」日志——同一个 relu 出现两行访问记录（先不匹配、后吸收）就是重复匹配在工作。
 - **修复**：不用修，这是正确行为；需要警惕的反而是**没有**那行「第二次访问」日志的情况——说明你的驱动忘了把输入被替换的使用者重新入队。
 
@@ -386,7 +389,7 @@ timeout 10 ./build/mini-fuse3 inputs/bias_relu.mlir --set=oscillate          # �
 **错误 4：用护栏参数掩盖不收敛**
 - **现象**：`--set=oscillate` 不加护栏时进程挂住（本日实测被 timeout 杀掉时 Unfuse 已执行 192 万次）；加了 `--max-rewrites=6` 后 rc=2 体面退出，于是有人把上限调成几万，「程序能跑完就行了」。
 - **原因**：Unfuse 与 P2 互为逆变换，任何改写上限都改变不了「每融必拆、每拆必融」的循环——护栏只是让循环在有限步后停止，编译时间和电费照付。
-- **定位**：驱动返回失败（rc=2）时先数日志：两种 Pattern 的行数交替上升、总数≈改写上限，就是互逆拉锯；单看最终 IR 根本看不出问题（语义一直是对的）。
+- **定位**：驱动返回失败（rc=2）时先数日志：两种 Pattern 的行数交替上升、总数≈改写上限×迭代上限（`maxNumRewrites` 限的是单轮改写数，外层默认最多迭代 `maxIterations=10` 轮——本日 `--max-rewrites=6` 时成功改写恰为 60 次），就是互逆拉锯；单看最终 IR 根本看不出问题（语义一直是对的）。
 - **修复**：删掉互逆 Pattern 之一；护栏（`maxNumRewrites`/`maxIterations`）保留为 CI 的安全网——它的职责是「报警」，不是「治疗」。
 
 **错误 5：把「verify 通过 + rc=0」当成融合正确的证据**
@@ -424,10 +427,12 @@ timeout 10 ./build/mini-fuse3 inputs/bias_relu.mlir --set=oscillate          # �
 - [ ] 我能解释两阶段为什么不需要人工编排 Pattern 顺序，并在 `outputs/two_stage_main.err` 里指出体现「重复匹配」的那两行日志；
 - [ ] 我能说出两种修法（让位规则、Pass 管道顺序）各自改的是什么（Pattern 的匹配条件 vs 装配的显式契约），并运行 `--set=guarded`、`--set=pipeline` 证明两种遍历下形态一致；
 - [ ] 我能运行 `python3 test_three_op_fusion.py`（12/12 通过）和 `bash run_all.sh`（18/18 通过），并指出哪个测试守护「恒等拒绝无副作用」、哪个守护「修法不误伤小融合」；
-- [ ] 我保存了本日全部真实运行记录（`outputs/` 下 18 组 .out/.err 与 test-summary.txt），以及抢跑两种形态的 IR 对照。
+- [ ] 我保存了本日全部真实运行记录（`outputs/` 下 18 组 .out/.err 与 test-summary.txt；其中 `oscillate_hang.err` 因约 410MB 不入库，复跑 `run_all.sh` 再生），以及抢跑两种形态的 IR 对照。
 
 ## 9. 一句话总结与明天预告
 
 今天把「多个融合 Pattern 放进同一个管道」从运气变成了规则：两条路线（两阶段 P1+P2、直接三算子 P3）靠重复匹配自然衔接、殊途同归到 `fused_matmul_bias_relu`；benefit 只决定同一个 root 内的出手顺序（量纲：一次匹配吃掉的算子数），跨 root 的先后由遍历方向决定——这正是抢跑事故（`[P51,P3]` 在两种遍历下得到两个代价不同的合法不动点）的根源；两种修法（P51g 让位规则、Pass 管道顺序）把「先后」提升为显式契约后，最终形态与访问顺序彻底解耦。18 组 MLIR 实验和 12 个稳定性测试全部真实跑通，其中最有价值的教训是：**rc=0 和 verify 通过都不足以说明融合做对了，两种遍历下最终 IR 一致才是更强的验收标准**；而互逆 Pattern 的不收敛（实测 192 万次拉锯）只能靠纪律解决，护栏只负责报警。明天（第 55 天）是第 8 周的负例总验收：把今天和前四天的全部融合负例（多使用者、Shape 不兼容、类型不支持、共用结果）整理成完整的 IR 测试集，产出优化前后对照和第二阶段代码——「合法」与「理想」的边界，明天画上句号。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

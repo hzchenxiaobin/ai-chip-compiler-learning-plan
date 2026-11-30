@@ -15,6 +15,7 @@
 //   R1 正例：bottom-up / top-down 两种遍历必须收敛到同一最终形态
 //          （Day 54 的教训：verify 通过 ≠ 融对了，遍历顺序不能决定结果）
 //   R2 负例：拒绝必须是恒等变换——融合后 IR 与输入逐字一致、无副作用
+//          （A、B 两路都逐字比对，B 路不靠 R1 间接覆盖）
 //   （R3 数值对账在 Python 层做：MLIR 壳没有解释器，不伪造运行数据）
 //   闸门一：parse + verify 失败即判决 verifier_reject（Shape / f64 负例）
 //
@@ -363,8 +364,9 @@ int main(int argc, char **argv) {
   llvm::outs() << "===== 融合后（B 路 top-down）=====\n" << postB << "\n";
 
   // ---------- R2：负例的拒绝必须是恒等变换（IR 逐字不变） ----------
+  // A、B 两路都逐字比对——B 路不能只靠 R1 的算子名单间接覆盖
   bool r2checked = (expect == "identity");
-  bool r2 = (postA == preIR);
+  bool r2 = (postA == preIR) && (postB == preIR);
   if (r2checked)
     llvm::outs() << "[R2] 恒等拒绝（IR 逐字不变）: "
                  << (r2 ? "PASS" : "FAIL") << "\n";

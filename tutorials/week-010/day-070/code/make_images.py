@@ -14,7 +14,7 @@
   三明治 2×2：view 48/48、physical 144/48（省 96B），
   view 输出 strides (1,2)→(3,1)；
   R1 f16 roundtrip 6/6 变值；R2 V1 拦截 + shape (2,3)→(6,)；
-  R3 写集合 buf1→buf0；R4 naive DCE 后 G 空；
+  R3 写集合 buf0→buf-1；R4 naive DCE 后 G 空；
   R5 双消费者 48B→96B；R6 op 2→3、元素 6→12；R7 shape (3,1)→(1,2)；
   MLIR：truncf+extf 不折叠、reshape 链不合并、copy 不删、
   死 addf 删 / store 留、恒等排列 linalg.transpose 不删；
@@ -231,7 +231,7 @@ def fig1() -> None:
          "src==dst 才透传"),
         ("R2", "双层同目标 Reshape", "形状", "外层看似透明",
          "V1 拦截；(2,3)→(6,)", "只并一层"),
-        ("R3", "copy(x) 消除", "别名", "值上恒等", "写集合 buf1→buf0",
+        ("R3", "copy(x) 消除", "别名", "值上恒等", "写集合 buf0→buf-1",
          "别名分析"),
         ("R4", "无使用者的 store", "副作用", "DCE 猎物", "删后 G 变空",
          "活跃∪副作用"),
@@ -421,7 +421,7 @@ def fig3() -> None:
         ("R3", "copy(x) 消除", "别名",
          "copy 是值上的恒等映射",
          "copy 划定缓冲边界；消除后 in-place 后端直接写源缓冲",
-         "写集合 buf1→buf0；return 的 x 变成 relu(x)；纯函数 eval 看不见",
+         "写集合 buf0→buf-1；return 的 x 变成 relu(x)；纯函数 eval 看不见",
          "MLIR：memref.copy 不删（canonicalize/cse）"),
         ("R4", "无使用者的 store", "副作用",
          "没有任何使用者 —— DCE 的标准猎物",

@@ -73,7 +73,7 @@ r = [7, 8, 9]，broadcast_to(r, (2,3))：
 
 == 6. 命题二：动态维度不等于没有约束（三房间裁决 + 特化复验）==
   房间 1：合法动态  ?x3 · 3x2 → ?x2: mlir-opt exit=0（预期 0，符合预期）
-    → M 未知但 rank=2、K=3 静态可查——放行，约束退到运行期
+    → M 未知但 rank=2 静态可查；M 的 ? 让含 K 在内的维度对账整段让位——K=3 只是钉在类型里、运行期必须兑现，并没有被静态查
   房间 2：全静态失配 2x4 · 3x2 → 2x2: mlir-opt exit=1（预期 1，符合预期）
     → K=4 vs 3 无处可藏——Verifier 当场拦截
   房间 3：失明现场  ?x4 · 3x2 → ?x2: mlir-opt exit=0（预期 0，符合预期）
@@ -84,7 +84,7 @@ r = [7, 8, 9]，broadcast_to(r, (2,3))：
 
   特化复验（Day 62 的 specialize.py，同一份 blind_k.mlir）：
     不加 --force: exit=3 —— 错误（K 对账失败）：K 对不上账：%a 的 dim1=4，%b 的 dim0=3（--force 可跳过本检查，交给 mlir-opt）
-    加 --force:   exit=4 —— /tmp/tmpbs3yu9rg.mlir:4:5: error: 'linalg.matmul' op inferred input/output operand #1 has shape's dimension #0 to be 4, but found 3
+    加 --force:   exit=4 —— /tmp/tmpc5uczary.mlir:4:5: error: 'linalg.matmul' op inferred input/output operand #1 has shape's dimension #0 to be 4, but found 3
 [PASS] 6d 特化把约束钉回类型：mini 层 exit=3 拒绝（K 4 vs 3 点名）
 [PASS] 6e --force 后外部 Verifier 拦截：exit=4（产物不可用）
     → 约束搬家链闭环：静态拦截(exit=1) → 动态放行(exit=0) → 特化后拦截回归(exit=3/4)

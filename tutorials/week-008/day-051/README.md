@@ -83,9 +83,9 @@
 
 ![PatternRewriter 黄金规则小抄：创建、替换、擦除的顺序约束](images/04-rewriter-rules.svg)
 
-**图 4**：把顺序约束整理成一张小抄。右下角的涂鸦是检验标准：走完每一步后停下来打印、校验，图都必须是合法 IR。§6 的两个真实崩溃，全都来自违反这张小抄。
+**图 4**：把顺序约束整理成一张小抄。右下角的涂鸦是检验标准：走完每一步后停下来打印、校验，图都必须是合法 IR。§6 的两种错误写法，全都来自违反这张小抄。
 
-## 5. 动手实践：从 180 行 Python 到真实 MLIR
+## 5. 动手实践：从约 200 行 Python 到真实 MLIR
 
 本日代码结构如下（均为可直接运行的完整文件）：
 
@@ -94,7 +94,7 @@ tutorials/week-008/day-051/
 ├── README.md                    ← 本教程
 ├── images/                      ← 6 张手绘信息图（SVG）
 └── code/
-    ├── mini_fuse.py             ← 热身：迷你图 IR + Rewriter + 融合 Pattern（180 行）
+    ├── mini_fuse.py             ← 热身：迷你图 IR + Rewriter + 融合 Pattern（207 行）
     ├── test_fusion.py           ← 5 个基础测试
     └── mlir-mini/               ← 正餐：真实 MLIR 里的同款 Pattern
         ├── MiniOps.td           ← ODS：三个算子的定义（第 50 天成果的最小子集）
@@ -347,9 +347,9 @@ $ echo $?
 139
 ```
 
-崩溃机制值得逐句读：Pattern 在 `%0` 仍被 `return` 使用时执行了 `eraseOp(add)`，Add 被销毁，`return` 的操作数变成悬空指针；IR 本身看起来还是那几个节点，但一条边指向了已释放的内存。等到最后打印模块时，读取 `return` 的操作数触发 `SIGSEGV`（信号 11，退出码 139）。**真正的错误在 Pattern 里，崩溃却在打印处**——这是图形改写类 bug 最典型的迷惑性，第 136 天的 Pass 二分定位会成为系统性的排查手段。
+崩溃机制值得逐句读：Pattern 在 `%0` 仍被 `return` 使用时执行了 `eraseOp(add)`，Add 被销毁，`return` 的操作数变成悬空指针；IR 本身看起来还是那几个节点，但一条边指向了已释放的内存。随后贪心驱动折叠工作队列里剩余的算子时（gdb 回溯：`applyPatternsAndFoldGreedily` → `Operation::fold` → `Value::getDefiningOp`），读取 `return` 的悬空操作数触发 `SIGSEGV`（信号 11，退出码 139）——此刻 `verify()` 和「融合后」打印都还没执行。**真正的错误在 Pattern 里，崩溃却在驱动器的折叠阶段**——这是图形改写类 bug 最典型的迷惑性，第 136 天的 Pass 二分定位会成为系统性的排查手段。
 
-**实验 D——擦除顺序颠倒**（`--broken=erase-order`，作用于 `add_relu.mlir`）更阴险：先 `eraseOp(add)` 再 `replaceAllUsesWith(...)`。真实运行结果：**输出看起来正确、`exit=0`**。但这只是侥幸——Add 被销毁时 Relu 的操作数已经悬空，后续擦除 Relu 时对 use 计数的修改写进了已释放的内存，是未定义行为（UB）。同一份代码换个输入、换个构建（比如打开断言的调试构建）就可能当场崩溃。所以不能拿「跑通了」当正确性证据；Python 版的 `Rewriter.erase` 把这个检查做成显式异常（见 §5.1 的测试输出），就是为了把 UB 变成确定性报错。
+**实验 D——擦除顺序颠倒**（`--broken=erase-order`，作用于 `add_relu.mlir`）更阴险：先 `eraseOp(add)` 再 `replaceAllUsesWith(...)`。真实运行结果：**输出看起来正确、`exit=0`**。但这只是侥幸——Add 被销毁时 Relu 的操作数已经悬空，后续擦除 Relu 时对 use 计数的修改写进了已释放的内存，是未定义行为（UB）。同一份代码换个输入就可能当场崩溃；也别指望断言兜底：`eraseOp` 的源码契约是「只擦除已知无使用者的算子」，但需要从源码构建带断言的 MLIR 才可能拦截——本教程用的发行版预编译库是 Release（NDEBUG）构建、不含断言，只把自己的工程切成 `-DCMAKE_BUILD_TYPE=Debug` 并不会让库内断言生效（本日实测：Debug 构建下 `--broken=erase-order` 依旧 `exit=0`）。所以不能拿「跑通了」当正确性证据；Python 版的 `Rewriter.erase` 把这个检查做成显式异常（见 §5.1 的测试输出），就是为了把 UB 变成确定性报错。
 
 ![实验 D 擦除顺序颠倒的四步 UB 时间线：擦 Add 时 %t 仍被 Relu 使用、Add 销毁后 Relu 操作数悬空、擦 Relu 时减一写进已释放内存、表面输出正常](images/05-erase-order-ub.svg)
 
@@ -362,18 +362,26 @@ $ echo $?
     --convert-elementwise-to-linalg --linalg-fuse-elementwise-ops
 ```
 
-真实输出（已保留原样）：
+真实输出（完整保留，含 `#map` 定义与函数外壳）：
 
 ```text
-%1 = linalg.generic {indexing_maps = [#map, #map, #map], iterator_types = ["parallel", "parallel"]} ins(%arg0, %arg1 : tensor<2x2xf32>, tensor<2x2xf32>) outs(%0 : tensor<2x2xf32>) {
-^bb0(%in: f32, %in_0: f32, %out: f32):
-  %2 = arith.addf %in, %in_0 : f32
-  %3 = arith.maximumf %2, %cst : f32
-  linalg.yield %3 : f32
-} -> tensor<2x2xf32>
+#map = affine_map<(d0, d1) -> (d0, d1)>
+module {
+  func.func @add_relu(%arg0: tensor<2x2xf32>, %arg1: tensor<2x2xf32>) -> tensor<2x2xf32> {
+    %cst = arith.constant 0.000000e+00 : f32
+    %0 = tensor.empty() : tensor<2x2xf32>
+    %1 = linalg.generic {indexing_maps = [#map, #map, #map], iterator_types = ["parallel", "parallel"]} ins(%arg0, %arg1 : tensor<2x2xf32>, tensor<2x2xf32>) outs(%0 : tensor<2x2xf32>) {
+    ^bb0(%in: f32, %in_0: f32, %out: f32):
+      %2 = arith.addf %in, %in_0 : f32
+      %3 = arith.maximumf %2, %cst : f32
+      linalg.yield %3 : f32
+    } -> tensor<2x2xf32>
+    return %1 : tensor<2x2xf32>
+  }
+}
 ```
 
-两个独立的 `linalg.generic`（各自一次遍历）被合并成了一个，循环体里先 `addf` 再 `maximumf`——和我们手写的 `mini.fused_add_relu` 是同一个思想：生产者-消费者链合并成一次遍历，中间张量不再物化。输入文件 `inputs/add_relu_linalg.mlir` 的内容就是 `%t = arith.addf %a, %b` 与 `%r = arith.maximumf %t, %zero` 两行加上返回。
+两个独立的 `linalg.generic`（各自一次遍历）被合并成了一个，循环体里先 `addf` 再 `maximumf`——和我们手写的 `mini.fused_add_relu` 是同一个思想：生产者-消费者链合并成一次遍历，中间张量不再物化。输入文件 `inputs/add_relu_linalg.mlir` 的内容是 `%zero = arith.constant dense<0.0> : tensor<2x2xf32>`、`%t = arith.addf %a, %b` 与 `%r = arith.maximumf %t, %zero` 三行加上返回——注意常量 `%zero` 这一行不可省，否则 `%zero` 未定义、解析直接失败。
 
 ![linalg 元素级融合前后对照：融合前两个 linalg.generic 各自遍历一次、中间张量 %0 落盘再读出；融合后一个 linalg.generic 一次遍历、块内标量不落盘](images/06-linalg-fusion.svg)
 
@@ -388,7 +396,7 @@ $ echo $?
 - **修复**：顺序固定为 `replaceAllUsesWith → eraseOp(消费者) → eraseOp(生产者)`，即图 4 小抄的第 3、4 条。
 
 **错误 2：忘记单使用者检查**
-- **现象**：`Segmentation fault (core dumped)`，退出码 139，崩溃点在打印/校验阶段（§5.4 实验 C）。
+- **现象**：`Segmentation fault (core dumped)`，退出码 139，崩溃点在贪心驱动的折叠阶段——Pattern 返回 success 之后、`verify()` 与打印之前（§5.4 实验 C）。
 - **原因**：`%t` 的其他使用者（如 `return`）在 Add 被擦除后持悬空指针。
 - **定位**：凡是 `eraseOp` 的对象都可能出事；先怀疑一切「删除生产者」的 Pattern。
 - **修复**：匹配阶段加 `if (!t.hasOneUse()) return failure();`。多使用者时怎么办是第 52 天的正题。
@@ -430,11 +438,12 @@ func.return %r2
 - [ ] 我能不看资料说出四步顺序：创建 → `replaceAllUsesWith` → 擦 Relu → 擦 Add，并解释为什么消费者先于生产者；
 - [ ] 我能独立运行 `python3 mini_fuse.py`、`python3 test_fusion.py`，并说出 5 个测试分别守护哪条性质；
 - [ ] 我能构建并运行 `mini-fuse`，让 `add_relu.mlir` 融合、`multi_user_add.mlir` 保持原样，两者 `verify` 都通过；
-- [ ] 我能亲手复现 `--broken=no-guard` 的 `exit=139`，并讲清「错误发生在 Pattern、崩溃发生在打印」的原因；
+- [ ] 我能亲手复现 `--broken=no-guard` 的 `exit=139`，并讲清「错误发生在 Pattern、崩溃发生在驱动器折叠阶段」的原因；
 - [ ] 我保存了今日的代码、测试和运行记录，能回答「为什么说 Pattern 失败必须无副作用」。
 
 ## 9. 一句话总结与明天预告
 
-今天我们把「把两个算子合成一个」从一个纸面想法落成了可运行的机制：从消费者 Relu 出发回溯匹配 `Add → Relu` 链，用单使用者检查守住中间结果的独占性，再按「创建、替换、擦除」的固定顺序完成整块替换；两个故意写错的版本分别给出了「侥幸通过但已 UB」与「打印时段错误」的真实对照，Python 版的数值验证则确认了语义不变。至此融合的**机制**已经清楚，但它还只覆盖了最干净的情形：当中间结果被多个下游使用时，「删除生产者」就不再合法——是拒绝融合、保留中间节点，还是复制计算？这正是第 52 天「融合的多使用者限制」要解决的问题。
+今天我们把「把两个算子合成一个」从一个纸面想法落成了可运行的机制：从消费者 Relu 出发回溯匹配 `Add → Relu` 链，用单使用者检查守住中间结果的独占性，再按「创建、替换、擦除」的固定顺序完成整块替换；两个故意写错的版本分别给出了「侥幸通过但已 UB」与「驱动器折叠阶段的段错误」的真实对照，Python 版的数值验证则确认了语义不变。至此融合的**机制**已经清楚，但它还只覆盖了最干净的情形：当中间结果被多个下游使用时，「删除生产者」就不再合法——是拒绝融合、保留中间节点，还是复制计算？这正是第 52 天「融合的多使用者限制」要解决的问题。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

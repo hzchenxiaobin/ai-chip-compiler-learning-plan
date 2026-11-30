@@ -67,6 +67,11 @@ def infer_shape(new_shape, numel: int) -> tuple[int, ...]:
       1. -1 至多出现一次；
       2. 已知维的乘积必须整除 numel（numel 为 0 时无法推断，直接报错）；
       3. 全已知时，乘积必须等于 numel。
+
+    已知边界（不在判定表与随机对拍范围内）：本实现只认 -1 为待推断维，
+    -1 以外的负维按普通维参与乘积、必然报错；numpy 1.26 实测把任何负维
+    都当待推断维（np.arange(12).reshape(2,-6) 得到 (2,6)），属实现行为
+    （文档只承诺 -1 的语义）。两端对这类输入一个报错一个成功，注意分叉。
     """
     new_shape = tuple(int(d) for d in new_shape)
     if new_shape.count(-1) > 1:

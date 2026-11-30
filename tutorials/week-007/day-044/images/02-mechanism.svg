@@ -140,7 +140,7 @@
   <g filter="url(#wob3)">
     <rect class="bbox" x="28" y="560" width="944" height="102" rx="12" transform="rotate(0.2 500 611)"/>
   </g>
-  <text class="t-h" x="48" y="588">walk 按定义序（pre-order）：链式 matmul 一趟传播到底</text>
+  <text class="t-h" x="48" y="588">walk：同一 Block 里按程序序访问 —— 链式 matmul 一趟传播到底</text>
   <text class="code" x="48" y="614" font-size="12">%0 = mini.matmul 2x? · ?x3 -> ?x?</text>
   <text class="t-b" x="352" y="614">先访问：细化成 2x3</text>
   <text class="code" x="48" y="638" font-size="12">%1 = mini.matmul %0 · 3x? -> ?x?</text>

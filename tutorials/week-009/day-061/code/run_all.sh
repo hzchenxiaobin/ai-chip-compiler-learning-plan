@@ -9,7 +9,7 @@
 #   3-5  matmul_dynamic.mlir：解析验证 / 循环上界的 memref.dim / cpu-runner 真实执行
 #   6    generated_dynamic_tests.mlir：8 个 M/N/K 静态-动态房间解析验证
 #   7    k_constraint.mlir：witness 约束的折叠（静态）/ 保留（动态）/ 物化（cf.assert）
-#   8    bad_dynamic.mlir：同一处失配的三种待遇（秩拦截 / 静态拦截 / ? 让检查失明）
+#   8    bad_dynamic.mlir：同一处失配的三种待遇（秩拦截 / 静态拦截 / M=? 让检查失明）
 #   9    k_hazard.mlir：无检查事故现场（越界读垃圾值，exit=0）
 #   10   k_check.mlir：有检查事故现场（cf.assert 触发，exit=134）
 

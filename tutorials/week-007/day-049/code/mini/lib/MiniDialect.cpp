@@ -9,10 +9,11 @@
 // 结果后，回头调用它；不实现这个钩子，fold 返回的属性没有落脚点，
 // 折叠等于白算。
 //
-// 第 49 天（第 7 周复盘）：这个类外定义原来编译不过——基类继承来的
-// 虚函数没有被 MiniDialog 类声明，C++ 不允许对"未在本类声明的成员"
-// 做类外定义。修复在 MiniDialect.td：hasConstantMaterializer = 1
-// 让 tblgen 生成声明（详见该文件头注释）。
+// 第 49 天（第 7 周复盘）：声明的来源从 extraClassDeclaration 手抄
+// 换成 TableGen 官方开关——MiniDialect.td 里 hasConstantMaterializer = 1
+// 让 tblgen 在类里生成 materializeConstant 的声明，与本文件里的
+// 类外定义对应（C++ 规则：类外定义必须对应"本类里声明的"成员；
+// 详见该文件头注释）。
 //
 //===----------------------------------------------------------------------===//
 

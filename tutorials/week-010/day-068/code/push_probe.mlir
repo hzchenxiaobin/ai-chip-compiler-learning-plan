@@ -9,6 +9,9 @@
 //   mlir-opt push_probe.mlir --canonicalize
 //     → exit=0，IR 原样保留（1 个 generic + 1 个 transpose，谁也没动谁）
 //   结论：这条传播规则在 stock 管道里不存在，要自己写。
+//   对照：--test-linalg-data-layout-propagation 是 test-only 通道，只传播
+//   tensor.pack/unpack（源码 populateDataLayoutPropagationPatterns），
+//   对本探针实测原样返回（1 generic + 1 transpose 结构不变）。
 
 func.func @push_through_relu(%x: tensor<2x3xf32>) -> tensor<3x2xf32> {
   %init = tensor.empty() : tensor<2x3xf32>

@@ -16,11 +16,16 @@
 //
 //   (-0.0) + (+0.0) = +0.0    ≠ -0.0     —— x 恰好是 -0.0 时，
 //                                          Add(x, +0.0) → x 改变了结果；
-//   x + (-0.0) = x             对一切 x 成立（含 ±0.0、±Inf）。
+//   x + (-0.0) = x             默认舍入（round-to-nearest）下对一切
+//                              x 成立（含 ±0.0、±Inf）。
 //
 // 所以"Add(x, 0) → x"这道小学数学题，在 f32 上只有 -0.0 写法是严格
-// 安全的。mini.mul 的对应安全恒等式是 Mul(x, 1.0) → x：1.0 乘任何值
-// （含 NaN、±Inf、-0.0）数值都不变。反过来 Mul(x, 0.0) → 0 不安全：
+// 安全的（默认舍入前提：mini 不跟踪舍入模式，与上游 arith 同此
+// 假设；roundTowardNegative 下异号零之和取 -0.0，x = +0.0 是唯一
+// 例外，教程 3.3 节有交代）。mini.mul 的对应安全恒等式是
+// Mul(x, 1.0) → x：1.0 乘任何值（含 NaN、±Inf、-0.0）数值都不变
+// （乘法结果精确、不经舍入，任何舍入模式下都成立）。反过来
+// Mul(x, 0.0) → 0 不安全：
 // NaN、±Inf 乘 0 得 NaN，-0.0 乘 +0.0 得 -0.0；它还违反收益前提——
 // 得凭空造一个新常量（x 是动态 shape 时根本造不出来），见教程 3.3 节。
 //
@@ -160,7 +165,8 @@ struct SimplifyMulOne : OpRewritePattern<mini::MulOp> {
 // Mini_MulOp 的生成类里声明这两个静态函数；-canonicalize 收集 Pattern
 // 时对上下文里每个已注册算子逐个调用。Day 45 的 ReluOp 走的也是这个
 // 入口——第 45 天埋在 ReluCanonicalization.cpp 尾注里的"Day 46 的
-// Add(x, 0) 将来也走同一入口"今天兑现。
+// Add(x, 0) -> x 走同一个入口"今天兑现（Day 47 的常量折叠则换
+// hasFolder 的 fold 入口，另一条生产线）。
 void mini::AddOp::getCanonicalizationPatterns(RewritePatternSet &results,
                                               MLIRContext *context) {
   results.add<SimplifyAddNegZero>(context);

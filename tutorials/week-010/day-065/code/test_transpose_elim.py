@@ -114,7 +114,7 @@ for p_ in itertools.permutations(range(3)):
             if compose_perm(compose_perm(p_, q_), s_) != \
                     compose_perm(p_, compose_perm(q_, s_)):
                 ok = False
-check("A5 结合律 (p∘q)∘s == p∘(q∘s)（729 组 3 元三元组）——"
+check("A5 结合律 (p∘q)∘s == p∘(q∘s)（216 组 3 元三元组，6³）——"
       "长链先合并哪一对都不影响终点", ok)
 check("A6 is_identity 只认真恒等：(0,1) 是、(1,0) 不是、(1,0,2) 不是",
       is_identity((0, 1)) and not is_identity((1, 0))

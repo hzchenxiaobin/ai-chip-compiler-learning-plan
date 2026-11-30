@@ -16,7 +16,7 @@ Day 45 结束时，mini 方言有了第一条 Pattern：`relu(relu(x)) → relu(
 
 直觉说该删。但在 f32 上"白算"两个字要过 IEEE 754 这一关——这就是今天的真实问题：**计划原文写的 `Add(x, 0) → x`，在浮点数上根本不是恒等式**。§3.3 会用 numpy 真算给你看：`x = -0.0` 时 `(-0.0) + (+0.0) = +0.0`，符号位翻了，`1/x` 会从 `-inf` 变成 `+inf`——下游任何一个除法都能观察到这次"优化"改了答案。所以今天实现的安全版本是：
 
-- **`Add(x, 全体元素为 -0.0 的常量) → x`**：IEEE 754 规定 `x + (-0.0) = x` 对一切 x 成立（含 ±0.0、NaN、±Inf），严格安全；
+- **`Add(x, 全体元素为 -0.0 的常量) → x`**：默认舍入模式（round-to-nearest）下，IEEE 754 保证 `x + (-0.0) = x` 对一切 x 成立（含 ±0.0、NaN、±Inf），严格安全——mini 不跟踪舍入模式，与上游 `arith` 同按默认舍入设计（§3.3 交代唯一例外）；
 - **`Mul(x, 全体元素为 1.0 的常量) → x`**：1.0 乘任何值数值都不变，比加零还干净；
 - 反方向的两个"看似更省"——`Add(x, +0.0) → x` 和 `Mul(x, 0.0) → 0`——今天都要**论证后否决**，前者数值不安全，后者既不安全又违反收益前提（§3.4）。
 
@@ -28,7 +28,7 @@ Day 45 结束时，mini 方言有了第一条 Pattern：`relu(relu(x)) → relu(
 
 ![第 46 天的位置：顶部是 mini-opt 流水线，橙色 -canonicalize 是 Pattern 的现成驱动；中部是 Pattern 家族编年史——Day 45 到 Day 46 骨架不变、升级的只有匹配；底部是相对 Day 45 的三处改动收据](images/01-overview.svg)
 
-**图 1**：三个看点。顶部流水线：今天**不写新 Pass**，两条 Pattern 藏在 `mini.add` / `mini.mul` 的 `getCanonicalizationPatterns` 钩子里，由 Day 41 就注册好的 `-canonicalize` 驱动来收集——`mini-opt` 一行不改。中部编年史：Day 45 的匹配看 def-use 边（结构），Day 46 的匹配看常量属性（数据），Day 47 的常量折叠连结果都算出来，骨架从未变过。底部收据：`diff -rq` 实测，相对 Day 45 的工程只动了 3 个文件、两行开关、一个新 `.cpp`。
+**图 1**：三个看点。顶部流水线：今天**不写新 Pass**，两条 Pattern 藏在 `mini.add` / `mini.mul` 的 `getCanonicalizationPatterns` 钩子里，由 Day 41 就注册好的 `-canonicalize` 驱动来收集——`mini-opt` 一行不改。中部编年史：Day 45 的匹配看 def-use 边（结构），Day 46 的匹配看常量属性（数据），Day 47 的常量折叠连结果都算出来——概念延续，但机制换轨到 fold 钩子（不再用这套 Pattern 骨架）。底部收据：`diff -rq` 实测，相对 Day 45 的工程只动了 3 个文件、两行开关、一个新 `.cpp`。
 
 全流程五步：
 
@@ -36,9 +36,9 @@ Day 45 结束时，mini 方言有了第一条 Pattern：`relu(relu(x)) → relu(
 2. **验证**：ODS 约束＋手写 Verifier 把关"合不合法"。
 3. **`-mini-infer-shape`（可选前置）**：把结果类型里的 `?` 细化成数字——今天 §5.3 会证明它是不是排在 `-canonicalize` 前面，直接决定代数化简能不能点火。
 4. **`-canonicalize`（今天）**：驱动对每个已注册算子调用 `getCanonicalizationPatterns` 收集 Pattern（今天新收集到 `SimplifyAddNegZero` / `SimplifyMulOne` 两条），贪婪迭代到不动点，顺带做简单 DCE——被拆掉的 `-0.0` 常量失去唯一使用者后就是被它收走的。
-5. **打印**：输出 `.mlir`，正例图更短，负例一个字节不许变。
+5. **打印**：输出 `.mlir`，正例图更短，负例一个算子都不许少——注意判据不是字节不变：注释行丢弃、SSA 名重编号、浮点改科学计数法等打印层"化妆"照常发生（§5.3 图 4 展开）。
 
-为什么这值得单独一天？因为"算子 × 常量"的化简是图优化的主力矿脉：上游 `arith`、`linalg`、Tosa 里几十条规则大半是这个形态。今天把常量匹配、属性读取、收益前提走通，Day 47 的常量折叠（把整个运算在编译期算掉）只是在这套匹配基础上再加一步"算出来"。
+为什么这值得单独一天？因为"算子 × 常量"的化简是图优化的主力矿脉：上游 `arith`、`linalg`、Tosa 里几十条规则大半是这个形态。今天把常量匹配、属性读取、收益前提走通；Day 47 的常量折叠（把整个运算在编译期算掉）在概念上延续这套判定——还是要读常量、判值、设护栏——机制上却换轨：它走 fold 钩子，fold 只负责"算出值"，拿不到 `PatternRewriter`，改图与物化新常量都由驱动代劳（当天教程展开）。
 
 ## 3. 核心概念：常量匹配、属性读取、IEEE 安全性与收益前提
 
@@ -80,21 +80,21 @@ return pred(attr.getSplatValue<llvm::APFloat>());  // ② 取出那个值，交�
 
 今天是全教程数学最较真的一节。**IEEE 754**（浮点算术标准）规定零有两个位模式：`+0.0` 和 `-0.0`。它们比较相等（`-0.0 == +0.0` 为真），但符号位可观察——最直接的观察口是除法：`1/(-0.0) = -inf`，`1/(+0.0) = +inf`。
 
-加法规则说：**同号零相加得同号零，异号零相加得 `+0.0`**。于是：
+加法规则说：**同号零相加得同号零，异号零相加得 `+0.0`**——唯一例外是 roundTowardNegative 舍入模式（异号零之和取 `-0.0`）；本节结论均按默认舍入 round-to-nearest 论证，这也是 mini 与上游 `arith` 的共同前提。于是：
 
 | 恒等式 | `x = -0.0` | `x = NaN` | `x = +Inf` | 结论 |
 |---|---|---|---|---|
 | `x + (+0.0)` | `+0.0`，**符号翻了** ✗ | NaN ✓ | +Inf ✓ | 不是恒等式 |
-| `x + (-0.0)` | `-0.0` ✓ | NaN ✓ | +Inf ✓ | **严格恒等** |
+| `x + (-0.0)` | `-0.0` ✓ | NaN ✓ | +Inf ✓ | **严格恒等**（默认舍入） |
 | `x * 1.0` | `-0.0` ✓ | NaN ✓ | +Inf ✓ | **严格恒等** |
 | `x * (+0.0)`（想重写成常量 0） | `-0.0` ✗ | NaN ✗ | **NaN** ✗ | 不是"等于 +0.0" |
 
-这张表不是抄书，是 `ieee_witness.py` 用 numpy 1.26.4 真算出来的（§5.5 有完整真实输出），其中两行值得盯住：
+这张表不是抄书，是 `ieee_witness.py` 用 numpy 1.26.4 真算出来的（§5.5 有真实输出节选），其中两行值得盯住：
 
 - 第一行：`(-0.0) + (+0.0) = +0.0`。如果 Pattern 天真地按计划原文匹配 `+0.0`，那么 x 恰好是 `-0.0` 时，重写后下游读到的值符号变了——`1/x` 从 `-inf` 变 `+inf`。§5.4 对照实验 B 会把判定器换成 `==` 比较，让这个错误真实发生给你看（负例失守，`mini.add` 计数从 2 变 1）。
-- 第二行：`x + (-0.0) = x` 对一切 x 成立——包括 `-0.0 + (-0.0) = -0.0`、NaN 原样返回、`+Inf + (-0.0) = +Inf`。所以安全版本常量必须写 **`-0.0`**。
+- 第二行：默认舍入下 `x + (-0.0) = x` 对一切 x 成立——包括 `-0.0 + (-0.0) = -0.0`、NaN 原样返回、`+Inf + (-0.0) = +Inf`，所以安全版本常量必须写 **`-0.0`**。"对一切 x"的边界要交代清楚：IEEE 754 规定异号零之和恰为零时取 `+0.0`，唯独 roundTowardNegative 取 `-0.0`——该模式下 `(+0.0) + (-0.0) = -0.0`，x=+0.0 是真实反例（本机用 C 的 `fesetround(FE_DOWNWARD)` 实测 signbit 确实翻转）。mini 不跟踪舍入模式，numpy 见证脚本也只能测默认舍入；上游 `arith.addf` 同样对 `-0.0` 无条件消除（§5.5 实测），这个前提与通行做法一致。
 
-类比时间：`+0.0` 像一块"见零翻正"的磁铁，`-0.0` 才是惰性的透明玻璃——穿过去什么都没变。对应到技术上是：加法的单位元在 IEEE 754 里**不是 `+0.0` 而是 `-0.0`**；乘法的单位元才是 `1.0`（且它没有任何符号坑，连 NaN、±Inf、±0.0 都原样通过）。这个边界也解释了上游的取舍：§5.5 的探针实测 `mlir-opt-18 -canonicalize` 对 `arith.addf %x, %cst(0.0)` **不消**、对 `arith.mulf %x, 1.0` **消**——上游和 mini 做了同一个数学决定。
+类比时间：`+0.0` 像一块"见零翻正"的磁铁，`-0.0` 才是惰性的透明玻璃——穿过去什么都没变。对应到技术上是：默认舍入下，加法的单位元在 IEEE 754 里**不是 `+0.0` 而是 `-0.0`**（roundTowardNegative 下角色恰好对调，正是上面那个例外）；乘法的单位元才是 `1.0`（乘 1.0 结果精确、不经舍入，任何舍入模式下都成立，且它没有任何符号坑，连 NaN、±Inf、±0.0 都原样通过）。这个边界也解释了上游的取舍：§5.5 的探针实测 `mlir-opt-18 -canonicalize` 对 `arith.addf %x, %cst(0.0)` **不消**、对 `arith.mulf %x, 1.0` **消**——上游和 mini 做了同一个数学决定。
 
 还有一个实现层的坑值得点名：判 `-0.0` 千万别写 `f == llvm::APFloat(-0.0)`。`APFloat` 的 `operator==` 走 IEEE 比较语义，`-0.0 == +0.0` 成立，`+0.0` 会被误放行。正确写法是自带的 `isNegZero()`（先判是零、再看符号位）；乘一版的 `isExactlyValue(1.0)` 则是逐位比较，没有这个歧义。判 NaN payload 的假设也声明在案：mini 不跟踪 NaN 的负载位，按"数值相等"判定恒等，与通用编译器通行做法一致。
 
@@ -147,7 +147,7 @@ Files .../day-045/code/mini/lib/CMakeLists.txt and .../day-046/.../CMakeLists.tx
 cd tutorials/week-007/day-046/code
 cmake -G Ninja -B /tmp/day046/build -S mini \
       -DCMAKE_BUILD_TYPE=Release -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir
-cmake --build /tmp/day046/build     # 首次约 1~3 分钟，17 个构建步
+cmake --build /tmp/day046/build     # 首次约 1~3 分钟，18 个构建步（ninja 报 [18/18]）
 ```
 
 ### 5.2 编写代码：Pattern 本体＋挂钩
@@ -160,7 +160,7 @@ let hasCanonicalizer = 1;   // tblgen 生成 static getCanonicalizationPatterns 
 // Mini_MulOp 里：同款一行
 ```
 
-`lib/AlgebraicSimplification.cpp` 的关键实现（完整 172 行见代码目录，注释即讲解）：
+`lib/AlgebraicSimplification.cpp` 的关键实现（完整 178 行见代码目录，注释即讲解）：
 
 ```cpp
 // 三连问的前两问＋第三问的入口：v 是不是"装着 pred 所指值"的常量
@@ -211,11 +211,11 @@ void mini::MulOp::getCanonicalizationPatterns(RewritePatternSet &results,
 }
 ```
 
-值得停在三个点上：其一，两条 Pattern 共用 `isSplatConstant`，判定器作为函数指针传入——常量匹配的骨架是公共资产，明天常量折叠还会再用它。其二，`getValue()` 的返回类型是 `DenseElementsAttr`，因为 `Mini_F32ElementsAttr`（`FloatElementsAttr<32>`）的 C++ 存储类型由 tblgen 翻译成它，不用再 cast。其三，`SimplifyMulOne` 与 `SimplifyAddNegZero` 的差异只有判定器和算子类型——这正是"Pattern 家族"的含义：学会一条，第二条的边际成本接近零。
+值得停在三个点上：其一，两条 Pattern 共用 `isSplatConstant`，判定器作为函数指针传入——"读常量、判值"这套判定思路是公共资产；不过要说清边界：明天 Day 47 的常量折叠换到 fold 钩子，常量值由驱动直接递进（`FoldAdaptor`），并不复用这个函数——概念延续，机制换轨。其二，`getValue()` 的返回类型是 `DenseElementsAttr`，因为 `Mini_F32ElementsAttr`（`FloatElementsAttr<32>`）的 C++ 存储类型由 tblgen 翻译成它，不用再 cast。其三，`SimplifyMulOne` 与 `SimplifyAddNegZero` 的差异只有判定器和算子类型——这正是"Pattern 家族"的含义：学会一条，第二条的边际成本接近零。
 
 ### 5.3 运行与观察：正例、负例、主线
 
-以下全部是本机真实执行结果（`bash run_all.sh` 一键重放，环境见文首）。先看正例`add_negzero_basic.mlir`：
+以下全部是本机真实执行结果（`bash run_all.sh` 一键重放，环境见文首；输出块内的行尾 `//` 注释为人工标注，工具本身不打印）。先看正例`add_negzero_basic.mlir`：
 
 ```bash
 /tmp/day046/build/bin/mini-opt -canonicalize add_negzero_basic.mlir
@@ -232,7 +232,7 @@ module {
 }
 ```
 
-输入里每个函数各有一个 `mini.add` 和一个 `mini.constant`，输出里两者全部消失——常量失去唯一使用者后被驱动顺带收走。`FileCheck` 校验 8 个探针全绿：
+输入里每个函数各有一个 `mini.add` 和一个 `mini.constant`，输出里两者全部消失——常量失去唯一使用者后被驱动顺带收走。`FileCheck` 校验 8 个探针全绿（下表前两列为脚本真实输出，第三列说明为人工注解）：
 
 ```text
 [add_negzero_basic.mlir]   FileCheck 通过 (rc=0)   正例：-0.0 两个方向都消
@@ -288,7 +288,7 @@ module {
 
 ![对照图：pipeline_bias_nonzero.mlir 的输入骨架与 -mini-infer-shape -canonicalize 实测输出逐行对照——add 因 bias 非零原样保留，但常量被搬到 matmul 之前、SSA 名全员重编号、dense 数值改印科学计数法；下排三张机制账单分别解释常量搬家（驱动装表时 OperationFolder 的登记动作，不是 Pattern 干的）、改名（打印器按顺序现编 SSA 名）、换装（科学计数法与 return 简写，纯 round-trip 也会发生）——三处都不改语义](images/04-output-reformat.svg)
 
-**图 4**：负例"原样保留"的可验证口径是**算子一个不少**，不是字节不变。左输入右输出逐行对照：bias 常量被搬到 matmul 之前、`%bias/%m/%r2` 重编号成 `%0/%1/%3`、`dense<[[-1.0, ...]]>` 印成科学计数法——下排三张账单说明这三处"化妆"都不改语义：常量搬家是驱动装填工作表时 OperationFolder 的登记动作（本机实测：没有任何 Pattern 点火的用例常量照样前移），改名与换装是打印器行为，纯 round-trip 也会发生。真正动语义的只有两处：`?x2` 细化成 `2x2`（Pass 的活）、双 relu 塌成单 relu（Pattern 的活）。所以判负例守没守住，用数算子（FileCheck / `grep -c mini.add`），不要逐字节 diff。
+**图 4**：负例"原样保留"的可验证口径是**算子一个不少**，不是字节不变。左输入右输出逐行对照：bias 常量被搬到 matmul 之前、`%bias/%m/%r1` 重编号成 `%0/%1/%3`、`dense<[[-1.0, ...]]>` 印成科学计数法——下排三张账单说明这三处"化妆"都不改语义：常量搬家是驱动装填工作表时 OperationFolder 的登记动作（本机实测：没有任何 Pattern 点火的用例常量照样前移），改名与换装是打印器行为，纯 round-trip 也会发生。真正动语义的只有两处：`?x2` 细化成 `2x2`（Pass 的活）、双 relu 塌成单 relu（Pattern 的活）。所以判负例守没守住，用数算子（FileCheck / `grep -c mini.add`），不要逐字节 diff。
 
 ### 5.4 对照实验：亲手弄坏两处，看负例怎么守住
 
@@ -318,7 +318,7 @@ rc=1
 
 ### 5.5 上游对照与 IEEE 见证
 
-同样的恒等式，上游 `mlir-opt-18 -canonicalize` 怎么处理？探针 `arith_probe.mlir`（标量版 f32/i32）的真实输出：
+同样的恒等式，上游 `mlir-opt-18 -canonicalize` 怎么处理？探针 `arith_probe.mlir`（标量版 f32/i32）的真实输出（行尾 `//` 注释为人工标注，`mlir-opt` 不打印注释）：
 
 ```mlir
 module {
@@ -412,7 +412,7 @@ module {
 
 - **原因**：Day 40 的 Verifier 对动态维**保守放行**（`?x3` 与 `2x3` 记 Same），所以"lhs 是 `?x3`、结果是 `2x3`"是合法 IR；但重写把 `2x3` 的结果换成了 `?x3` 的 x，`func.return` 的操作数立刻类型不符——**合法 IR 被重写成了非法 IR**。Verifier 放行的是"输入"，拦住的是"输出"，两道闸门管的是不同时刻。
 - **定位**：报错指向 `func.return` 而不是 add——重写点和使用点分离是这类错误的典型指纹；看到"类型不匹配"先查替换值与被替换值的结果类型。
-- **修复**：护栏留着，一行不许省。它挡的是"看得见、动不得"的合法 IR；想让这条 add 能被优化，正确做法是先跑 `-mini-infer-shape` 把 `?` 细化成数字（§5.3 主线实验 (b)），而不是拆安全带。
+- **修复**：护栏留着，一行不许省。它挡的是"看得见、动不得"的合法 IR。想优化这类 add，前提是先让 `?` 变成数字：`?` 来自算子结果（如 matmul 的 `?x2`）时，先跑 `-mini-infer-shape` 就能细化，§5.3 主线实验 (b) 正是这么救回的；但 `@guard` 的 `?` 长在**函数参数**上——shape 推导只细化算子的结果类型、不改参数（实测 `-mini-infer-shape -canonicalize` 后这条 add 原样保留），这种 add 在当前流水线里就是动不得，出路在更上层（改函数签名或调用方特化），而不是拆安全带。
 
 ### 错误 4：Pass 顺序摆错——优化静默丢失，不报任何错
 
@@ -453,8 +453,10 @@ module {
 
 ## 9. 一句话总结与明天预告
 
-今天给 mini 方言写下了第二、三条 RewritePattern：**问题**是图里"加零、乘一"的算子白占节点和带宽，但计划原文的 `Add(x, 0) → x` 在 IEEE 754 上根本不是恒等式（`x = -0.0` 时符号会翻，`1/x` 从 `-inf` 变 `+inf`）；**机制**是三连问＋一道护栏——常量匹配（`getDefiningOp<ConstantOp>`）、属性读取（`isSplat()`＋`isNegZero()`/`isExactlyValue(1.0)`）、类型护栏（`?x3` 换不动 `2x3`），全过才 `replaceAllUsesWith`＋`eraseOp`，安全版本因此定为 `Add(x, -0.0)` 和 `Mul(x, 1.0)`，`Mul(x, 0) → 0` 被数值与收益前提双重否决；**实践**只动了三处接缝（两个开关＋一个新 .cpp），mini-opt 一行不改；**验证**是 8 个正负例探针＋2 个主线用例 FileCheck 全绿＋两个"弄坏它"的对照实验（删护栏 rc=1、`==` 比较负例失守）＋上游 `arith` 同款取舍的佐证，外加最有工程价值的观察：`-mini-infer-shape` 与 `-canonicalize` 的顺序直接决定优化成败。
+今天给 mini 方言写下了第二、三条 RewritePattern：**问题**是图里"加零、乘一"的算子白占节点和带宽，但计划原文的 `Add(x, 0) → x` 在 IEEE 754 上根本不是恒等式（`x = -0.0` 时符号会翻，`1/x` 从 `-inf` 变 `+inf`）；**机制**是三连问＋一道护栏——常量匹配（`getDefiningOp<ConstantOp>`）、属性读取（`isSplat()`＋`isNegZero()`/`isExactlyValue(1.0)`）、类型护栏（`?x3` 换不动 `2x3`），全过才 `replaceAllUsesWith`＋`eraseOp`，安全版本因此定为 `Add(x, -0.0)` 和 `Mul(x, 1.0)`（加零版以默认舍入 round-to-nearest 为前提，§3.3），`Mul(x, 0) → 0` 被数值与收益前提双重否决；**实践**只动了三处接缝（两个开关＋一个新 .cpp），mini-opt 一行不改；**验证**是 8 个正负例探针＋2 个主线用例 FileCheck 全绿＋两个"弄坏它"的对照实验（删护栏 rc=1、`==` 比较负例失守）＋上游 `arith` 同款取舍的佐证，外加最有工程价值的观察：`-mini-infer-shape` 与 `-canonicalize` 的顺序直接决定优化成败。
 
-明天（Day 47）做常量折叠：今天的 `both_const` 练习里两个操作数都是常量时，我们只是"选中 lhs"完事；明天把结果**真的算出来**——`Folder` 与 `Canonicalization` 的关系、常量物化（凭空造新常量的合法场景）的限制、以及"过大 Tensor 不许在编译期展开"的开销边界。挂钩、判定器骨架全部复用，新东西只有一个"算"字。
+明天（Day 47）做常量折叠：今天的 `both_const` 练习里两个操作数都是常量时，我们只是"选中 lhs"完事；明天把结果**真的算出来**——`Folder` 与 `Canonicalization` 的关系、常量物化（凭空造新常量的合法场景）的限制、以及"过大 Tensor 不许在编译期展开"的开销边界。注意机制换了轨：开关换成 `hasFolder`，fold 只算值、常量物化由驱动完成；但"读常量、判值、设护栏"的判定思路原样延续，今天的三连问依然是明天的思考框架。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

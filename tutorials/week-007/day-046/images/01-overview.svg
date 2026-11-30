@@ -45,7 +45,7 @@
 <path d="M 663.0,286.0 L 667.8,277.2" fill="none" stroke="#a8772e" stroke-width="1.12" stroke-linecap="round"/>
 <path d="M 663.0,286.0 L 658.2,277.2" fill="none" stroke="#a8772e" stroke-width="1.12" stroke-linecap="round"/>
 <text x="663" y="302" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#a8772e" text-anchor="middle" font-weight="bold" font-style="">今天的两条 Pattern 藏在 mini.add / mini.mul 的钩子里，由 -canonicalize 驱动来收集——工具一行不改</text>
-<text x="60" y="336" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13" fill="#3b352d" text-anchor="start" font-weight="bold" font-style="">② Pattern 家族编年史：骨架一字未改，升级的只有“匹配”</text>
+<text x="60" y="336" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="13" fill="#3b352d" text-anchor="start" font-weight="bold" font-style="">② Pattern 家族编年史：45→46 骨架不变、升级的只有匹配；47 换 fold 轨（概念延续，机制换轨）</text>
 <path d="M 50.9,356.0 L 80.9,355.5 L 110.3,355.4 L 141.0,355.7 L 168.8,356.7 L 199.1,356.9 L 230.9,357.0 L 258.8,355.5 L 288.8,354.8 L 289.8,389.6 L 288.8,423.1 L 289.6,455.1 L 290.3,489.2 L 289.6,523.8 L 290.2,555.7 L 260.1,557.1 L 229.1,556.5 L 201.2,556.4 L 169.0,556.8 L 140.1,555.2 L 110.5,557.0 L 80.6,557.2 L 49.1,557.3 L 50.9,522.3 L 50.1,490.2 L 50.7,456.0 L 49.2,422.7 L 51.1,390.3 L 50.9,356.0" fill="#f3f6f0" stroke="#7d9b6a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="170" y="378" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="12" fill="#7d9b6a" text-anchor="middle" font-weight="bold" font-style="">Day 45</text>
 <text x="170" y="396" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#3b352d" text-anchor="middle" font-weight="bold" font-style="">SimplifyDoubleRelu</text>
@@ -83,7 +83,7 @@
 <text x="744" y="464" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">对“常量碰常量”动手；</text>
 <text x="744" y="478" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">今天只处理“常量碰变量”</text>
 <text x="744" y="506" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">今天拦下的 type_guard，</text>
-<text x="744" y="520" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">Fold 接手后能救回一半</text>
+<text x="744" y="520" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">Fold 也救不了——lhs 非常量</text>
 <path d="M 870.0,456.0 Q 881.0,456.0 892.0,456.0" fill="none" stroke="#6b6357" stroke-width="1.8" stroke-linecap="round"/>
 <path d="M 892.0,456.0 L 883.2,451.2" fill="none" stroke="#6b6357" stroke-width="1.44" stroke-linecap="round"/>
 <path d="M 892.0,456.0 L 883.2,460.8" fill="none" stroke="#6b6357" stroke-width="1.44" stroke-linecap="round"/>
@@ -92,7 +92,7 @@
 <text x="998" y="402" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#84796a" text-anchor="middle" font-weight="bold" font-style="">组合管线与不动点</text>
 <text x="998" y="426" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9.5" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">多轮迭代到稳定 IR；</text>
 <text x="998" y="440" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9.5" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">Pass 顺序不再是运气</text>
-<text x="998" y="464" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">今天 5.4 节实测：顺序</text>
+<text x="998" y="464" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">今天 5.3 节实测：顺序</text>
 <text x="998" y="478" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">一换、优化就丢——</text>
 <text x="998" y="492" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">这个坑就是那天的入口</text>
 <text x="998" y="518" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal" font-style="">Folding/CSE/化简各自</text>

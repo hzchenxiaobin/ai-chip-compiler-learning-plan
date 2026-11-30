@@ -284,7 +284,7 @@ def fig1() -> None:
     # ---- 底部徽标 ----
     badges = [("主实验 25/25", GREEN), ("验收测试 16/16", GREEN),
               ("产出：对照表＋收益公式＋扫描数据", ORANGE),
-              ("4 张图全部真实数字", BLUE)]
+              ("5 张图全部真实数字", BLUE)]
     bx3 = 40
     for s, c in badges:
         b.append(badge(bx3, 748, s, c))
@@ -474,7 +474,7 @@ def fig3() -> None:
     # ---- 上：四条堆叠条形图 ----
     b.append(panel_title(40, 96, "四种执行计划的 DRAM 流量（144 B 满量程）",
                          BLUE))
-    bar_x, bar_w_full = 210, 880
+    bar_x, bar_w_full = 210, 840
     plans = [
         ("P0 不融合", "3 kernel", 144, 64, "—", "—"),
         ("P1 MatMul|FusedAddReLU", "2 kernel", 112, 32, "32 B", "22.2%"),

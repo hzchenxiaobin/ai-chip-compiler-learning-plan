@@ -7,9 +7,9 @@
 
 ## 1. 今天解决什么问题？
 
-Day 38 给 `mini.add` / `mini.relu` 挂的 `SameOperandsAndResultType` trait（"三个类型必须字面相等"的通用约束）留下了两个实测痛点：
+Day 38 给 `mini.add` / `mini.relu` 挂的 `SameOperandsAndResultType` trait（"同类算子的操作数与结果类型保持一致"的通用约束）留下了两个实测痛点：
 
-**痛点一：误拒合法 IR。** 动态维度写成 `?x3 + 2x3 -> 2x3` 是合法的"细化"（refinement）IR——`?` 的意思是"这个维运行期才知道"，而 `2x3` 的结果声明比 `?x3` 更具体，这在语义上完全成立。但 trait 只认字面相等。拿 Day 39 构建的 mini-opt 实测（5.3 节有完整命令），这条 IR 被拒：
+**痛点一：误拒合法 IR。** 动态维度写成 `?x3 + 2x3 -> 2x3` 是合法的"细化"（refinement）IR——`?` 的意思是"这个维运行期才知道"，而 `2x3` 的结果声明比 `?x3` 更具体，这在语义上完全成立。但 trait 版把它拦下了，而且真正拦下它的不是 trait 本体的"同类"检查（那一步用的是"维相等或一方为动态就算兼容"，对这条 IR 反而放行），而是这个 ODS trait 在 MLIR 18 里**自动附带**的结果类型推断接口：推断规则是"照抄第一个操作数的类型"（得到 `?x3`），再拿**字面相等**和声明的结果类型对答案——`?x3` ≠ `2x3`，于是在推断环节就被拒。拿 Day 39 构建的 mini-opt 实测（那套 trait 版工程要按 Day 39 教程 5.3 节的命令重建；本目录 `code/run_all.sh` 第 7 步在 `/tmp/day039/build` 还在时提供一键对照），这条 IR 被拒：
 
 ```text
 error: 'mini.add' op inferred type(s) 'tensor<?x3xf32>' are incompatible with
@@ -89,7 +89,7 @@ ODS 约束（TableGen 里的 `Mini_F32Tensor`）和手写 `verify()` 是两道�
 - **手写 verify() 管"语法之外的语义"**：shape 之间的关系。
 - **执行顺序**：TableGen 生成的 `verifyInvariantsImpl` 先跑完 ODS 约束，**然后**才调用我们的 `verify()`。所以在 AddVerifier.cpp 里可以放心地 `llvm::cast<RankedTensorType>`——能走到这里，类型必然过关。
 
-这也是为什么 trait 必须摘干净：trait 的检查同样在 `verifyInvariantsImpl` 里、排在 `verify()` 之前。trait 不摘，我们写的报错就是死代码。
+这也是为什么 trait 必须摘干净：trait 本体的检查排在 `verify()` 之前执行，但**不在** `verifyInvariantsImpl` 的函数体里——那里只有 ODS 约束循环（去生成代码 `MiniOps.cpp.inc` 里核对时别找错地方）；它住在 `verifyInvariants` 执行序列的 trait 清单中，正好夹在 `verifyInvariantsImpl` 和我们的 `verify()` 之间。trait 不摘，我们写的报错就是死代码。
 
 ## 4. 图解核心机制：classifyShapePair 怎么判
 
@@ -142,7 +142,8 @@ code/
 ```tablegen
 def Mini_AddOp : Mini_Op<"add", [Pure]> {
     // 第 38 天这里是 [Pure, SameOperandsAndResultType]
-    // —— trait 的检查在 verifyInvariantsImpl 里先于 verify() 执行，
+    // —— trait 本体的检查在 verifyInvariants 的 trait 清单里、先于 verify() 执行
+    //    （不在 verifyInvariantsImpl 的函数体里），
     //    只要 trait 还在，我们自己的 shape 报错就永远轮不到出场。
     let hasVerifier = 1;
 
@@ -152,7 +153,7 @@ def Mini_AddOp : Mini_Op<"add", [Pure]> {
 }
 ```
 
-`Mini_ReluOp` 同样处理。另有一个容易忽略的收尾：第 38 天为 `SameOperandsAndResultType` include 过 `mlir/Interfaces/InferTypeOpInterface.td`，摘掉 trait 后这个 include 没有别的用户了，一并移除——留着也能编过，只是骗人。
+`Mini_ReluOp` 同样处理。摘 trait 其实是**三处联动**：除了 `.td` 里的 trait 列表，还有两处收尾容易漏。其一，第 38 天为 `SameOperandsAndResultType` include 过 `mlir/Interfaces/InferTypeOpInterface.td`，摘掉 trait 后这个 include 没有别的用户了，一并移除——留着也能编过，只是骗人。其二，`include/mini/Ops.h` 里原来 include 的 `mlir/Interfaces/InferTypeOpInterface.h` 也跟着失去用户，直接删却会在 `MiniOps.cpp.inc` 报 `incomplete type 'mlir::Builder'`——原来它一直顺手（传递地）提供着 `mini.constant` 属性代码需要的 `Builders.h`；正确做法是把真正需要的 `mlir/IR/Builders.h` 摆到明面上。这处改动的完整经过记录在 `Ops.h` 的文件头注释里，diff 自己的 Day 39 工程时可以对照。
 
 **第二步：ShapeRelation.h——三分类裁判。** 这是今天的核心，完整给出（约 70 行，去掉了文件头注释，注释版见 `code/mini/lib/ShapeRelation.h`）：
 
@@ -214,7 +215,7 @@ inline mlir::LogicalResult verifyElementwiseOperands(
 } // namespace mini
 ```
 
-三个值得停留的细节：`emitOpError` 自动带上位置和 `'mini.add' op` 前缀；`isDynamic(x)` 就是判 `x < 0`（`?` 在 MLIR 里编码为负数，通常是 -1，用官方 API 不硬编码）；`llvm_unreachable` 兜住 switch 全覆盖，编译器和我们都不留侥幸。
+三个值得停留的细节：`emitOpError` 自动带上位置和 `'mini.add' op` 前缀；`isDynamic(x)` 判的是 `x == ShapedType::kDynamic`——`kDynamic` 定义为 `INT64_MIN`（一个巨大的负数），`?` 维在 MLIR 里就存成它，注意这**不是** PyTorch/ONNX 那种"用 -1 当动态维"的惯例，`-1`、`-2` 这类普通负数既不表示动态维、也不会被判成动态维（`Day 39` 的 `MatmulVerifier.cpp` 注释里那个"巨大的负数"说的就是它）；所以别自己写 `x < 0` 之类的判断，用官方 API 才不会把 `-2` 误判成 `?`；`llvm_unreachable` 兜住 switch 全覆盖，编译器和我们都不留侥幸。
 
 **第三步：AddVerifier.cpp——两条规则。** 完整文件（注释版见 `code/mini/lib/AddVerifier.cpp`）：
 
@@ -273,9 +274,9 @@ cmake --build /tmp/day040/build
 -- Configuring done
 -- Generating done
 -- Build files have been written to: /tmp/day040/build
-[1/13] Building MiniOpsDialect.h.inc...
+[1/13] Building MiniOpsDialect.cpp.inc...
 [6/13] Building MiniOps.h.inc...
-[10/10] Linking CXX executable bin/mini-opt
+[13/13] Linking CXX executable bin/mini-opt
 ```
 
 然后用 `mini-opt <file>` 逐个跑测试（`run_all.sh` 可一键重放全部）。**以下 rc 全部来自本机真实执行**，口径：`mini-opt <file> >/dev/null 2>&1; echo rc=$?`。
@@ -381,7 +382,7 @@ MLIR 的 `add_mlir_dialect_library` 沿用 LLVM 构建系统的规矩：目录�
 ## 6. 常见错误与排查
 
 **错误 1：trait 没摘干净，手写报错从来不出场。**
-现象：`mini-opt add_broadcast_bias.mlir` 报的还是 trait 那句 `requires the same type for all operands and results`，自己写的 "would broadcast" 一字不见。原因：trait 的检查在 `verifyInvariantsImpl` 里先于 `verify()` 执行，它先失败就先返回。定位：看 `MiniOps.td` 里 `Mini_AddOp` / `Mini_ReluOp` 的 trait 列表。修复：把 `SameOperandsAndResultType` 从列表里删掉，顺手清掉只为它 include 的 `InferTypeOpInterface.td`。
+现象：`mini-opt add_broadcast_bias.mlir` 报的还是 trait 那句 `requires the same type for all operands and results`，自己写的 "would broadcast" 一字不见。原因：trait 本体的检查在 `verifyInvariants` 执行序列的 trait 清单里先于 `verify()` 执行（位置在 `verifyInvariantsImpl` 之后），它先失败就先返回。定位：看 `MiniOps.td` 里 `Mini_AddOp` / `Mini_ReluOp` 的 trait 列表。修复：把 `SameOperandsAndResultType` 从列表里删掉，顺手清掉只为它 include 的 `InferTypeOpInterface.td`；这层联动还会波及 `Ops.h` 的 include（见 5.2 的收尾说明）。
 
 **错误 2：只查了操作数，忘了查结果。**
 现象：`add_bad_result.mlir`（操作数 `2x2 + 2x2`、结果写成 `2x3`）意外 rc=0 放行。原因：`verifyElementwiseOperands` 只覆盖规则 1，规则 2（结果与操作数一致）没写。定位：在 AddVerifier.cpp 里找 `classifyShapePair(lhs, res)`——没有就是漏了。修复：补上规则 2 的检查（本文 5.2 第三步的第二个 if）。`relu_broadcast_result.mlir`（`2x3 -> 1x3`）同理照妖 relu 版。
@@ -422,8 +423,9 @@ MLIR 的 `add_mlir_dialect_library` 沿用 LLVM 构建系统的规矩：目录�
 
 ## 9. 一句话总结与明天预告
 
-今天的问题：trait 只会"字面相等"，误拒合法的动态细化 IR，报错也说不清病因。机制：`classifyShapePair` 用右对齐、缺位补 1、`?` 保守跳过的四问流程，把两个 shape 的关系分成 Same（放行）、BroadcastOnly（拒绝但给出路）、Mismatch（永久拒绝）三类。实践：摘 trait、开 `hasVerifier`、写两条 `verify()`，13 个测试全部真实通过，回归无伤。验证：三个"故意改坏"实验（秩初始化、对齐方向、CMake 登记）都真实复现并归位。
+今天的问题：trait 版按"照抄第一个操作数"的推断结果拿字面相等对答案，误拒合法的动态细化 IR，报错也说不清病因。机制：`classifyShapePair` 用右对齐、缺位补 1、`?` 保守跳过的四问流程，把两个 shape 的关系分成 Same（放行）、BroadcastOnly（拒绝但给出路）、Mismatch（永久拒绝）三类。实践：摘 trait、开 `hasVerifier`、写两条 `verify()`，13 个测试全部真实通过，回归无伤。验证：三个"故意改坏"实验（秩初始化、对齐方向、CMake 登记）都真实复现并归位。
 
 明天（Day 41）：构造第一张端到端 mini IR——今天的 `pipeline_regression.mlir` 已经把 `MatMul -> Add -> Relu` 的骨架完整跑通，明天我们让它成为正式示例，并打通 pass 注册与命令行加载自定义 dialect 的最后一环。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

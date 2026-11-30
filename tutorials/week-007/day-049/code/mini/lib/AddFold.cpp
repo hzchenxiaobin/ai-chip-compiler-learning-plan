@@ -99,12 +99,13 @@ OpFoldResult mini::AddOp::fold(mini::AddOp::FoldAdaptor adaptor) {
   // 得 NaN、(-0.0) + (+0.0) 得 +0.0——APFloat 按标准处理，fold
   // 出来的就是运行期会算出的同一个位模式（教程 5.5 节有实测见证）。
   //
-  // 第 49 天（第 7 周复盘）修复：原稿用的 lhs.begin<APFloat>() /
-  // end<APFloat>() 在 MLIR 18 的 DenseElementsAttr 上不存在
-  //（error: has no member named 'begin'），这是第 47 天代码从未
-  // 真实编译过留下的坑。正确 API 是 getValues<APFloat>()——它返回
-  // 一对 value_begin/value_end 组成的 range；两个属性元素数相同
-  // （类型护栏已保证），用 zip_equal 逐对配位。
+  // 第 49 天（第 7 周复盘）规范化：配对遍历从 llvm::zip 收紧为
+  // llvm::zip_equal。getValues<APFloat>() 返回一对 value_begin /
+  // value_end 组成的 range（MLIR 18 的 DenseElementsAttr 没有
+  // begin<T>()/end<T>() 这对模板 API）；两个属性的元素数已由上面的
+  // 类型护栏保证相同，zip 在等长前提下同样正确，zip_equal 则把
+  // "两区间必须等长"写成显式约束——迭代开始前有运行期断言把关
+  // （仅开启断言的构建生效，Release 下等长仍由类型护栏兜底）。
   SmallVector<llvm::APFloat, 16> sum;
   sum.reserve(lhs.getNumElements());
   for (auto [l, r] : llvm::zip_equal(lhs.getValues<llvm::APFloat>(),

@@ -457,15 +457,15 @@ def img3():
 def img4():
     W, H = 1240, 800
     p = [header(W, H,
-                "对照实验：同一句 reshape(6)，连续视图零拷贝，非连续视图静默拷贝",
-                "上：A.reshape(6) 只是元信息（True）｜中：T.reshape(6) 必须搬家（False）｜下：MLIR 侧把同一份元数据折成常数")]
+                 "对照实验：同一句 reshape(6)，零拷贝与否取决于读序能否写成元信息",
+                 "上：A.reshape(6) 读序＝物理顺序 → 只换元信息（True）｜中：T.reshape(6) 读序写不成元信息 → 搬新数组（False）｜下：MLIR 侧把同一份元数据折成常数")]
 
     cw_, ch_ = 54, 56
     y0 = 96
 
     # ---- 左：A.reshape(6) —— 视图 ----
     p.append(sketch_rect(52, y0, 548, 250, TINT["blue"], BLUE, 2.4, 5))
-    p.append(txt(70, y0 + 26, "A.reshape(6)：A 是连续的 → 只是元信息", 13.5,
+    p.append(txt(70, y0 + 26, "A.reshape(6)：读序＝物理顺序 → 只换元信息", 13.5,
                  BLUE, bold=True))
     b, _ = badge(70, y0 + 38, "np.shares_memory(result, store) = True", BLUE)
     p.append(b)
@@ -484,7 +484,7 @@ def img4():
     x2 = 636
     p.append(sketch_rect(x2, y0, 548, 250, TINT["orange"], ORANGE, 2.4, 5))
     p.append(txt(x2 + 18, y0 + 26,
-                 "T.reshape(6)：T 不连续 → 必须拷贝出新数组", 13.5, ORANGE,
+                 "T.reshape(6)：读序写不成元信息 → 拷贝出新数组", 13.5, ORANGE,
                  bold=True))
     b, _ = badge(x2 + 18, y0 + 38, "np.shares_memory(result, store) = False", RED)
     p.append(b)
@@ -543,8 +543,9 @@ def img4():
                  "两张图说的是同一件事：布局是「元数据」，可以零成本查看、零成本置换；"
                  "但一旦要求「换一种连续」，就要动真格搬数据", 13, RED, bold=True))
     p.append(txt(52, oy + 182,
-                 "提前给 Day 59 埋钩子：Reshape 的合法性检查，本质就是判断「能不能只改元信息不搬家」",
-                 11.5, MUTED))
+                  "提前给 Day 59 埋钩子：Reshape 的合法性检查，本质就是判断「能不能只改元信息不搬家」"
+                  "——判据不是「输入连不连续」",
+                  11.5, MUTED))
     p.append("</svg>")
     (OUT / "04-reshape-view-or-copy.svg").write_text("\n".join(p),
                                                     encoding="utf-8")

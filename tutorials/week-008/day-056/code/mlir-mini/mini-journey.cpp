@@ -9,7 +9,7 @@
 //   站 1  验证      parse + verify（第 39/40/55 天的 Verifier 规则）
 //   站 2  Shape 推导 matmul 结果 ? 维细化 + 类型跟随传播 + 签名细化
 //                    （第 43/44 天规则的最小复刻）
-//   站 3  折叠      fold 钩子（第 47 天）+ 死常量收尾（第 25 天 DCE）
+//   站 3  折叠      fold 钩子（第 47 天）；死常量由驱动顺手收走
 //   站 4  融合      P1/P2/P51g/P3 让位版 + 类型闸门 + ? 护栏
 //                    （第 51~55 天收敛的最终形态 Pattern 集）
 //
@@ -186,9 +186,11 @@ static void inferShapes(ModuleOp mod, int &nRefined, int &nPropagated) {
 // ============ 站 3：折叠（fold 钩子 + 死常量收尾） ============
 
 // fold 住在算子钩子里（MiniDialect.cpp 的 AddOp::fold / ConstantOp::fold，
-// 第 47 天口径）；Pattern 集只挂「擦除无使用者的 mini.constant」——
-// fold 造出新常量后，失去使用者的旧常量由它收走（第 25 天 DCE 的
-// 常量特例）。分工：fold 只算值，DCE 收尸，驱动排班。
+// 第 47 天口径）。失去使用者的旧常量不需要专人收尸：MLIR 18 的贪心驱动
+// 从工作列表弹出算子时会先判 isOpTriviallyDead（无使用者且无内存副作用，
+// mini.constant 是 Pure），当场擦除——实测删掉下面这个 Pattern，四个用例
+// 输出逐字节不变。保留它是显式的冗余保险：将来换驱动配置时兜底。
+// 分工：fold 只算值，物化与收尸都是驱动的活。
 struct EraseDeadConstantPattern : OpRewritePattern<mini::ConstantOp> {
   using OpRewritePattern<mini::ConstantOp>::OpRewritePattern;
   LogicalResult matchAndRewrite(mini::ConstantOp c,
@@ -213,8 +215,10 @@ static bool allF32(ArrayRef<Value> vals) {
 }
 
 // ? 护栏（第 56 天，第 46/49 天类型护栏口径在融合场景的延续）：
-// 乘积/加法结果类型含 ? 时拒绝融合——把 ?x2 的结果顶替进融合产物，
-// 使用者类型对不上；重写被护栏拦下时，缺的不是遍数，是类型信息。
+// 乘积/加法结果类型含 ? 时拒绝融合。理由不是类型系统会拒绝（拆掉护栏
+// 实测：P3 能融、verify 复查也通过），而是四站顺序里推导站在融合之前，
+// 走到融合仍是 ? 说明信息没到位，融了就把 ? 永久冻进融合产物、之后
+// 没人再细化。重写被护栏拦下时，缺的不是遍数，是类型信息。
 static bool hasStaticTensorShape(Value v) {
   auto t = v.getType().dyn_cast<RankedTensorType>();
   return t && t.hasStaticShape();
@@ -416,7 +420,7 @@ struct FuseMatmulBiasReluDirectPattern : OpRewritePattern<mini::AddOp> {
     rewriter.eraseOp(add);
     rewriter.eraseOp(mm);
     llvm::errs() << "  [P3] 匹配 MatMul + Add -> fused_matmul_bias"
-                    "（%s 还有别的使用者时不吸收 Relu）\n";
+                    "（加法结果还有别的使用者时不吸收 Relu）\n";
     return success();
   }
 };

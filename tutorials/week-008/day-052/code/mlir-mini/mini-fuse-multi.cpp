@@ -149,7 +149,9 @@ int main(int argc, char **argv) {
 
   FrozenRewritePatternSet frozen(std::move(patterns));
   module->walk([&](func::FuncOp fn) {
-    applyPatternsAndFoldGreedily(fn, frozen, GreedyRewriteConfig());
+    // LogicalResult 带 [[nodiscard]]：必须消费——未收敛（没到不动点）要说出口
+    if (failed(applyPatternsAndFoldGreedily(fn, frozen, GreedyRewriteConfig())))
+      llvm::errs() << "警告: 贪心改写未收敛（Pattern 仍在命中，已到迭代上限）\n";
   });
 
   if (failed(verify(module.get()))) {

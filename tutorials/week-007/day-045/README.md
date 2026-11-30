@@ -2,7 +2,7 @@
 
 > **今日目标**：完成本教程后，你能把 `relu(relu(x)) == relu(x)` 这条数学恒等式写成 mini 方言的第一个 RewritePattern（`lib/ReluCanonicalization.cpp`），挂进 `-canonicalize` 现成驱动；能用 6 个 FileCheck 探针区分"塌缩"、"原样保留"和"驱动白送 DCE"；能解释 Pattern 与驱动的分工，并修复三类亲手复现过的真实错误（段错误、静默 UB、编译期挂钩缺失）。
 > **预计时间**：学习 40 分钟＋实践 40 分钟
-> **前置准备**：Day 41～44 的 mini 方言工程（`tutorials/week-007/day-044/code/mini` 基础上新增今天两处改动）、LLVM/MLIR 18.1.8（含 `MLIRConfig.cmake`）、CMake 3.20+ 与 Ninja、FileCheck（`/usr/lib/llvm-18/bin/FileCheck`）。实测环境：Ubuntu 20.04.5 LTS（aarch64）、gcc 9.4.0、cmake 3.20.5、ninja 1.10.0。
+> **前置准备**：Day 41～44 的 mini 方言工程（`tutorials/week-007/day-044/code/mini` 基础上新增今天三处接缝改动，见 §5.1）、LLVM/MLIR 18.1.8（含 `MLIRConfig.cmake`）、CMake 3.20+ 与 Ninja、FileCheck（`/usr/lib/llvm-18/bin/FileCheck`）。实测环境：Ubuntu 20.04.5 LTS（aarch64）、gcc 9.4.0、cmake 3.20.5、ninja 1.10.0。
 > **今日产出**：`lib/ReluCanonicalization.cpp`（Pattern 本体＋挂钩）、6 个带 FileCheck 的 `.mlir` 探针、3 组错误复现的真实终端记录。
 
 ## 1. 今天解决什么问题？
@@ -36,7 +36,7 @@ Day 44 结束时，mini-opt 已经能跑 Pass 流水线：解析、验证、`-mi
 4. **`-canonicalize`（今天）**：驱动对每个已注册算子调用 `getCanonicalizationPatterns` 收集 Pattern，用贪婪工作表迭代到不动点——今天的 `SimplifyDoubleRelu` 从这里进 IR。
 5. **打印**：输出 `.mlir`，比输入少一个 relu。
 
-为什么今天值得单独一天？因为 Pattern 重写是 MLIR 图优化的**基本工作单位**——上游的 `arith`、`linalg`、Tosa 等方言的几十条化简规则全是这个套路。今天用一条规则把"Pattern 本体 / 挂钩 / 驱动"三层关系走通，Day 46（`Add(x, 0) → x`）和 Day 47（常量折叠）只是往同一个入口里加新规则。
+为什么今天值得单独一天？因为 Pattern 重写是 MLIR 图优化的**基本工作单位**——上游的 `linalg`、Tosa 等方言各有几十条 RewritePattern，但它并不是唯一的路：`arith` 方言里走 fold 钩子的算子（本机 18.1.8 的 `ArithOps.td` 里 `hasFolder = 1` 有 49 处）比走 canonicalizer 挂钩的（19 处）还多。今天用一条规则把"Pattern 本体 / 挂钩 / 驱动"三层关系走通；Day 46（`Add(x, 0) → x`）往同一个入口加新规则，Day 47 的常量折叠则换到 fold 钩子那条入口（§3.3 引用的头文件原文里的 "folding" 就是它）。
 
 ## 3. 核心概念：Pattern、Rewriter、驱动
 
@@ -112,7 +112,7 @@ void mini::ReluOp::getCanonicalizationPatterns(RewritePatternSet &results,
 
 ### 5.1 准备文件
 
-在 Day 44 的 mini 工程上，今天只有**三处接缝**（无一处碰 mini-opt）：
+在 Day 44 的 mini 工程上，今天只有**三处接缝**（无一处碰 mini-opt；另有 `ShapeInferencePass.cpp` 里一处纯注释改写，代码一字未动）：
 
 ```text
 tutorials/week-007/day-045/code/
@@ -159,7 +159,7 @@ rewriter.replaceAllUsesWith(outer.getRes(), inner.getRes());
 
 `multi_user` 探针里 `%r2` 同时被 `mini.add` 和 `func.return` 使用。`replaceAllUsesWith` 遍历**所有**使用者改边；如果你手写循环只改了一部分，剩下的使用者就指着一个即将被擦除的值——错误立即暴露。
 
-**③ 挂钩为什么一行就够**（第 96～99 行）：`results.add<SimplifyDoubleRelu>(context)` 把 Pattern 注册进驱动发来的集合。Day 46 的 `Add(x, 0) → x` 会给 `mini.add` 加同样的挂钩，Day 47 的常量折叠走 `mini.constant`——**每条规则挂在自己的算子上**，驱动收集时自然拼成完整规则库。
+**③ 挂钩为什么一行就够**（第 96～99 行）：`results.add<SimplifyDoubleRelu>(context)` 把 Pattern 注册进驱动发来的集合。Day 46 的 `Add(x, 0) → x` 会给 `mini.add` 加同样的挂钩——**每条 Pattern 挂在自己的算子上**，驱动收集时自然拼成完整规则库；Day 47 的常量折叠则是另一条入口：`hasFolder` 的 fold 钩子由驱动在工作表里逐个 op 直接调用，不进这个收集流程。
 
 ### 5.3 运行与观察：六个探针
 
@@ -206,21 +206,21 @@ module {
 $ mini-opt pipeline_dynamic.mlir -mini-infer-shape -canonicalize
 module {
   func.func @pipeline(%arg0: tensor<2x3xf32>, %arg1: tensor<3x2xf32>, %arg2: tensor<2x2xf32>) -> tensor<2x2xf32> {
-    %0 = mini.matmul %arg0, %arg1 : tensor<2x3xf32>, tensor<3x2xf32> -> tensor<2x2xf32>   // ?x2 → 2x2
+    %0 = mini.matmul %arg0, %arg1 : tensor<2x3xf32>, tensor<3x2xf32> -> tensor<2x2xf32>
     %1 = mini.add %0, %arg2 : tensor<2x2xf32>, tensor<2x2xf32> -> tensor<2x2xf32>
-    %2 = mini.relu %1 : tensor<2x2xf32> -> tensor<2x2xf32>                                 // 两层 → 一层
+    %2 = mini.relu %1 : tensor<2x2xf32> -> tensor<2x2xf32>
     return %2 : tensor<2x2xf32>
   }
 }
 ```
 
-Day 44 的 shape 细化和今天的 relu 塌缩接进了同一条流水线，各管各的。（只跑 `-canonicalize` 不跑 `-mini-infer-shape` 会怎样？§6 错误 4 有真实记录。）
+输出块是真实输出原样照录（不带任何注释）。对照输入能看到两处变化：`mini.matmul` 的结果类型从 `?x2` 细化成 `2x2`（Day 44 的 `-mini-infer-shape` 干的），两层 relu 塌缩成一层（今天的 Pattern 干的）——Day 44 的 shape 细化和今天的 relu 塌缩接进了同一条流水线，各管各的。（只跑 `-canonicalize` 不跑 `-mini-infer-shape` 会怎样？§6 错误 4 有真实记录。）
 
 FileCheck 汇总（`mini-opt <探针>.mlir -canonicalize | FileCheck <探针>.mlir`，探针 6 用 `-mini-infer-shape -canonicalize`）：**6/6 全部 PASS，rc=0**。
 
 ![六个探针的真实输出结果：三张绿卡是正例塌缩，两张蓝卡是负例保留与 DCE，一张橙卡是组合流水线；底部是 count-ops 的 4→3 对照](images/03-results.svg)
 
-**图 4**：六张卡对应上面六个探针的实测结论；底部那条 count-ops 对照值得单独看——同一条命令只交换 Pass 顺序，`mini.relu` 计数从 2 变 1，这是"IR 真的变小了"的机器可读证据：
+**图 4**：六张卡对应上面六个探针的实测结论；底部那条 count-ops 对照值得单独看——同一输入，第二条命令在计数前多跑了 `-canonicalize`（若把顺序换成 `-mini-count-ops -canonicalize`，计数发生在塌缩之前，仍是 4），`mini.relu` 计数从 2 变 1，这是"IR 真的变小了"的机器可读证据：
 
 ```text
 $ mini-opt double_relu_basic.mlir -mini-count-ops
@@ -249,8 +249,8 @@ rewriter.replaceOp(outer, inner.getRes());   // 替换所有使用者 + 擦除 o
 
 - **现象**：把 `rewriter.replaceAllUsesWith(...)` 写成 `outer.getRes().replaceAllUsesWith(...)`、`rewriter.eraseOp(outer)` 写成 `outer.erase()`，构建通过，6 个探针 FileCheck **全部 PASS**，甚至 6 层 relu 链也正确塌缩、rc=0。看似没有任何问题。
 - **原因**：这是**未定义行为**，而未定义行为不保证崩溃。贪婪驱动的工作表里持有被 `erase()` 删除的 op 的指针，同时它的 Listener 没有收到任何通知——IR 已经变了，驱动的计划还是旧的。今天没崩只说明这块内存在这次运行里恰好没被复用。
-- **定位**：审自己的 `matchAndRewrite`：所有改 IR 的调用是不是都带 `rewriter.` 前缀？（`Value::replaceAllUsesWith` 和 `Operation::erase` 是 `PatternRewriter` 同名方法的"无通知版"，编译器不会替你区分。）
-- **修复**：一律走 `rewriter.replaceAllUsesWith` / `rewriter.eraseOp` / `rewriter.replaceOp`。带断言或 `MLIR_ENABLE_EXPENSIVE_CHECKS` 的构建能拦住这类问题，Release 构建只能靠纪律。
+- **定位**：审自己的 `matchAndRewrite`：所有改 IR 的调用是不是都带 `rewriter.` 前缀？（`Value::replaceAllUsesWith` 和 rewriter 的方法确实同名，走它就绕过了通知；`Operation::erase` 对应的 rewriter 方法叫 `eraseOp`——注意名字**并不同名**，少了 "Op" 两个字就绕开了通知，这个命名差异是 API 刻意留的记号，但编译器不会替你拦。）
+- **修复**：一律走 `rewriter.replaceAllUsesWith` / `rewriter.eraseOp` / `rewriter.replaceOp`。能拦住这类问题的是开了 `MLIR_ENABLE_EXPENSIVE_PATTERN_API_CHECKS` 的 MLIR 源码构建——它就是专门抓"绕过 rewriter 改 IR"的指纹检查（本机预编译 18.1.8 的 `mlir-config.h` 里这个宏是 0，没开；也不存在叫 `MLIR_ENABLE_EXPENSIVE_CHECKS` 的 MLIR 宏，那是 LLVM 侧管 LLVM IR 检查的另一套东西）——或配 ASAN 运行。普通断言构建拦不住：18.1.8 驱动源码里 `#ifndef NDEBUG` 守卫的防线只有"不许擦除 scope 区域父 op"一处，对绕过 rewriter 删普通 op 没有设防；Release 构建只能靠纪律。
 
 ### 错误 2：漏掉空检查——段错误
 
@@ -325,3 +325,4 @@ rewriter.replaceOp(outer, inner.getRes());   // 替换所有使用者 + 擦除 o
 明天（Day 46）写第二条规则：`Add(x, 0) → x`。新东西只有两个——常量匹配（操作数是不是 `mini.constant` 的 `0`）和属性读取（从 `ElementsAttr` 里把数读出来）；挂钩、驱动、FileCheck 套路全部复用今天这一套。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

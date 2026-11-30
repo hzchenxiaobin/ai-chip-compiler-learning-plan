@@ -16,11 +16,12 @@
 <text x="480" y="148" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9.6" fill="#3b352d" text-anchor="start" font-weight="normal">if (x.getType() !=</text>
 <text x="480" y="166" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9.6" fill="#3b352d" text-anchor="start" font-weight="normal">    mul.getRes().getType())</text>
 <text x="480" y="184" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="9.6" fill="#3b352d" text-anchor="start" font-weight="normal">  return failure();</text>
-<text x="480" y="212" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">把 2x2 的结果换成 ?x2 的值，</text>
-<text x="480" y="227" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">使用者的类型就对不上——</text>
-<text x="480" y="242" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">护栏拦的不是合法重写，</text>
-<text x="480" y="257" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">是信息不足的重写</text>
-<text x="480" y="286" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.2" fill="#84796a" text-anchor="middle" font-weight="normal">（第 46 天实测过的坑）</text>
+<text x="480" y="212" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">把 2x2 的结果换成 ?x2 的值：</text>
+<text x="480" y="227" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">使用者是 func.return（严格检查）</text>
+<text x="480" y="242" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">→ IR 非法（Day 46 实测的坑）；</text>
+<text x="480" y="257" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">使用者是 relu（宽容 Verifier）→</text>
+<text x="480" y="272" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.8" fill="#84796a" text-anchor="middle" font-weight="normal">合法但类型退化（删护栏实测）。</text>
+<text x="480" y="289" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="8.6" fill="#3b352d" text-anchor="middle" font-weight="normal">Pattern 只看局部，证明不了对谁都安全</text>
 <path d="M 300,170 Q 326.96433117558223,171.33475824011032 360,170" fill="none" stroke="#6b6357" stroke-width="1.8" stroke-linecap="round"/>
 <path d="M 360,170 L 352.2,174.5" fill="none" stroke="#6b6357" stroke-width="1.44" stroke-linecap="round"/>
 <path d="M 360,170 L 351.9,166.1" fill="none" stroke="#6b6357" stroke-width="1.44" stroke-linecap="round"/>

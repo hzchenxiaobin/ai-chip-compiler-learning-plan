@@ -33,7 +33,9 @@ MLIR 侧的真实事实（本机 LLVM 18.1.8 实测）：
   --canonicalize：IR 原样返回——linalg.transpose 没有注册这类
   canonicalization pattern。--convert-linalg-to-loops 后是 6 层循环、
   numel×2 次 load/store——「什么都没做」的转置对把数据搬了两遍。
-  这条优化在 stock 管道里不存在，要自己写——mini 的两个 Pattern
+  这条优化在 LLVM 18 的 stock 管道里不存在，要自己写（LLVM 19 起
+  stock 已为 tensor 形态加入转置链折叠 FoldTransposeWithTranspose；
+  本教程的 memref 链按源码分析不受影响）——mini 的两个 Pattern
   就是练习场。
 
 用法：python3 transpose_elim_lab.py   （在 code/ 目录下；输出另存 outputs/）
@@ -635,7 +637,7 @@ def main() -> int:
           all_ok)
 
     print("\n随机压力对拍（300 组随机链，秩 1..5、链长 1..5）：")
-    rand_ok, rand_ops = 0, 0
+    rand_ok, rand_ops, rand_init = 0, 0, 0
     for t in range(300):
         rank = rng.randint(1, 5)
         shape = tuple(rng.randint(1, 5) for _ in range(rank))
@@ -655,6 +657,7 @@ def main() -> int:
                                         "f32", pm))
             cur_shape = infer_transposed_shape(cur_shape, pm)
         g = MiniGraph(ops=ops_, returns=[ids[-1]], inputs={"%in": x})
+        rand_init += len(ops_)
         before = g.eval()
         run_passes(g, [
             ("P1 cancel_inverse_transpose", cancel_inverse_transpose),
@@ -666,8 +669,9 @@ def main() -> int:
             rand_ok += 1
     check(f"随机对拍 {rand_ok}/300：数值不变、Verifier 通过、op 数不增",
           rand_ok == 300)
-    print(f"  300 组共 {300 * 3} 个初始 op（平均链长 3），优化后剩 {rand_ops} 个"
-          f"（{rand_ops / 9:.1f}%）——消除与合并都在干活")
+    print(f"  300 组共 {rand_init} 个初始 op（平均链长 {rand_init / 300:.2f}），"
+          f"优化后剩 {rand_ops} 个（{rand_ops / rand_init:.1%}）"
+          "——消除与合并都在干活")
 
     # ---- 5. 方向反了的错误实现（2D 绿、3D 崩的真实现场） ----
     print("\n== 5. 错误实现现场：组合方向写成 q[p[i]]（2D 测试发现不了）==")

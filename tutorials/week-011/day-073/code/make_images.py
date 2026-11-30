@@ -18,7 +18,7 @@
   128×128 累加器恰满 64 KiB（epilogue 256 B 顶过线），256×256 溢 256 B，
   2048 不分块溢 16,515,328 B、兑现 50.8%；
   MM→MM：K1=64/256/1024/4096 兑现 100/100/37.5/9.4%，
-  净收益封顶 6 MiB = 2×16 行块×192 KiB；
+  净收益封顶 6 MiB = 2×16 行块×192 KiB（消费者输出 tile 固定 128×128）；
   指令增量 2/K：K=3 → 66.7%，K=64 → 3.1%。
 
 运行：python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
@@ -255,7 +255,7 @@ def fig1() -> None:
     b.append(txt(x + 14, y + 116, "  → ΔB 64 MiB 只兑现 50.8%；活集必须按 tile"
                  " 计，不随总量走", 11, RED, bold=True))
     b.append(txt(x + 14, y + 142, "MM→MM 融合：K1=1024 兑现 37.5%，净收益封顶"
-                 " 6 MiB = 2×16 行块×192 KiB", 11.5, INK))
+                 " 6 MiB = 2×16 行块×192 KiB（tile 128×128）", 11.5, INK))
     b.append(txt(x + 14, y + 162, "  → 装不下的部分两遍税照交：收益打折而不是"
                  "亏光", 11, RED, bold=True))
 
@@ -667,8 +667,8 @@ def fig4() -> None:
     # 净收益封顶注释卡
     b.append(sketch_rect(710, y1 - 10, 360, 58, fill=TINT["white"],
                          stroke=ORANGE, sw=2.0))
-    b.append(txt(890, y1 + 12, "净收益封顶 = 2×16 行块×192 KiB = 6 MiB", 11,
-                 ORANGE, anchor="middle", bold=True))
+    b.append(txt(890, y1 + 12, "净收益封顶 = 2×16 行块×192 KiB = 6 MiB"
+                 "（tile 128×128）", 11, ORANGE, anchor="middle", bold=True))
     b.append(txt(890, y1 + 32, "K1=1024 与 4096 都只净赚 6 MiB（检查 5c）",
                  10.5, INK, anchor="middle"))
 
@@ -681,7 +681,7 @@ def fig4() -> None:
           ("（tile 是资源侧的调节阀）", False)]),
         (414, 480, 352, 140, GREEN,
          [("净收益 ≤ 2×片上驻留×行块数", True),
-          ("K1→∞ 时封顶 6 MiB、兑现率→0", False),
+          ("K1→∞ 时（tile 128×128）封顶 6 MiB、兑现率→0", False),
           ("spill 的部分两遍税原样交回", False),
           ("（收益打折，不是亏光）", False)]),
         (788, 480, 352, 140, ORANGE,

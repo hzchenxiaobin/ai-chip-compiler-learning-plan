@@ -13,7 +13,8 @@
   MLIR 八连测：extf f32→f32 Verifier 拒（cast incompatible）、
   bitcast f32→f32 消除、truncf∘extf 保留 2 op（无浮点回环折叠）、
   extf∘truncf 保留（正确拒绝）、trunci∘extsi 消除、extsi∘trunci 保留、
-  bitcast 链消除、ui8 类型不存在（MLIR 整数 signless）；
+  bitcast 链消除、bitcast 到 ui8 被拒（arith 算子只收 signless 整数，
+  ui8 类型本身合法）；
   判定表 17/17；随机链 300/300（894 op → 730，消除 164 个 identity）；
   数值现场：0.1 三重人格（0.10000000149011612 / 0.0999755859375 /
   0.099609375）、0.5 假阴性、300→44、0xFF=-1/255、
@@ -241,8 +242,8 @@ def fig1() -> None:
          "方向化家族表达不出 no-op——源头就进不了 IR", "red"),
         ("② bitcast 同型/双射回环消除", "bitcast f32→f32、f32→i32→f32 都消除为 return %arg0",
          "类型全等/双射才动手（与 mini 一致）", "green"),
-        ("③ stock 是拼图不是原则", "整数回环 trunci∘extsi 折叠，浮点回环 truncf∘extf 保留——恒等也要自己写",
-         "有损回环一律被正确保留", "orange"),
+        ("③ stock 是拼图不是原则", "整数回环 trunci∘extsi 折叠，浮点回环 truncf∘extf 保留",
+         "有损回环均被正确保留", "orange"),
     ]
     fy = by + 14
     for t1, l1, l2, col in facts:
@@ -309,9 +310,9 @@ def fig2() -> None:
         b.append(txt(x + 54, y + 37, desc, 8.8, MUTED, "middle"))
 
     # 浮点列（左）与整数列（右）
-    dtype_box(80, fy + 60, "f32", "32 位 · 24 位尾数")
-    dtype_box(80, fy + 210, "f16", "16 位 · 10 位尾数")
-    dtype_box(210, fy + 210, "bf16", "16 位 · 7 位尾数")
+    dtype_box(80, fy + 60, "f32", "32 位 · 尾数 23 位")
+    dtype_box(80, fy + 210, "f16", "16 位 · 尾数 10 位")
+    dtype_box(210, fy + 210, "bf16", "16 位 · 尾数 7 位")
     dtype_box(360, fy + 60, "i32", "32 位 · 有符号")
     dtype_box(360, fy + 210, "i8", "8 位 · 有符号")
     dtype_box(360, fy + 270, "ui8", "8 位 · 无符号")
@@ -371,8 +372,8 @@ def fig2() -> None:
                  10.5, INK))
     b.append(txt(hx + 16, hy + 70, "下游 extsi 得 -1 · extui 得 255 → 消除 i8→ui8 会改程序行为",
                  10.5, INK, bold=True))
-    b.append(txt(hx + 16, hy + 94, "MLIR 的答案：整数是 signless 的，ui8 类型不存在——",
-                 9.8, MUTED))
+    b.append(txt(hx + 16, hy + 94, "MLIR 的答案：ui8 是合法类型，但 arith 算子只收 signless 整数——",
+                  9.8, MUTED))
     b.append(txt(hx + 16, hy + 112, "符号在操作里（extsi/extui）不在类型里；mini/PyTorch 的 dtype 带符号，更不能只比位宽",
                  9.8, MUTED))
 
@@ -425,7 +426,7 @@ def fig2() -> None:
         ("f32→f16→f32", "1001/1003 变了（0.1 现场）", "有损", RED),
         ("i8→i32→i8", "[-128..127] 原样（符号扩展保低位）", "安全", GREEN),
         ("i32→i8→i32", "255→-1、300→44（截断丢高位）", "有损", RED),
-        ("f32→bf16→f32", "0.1 → 0.099609375（尾数 24→7 位）", "有损", RED),
+        ("f32→bf16→f32", "0.1 → 0.099609375（尾数 23→7 位）", "有损", RED),
         ("i8→ui8→i8", "双射回原（mod 256）——但今天也不合并", "安全*", GREEN),
     ]
     ryy = ry2 + 46
@@ -474,7 +475,7 @@ def fig3() -> None:
           "func.return %c"],
          "3 op → 2：%b/%c 是「先缩后扩」回环——合并会改数值（0.1 现场），保留"),
         ("场景 E：四类反例单跳 → 全保留（4 op → 4，零应用）", ORANGE, "orange",
-         ["%w = mini.cast %in from=f32 to=f16 : (2x3xf32) -> (2x3xf16)",
+         ["%w = mini.cast %inw from=f16 to=f32 : (2x3xf16) -> (2x3xf32)",
           "%n = mini.cast %in from=f32 to=bf16 : (2x3xf32) -> (2x3xbf16)",
           "%d = mini.cast %in from=f32 to=i32 : (2x3xf32) -> (2x3xi32)",
           "%s = mini.cast %inp from=i8 to=ui8 : (2x3xi8) -> (2x3xui8)",
@@ -534,7 +535,7 @@ def fig4() -> None:
         ("⑤ trunci∘extsi 整数回环", "消除", "return %arg0", GREEN),
         ("⑥ extsi∘trunci 有损回环", "保留 2 op", "正确拒绝", ORANGE),
         ("⑦ bitcast 链 f32→i32→f32", "消除", "双射重解释", GREEN),
-        ("⑧ bitcast i8→ui8", "Verifier 拒绝", "ui8 不存在（signless）", RED),
+        ("⑧ bitcast i8→ui8", "Verifier 拒绝", "ui8 合法，arith 不收", RED),
     ]
     vy = ly + 16
     for name, v, note, col in verdicts:
@@ -547,7 +548,7 @@ def fig4() -> None:
                  "结论：stock 是「拼图」——整数回环有折叠、浮点回环没有；",
                  10, MUTED))
     b.append(txt(lx, vy + 28,
-                 "有损方向一律保留（正确）。mini 的判据一刀切：type(x) == T 才消除。",
+                 "有损方向原样保留（正确——无 fastmath 标志时）。mini 的判据一刀切：type(x) == T 才消除。",
                  10, MUTED))
 
     # 左下：随机压力 + 数值现场

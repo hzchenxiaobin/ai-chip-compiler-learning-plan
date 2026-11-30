@@ -56,7 +56,7 @@
   256      33,554,432      786,432       42.67   算力受限
   1024   2,147,483,648   12,582,912      170.67   算力受限
   4096   137,438,953,472   201,326,592      682.67   算力受限
-  （Add 恒为 1/12 ≈ 0.083，Relu 恒为 1/8 = 0.125，与 n 无关——逐元素算子永远访存受限）
+  （Add 恒为 1/12 ≈ 0.083，Relu 恒为 1/8 = 0.125，与 n 无关——公开峰值口径下逐元素算子总是访存受限）
   临界规模：AI = n/6 ≥ 12.54 需要 n ≥ 6×12.54 = 75.24，即 n ≥ 76
 [PASS] 5a 方阵 AI 律：AI(n) == n/6（扫描内精确成立）
 [PASS] 5b n=64 时 AI = 10.67 < 12.54：仍访存受限
@@ -111,9 +111,9 @@
 == 汇总：23 PASS / 0 FAIL ==
 
 == 3/3 重新生成 4 张 SVG ==
-wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/day-071/images/01-overview.svg (33945 bytes)
-wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/day-071/images/02-mechanism.svg (30436 bytes)
-wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/day-071/images/03-shape-sweep.svg (16016 bytes)
-wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/day-071/images/04-chain-ledger.svg (24551 bytes)
+wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-011/day-071/images/01-overview.svg (33951 bytes)
+wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-011/day-071/images/02-mechanism.svg (30436 bytes)
+wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-011/day-071/images/03-shape-sweep.svg (16037 bytes)
+wrote /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-011/day-071/images/04-chain-ledger.svg (24552 bytes)
 
 全部完成：主实验 + 测试 + 图片。输出存于 outputs/。

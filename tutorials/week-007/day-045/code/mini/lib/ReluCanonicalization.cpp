@@ -91,8 +91,8 @@ struct SimplifyDoubleRelu : OpRewritePattern<mini::ReluOp> {
 
 // MiniOps.td 的 let hasCanonicalizer = 1 让 tblgen 在生成的类里声明
 // 这个静态函数；-canonicalize 收集 Pattern 时，对每个已注册算子调用
-// 它。今天只塞一条规则；Day 46 的 Add(x, 0) -> x、Day 47 的常量折叠
-// 将来也走同一个入口，按算子各自挂在 mini.add / mini.constant 上。
+// 它。今天只塞一条规则；Day 46 的 Add(x, 0) -> x 走同一个入口（挂
+// 在 mini.add 上）；Day 47 的常量折叠换 hasFolder 的 fold 入口。
 void mini::ReluOp::getCanonicalizationPatterns(RewritePatternSet &results,
                                                MLIRContext *context) {
   results.add<SimplifyDoubleRelu>(context);

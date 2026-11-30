@@ -6,7 +6,7 @@
   B1 机器假设卡沿用第 73 天（64 KiB 寄存器堆 / 192 KiB SRAM / 64 通道 / fp32），可整体替换重算；合法性判断不读这张卡
   B2 ΔB 沿用第 72 天多使用者规则：组外使用者 = 0 时省 (1＋组内数) 趟；组外 > 0 时写与组外读保留，只省组内读
   B3 资源账沿用第 73 天：活集先填寄存器堆、超出的降级 SRAM、再超出 spill 两趟（下界口径）；spill 成本按 2×溢出字节的下界计，真实更高
-  B4 策略语义：conservative 拒绝 spill > 0 或收益未知的候选（拒绝 = 回到已知正确的基线）；auto 只看净收益 > 0；force 只看合法性（A/B 实验用）
+  B4 策略语义：conservative 拒绝 spill > 0、净收益 ≤ 0 或收益未知的候选（拒绝 = 回到已知正确的基线）；auto 只看净收益 > 0；force 只看合法性（A/B 实验用）
   B5 epilogue 指令增量 2/K 只报告不设门（软代价）；(add,relu) 与 MatMul→MatMul 的指令增量今天不建模
   B6 动态维度（-1）的候选：合法性可以通过，但活集/ΔB 无法估算 → 收益未知 → 非 force 策略一律拒绝（D62 的静态特化是后续入口）
   B7 候选枚举沿用第 52 天：组外有使用者时，拒绝 / 保留中间（keep）两种合法形式，删除中间（不给组外使用者留值）非法；「不融合」是恒可用的基线，净收益记 0
@@ -15,7 +15,7 @@
 [PASS] 1b decide 只读报告不吃候选：换策略不动前两层
 [PASS] 1c 假设清单 B1–B8 共 8 项且覆盖 ΔB/资源/策略/动态维度
 
-== 2. 合法性 Pattern：贯穿链的合法形式与四个负例 ==
+== 2. 合法性 Pattern：贯穿链的合法形式与六个负例 ==
   P1 FusedAddReLU        → True（mini.fused_add_relu，保留 []）
   P2 FusedMatMulBias     → True（mini.fused_matmul_bias，保留 ['E']）
   P3 全融合                 → True（mini.fused_matmul_bias_relu，保留 []）

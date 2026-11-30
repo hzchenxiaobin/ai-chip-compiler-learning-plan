@@ -134,8 +134,9 @@ struct AbsorbReluEpiloguePattern : OpRewritePattern<mini::ReluOp> {
 // ============ P3 直接三算子：MatMul + Add (+Relu) -> fused_mm_bias(_relu) ============
 
 struct FuseMatmulBiasReluDirectPattern : OpRewritePattern<mini::AddOp> {
-  // benefit = 2：一次匹配吃掉 3 个算子（0~65535 的无量纲值，官方建议的
-  // 量纲是「匹配的算子数」）。同一 root(mini.add) 上压过 P1。
+  // benefit = 2：一次匹配吃掉 3 个算子（0~65534 的无量纲值——65535 保留给
+  // 「不可能匹配」哨兵；官方建议的量纲是「匹配的算子数」）。同一
+  // root(mini.add) 上压过 P1。
   FuseMatmulBiasReluDirectPattern(MLIRContext *ctx, PatternBenefit benefit = 2)
       : OpRewritePattern<mini::AddOp>(ctx, benefit) {}
 
@@ -226,7 +227,8 @@ struct FuseAddReluPattern : OpRewritePattern<mini::ReluOp> {
 
 struct UnfuseMatmulBiasReluPattern
     : OpRewritePattern<mini::FusedMatmulBiasReluOp> {
-  // benefit = 3：压过 P2 —— 只为演示「谁都能抢到」改变不了不收敛的结局
+  // benefit = 3：全集合最高，但 Unfuse 独占 root、从不与 P2 比较——只为
+  // 演示「谁都能抢到」改变不了不收敛的结局
   UnfuseMatmulBiasReluPattern(MLIRContext *ctx, PatternBenefit benefit = 3)
       : OpRewritePattern<mini::FusedMatmulBiasReluOp>(ctx, benefit) {}
 

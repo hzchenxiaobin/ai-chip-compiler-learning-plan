@@ -1,4 +1,4 @@
-// 实验 I（负例，输出类型）：fused_matmul_bias 的结果写成了 lhs 的形状 2x3。
+// 实验 J（负例，输出类型）：fused_matmul_bias 的结果写成了 lhs 的形状 2x3。
 // 期望：融合算子自己的 Verifier 拦下——结果 shape 必须跟 matmul 走（[M,N]），
 // 不是 lhs 的 [M,K]，更不是 bias 的形状。
 module {

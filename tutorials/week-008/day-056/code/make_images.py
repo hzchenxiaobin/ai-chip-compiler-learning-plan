@@ -7,7 +7,7 @@
   - 线条带轻微抖动（Q/L 混合路径），圆头笔触，线宽 2 左右
   - 手写感字体栈：Comic Sans MS / Comic Neue / Kaiti SC / 楷体 / cursive
 
-图中全部数字来自 2026-11-12 的真实运行
+图中全部数字来自 2026-11-30 的真实运行
 （mlir-mini/run_all.sh 的 14/14 断言、code/test_journey.py 的 22/22 测试）。
 
 运行: python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
@@ -166,7 +166,7 @@ def img_overview() -> list[str]:
     stations = [
         ("站 1 验证", "parse + verify", "守合法性：结构/形状/f32", "只裁决，不改图", "red"),
         ("站 2 推导", "Shape 推导", "补信息：?x2 细化为 2x2", "只补类型，不删算子", "orange"),
-        ("站 3 折叠", "fold + 死常量收尾", "算值：add(0.5,0.5)→1.0", "fold 不碰图，DCE 收尸", "blue"),
+        ("站 3 折叠", "fold + 死常量收尾", "算值：add(0.5,0.5)→1.0", "fold 不碰图，驱动收尸", "blue"),
         ("站 4 融合", "P1/P2/P51g/P3", "改结构：3+2 算子并成 2 个", "先查后改 + use 表铁律", "green"),
     ]
     sx, sy, sw_, sh, sgap = 48, 408, 204, 130, 14
@@ -201,8 +201,8 @@ def img_overview() -> list[str]:
          "用 mini-journey 把四站跑给读者看：8 → 8 → 8 → 6 → 3，每站 dump IR + 计数 + 决策日志",
          "＋ 15 分钟讲解时间轴（工具自动生成，数字来自本次运行）", "blue"),
         ("复盘二问：融合的本质", "「融合为什么不仅是图模式替换？」",
-         "结构匹配只是入场券：还要 use-def 守恒（shared 卡在半融合）、信息前置（? 护栏）、数值语义（f32 闸门）",
-         "＋ 收益判断是第 74 天的账，今天只画线不判账", "orange"),
+         "结构匹配只是入场券：还要 use-def 守恒（shared）、信息前置（? 护栏）、数值语义（f32）",
+         "＋ 收益判断的账第 74 天才建（第 76 天 Cost Model 统一计价），今天只画线不判账", "orange"),
     ]
     for i, (t, q1, q2, q3, col) in enumerate(q):
         x = 48 + i * 560
@@ -288,12 +288,12 @@ def img_journey_stations() -> list[str]:
          "补信息，不动图"),
         ("站 3 折叠", "8 → 6", BLUE,
          ["fold：add(0.5,0.5) → 1.0", "物化：属性变回 constant",
-          "DCE：死掉的 c0/c1 收走", "护栏：类型不一致就收手"],
+          "驱动：死掉的 c0/c1 收走", "护栏：类型不一致就收手"],
          "只算值，不碰图"),
         ("站 4 融合", "6 → 3", GREEN,
          ["P3：matmul+add+relu 并一", "P51g：add+relu 并一（让位版）",
           "先查后改：use 表/闸门/护栏", "替换使用者，再擦旧算子"],
-         "改结构，语义不变"),
+         "改结构，先查后改"),
     ]
     cw, chh, cy = 274, 320, 470
     for i, (name, cnt, col, items, motto) in enumerate(cards):
@@ -333,7 +333,7 @@ def img_fusion_duties() -> list[str]:
     W, H = 1240, 900
     p = [header(W, H,
                 "复盘核心问答：融合为什么不仅是图模式替换？",
-                "左：你以为的融合＝图同构替换｜右：模式替换不管、但缺一不可的四件事（各配今天的真实负例）")]
+                "左：你以为的融合＝图同构替换｜右：模式替换不管、但缺一不可的四件事（前三件配今天的真实负例与日志）")]
     # ---- 左：模式替换视角 ----
     lx, ly = 48, 96
     p.append(sketch_rect(lx, ly, 380, 470, TINT["white"], STROKE, 2.2))
@@ -377,11 +377,11 @@ def img_fusion_duties() -> list[str]:
          "大融合缺席，终点 5 个算子、? 残留（8→5 而非 8→3）"),
         ("③ 数值语义", "融合算子的语义要有人担保（第 55 天闸门）", GREEN,
          "f64 用例：fused* 语义只对 f32 验证过",
-         "闸门：元素类型非全 f32 -> 拒绝",
-         "叠加验证：融合前后 evaluate 对账（Python 层 R3）"),
+         "日志：error: 'mini.matmul' op 元素类型必须是 f32",
+         "站 1 拒绝即短路，后续三站不跑（[J1] parse + verify: 拒绝）"),
         ("④ 收益判断", "「更快」是另一本账（今天只画线不判账）", MUTED,
-         "第 74 天的 CostModel",
-         "融合省下中间张量的读写（记账 8→4）",
+         "第 74 天决策门建账、第 76 天 Cost Model 统一计价",
+         "第 55 天的玩具记账：整张张量读写 8→4（非实测耗时）",
          "布局/流水线/bank 冲突都还没进模型，先别下结论"),
     ]
     dx, dy, dw, dh = 470, 96, 722, 118
@@ -390,7 +390,9 @@ def img_fusion_duties() -> list[str]:
         p.append(sketch_rect(dx, y, dw, dh, TINT["white"], STROKE, 2.0))
         p.append(txt(dx + 18, y + 26, name, 13.5, col, bold=True))
         p.append(txt(dx + 18, y + 47, key, 11, MUTED))
-        p.append(txt(dx + 18, y + 68, "负例: " + case, 11.5, INK, bold=True))
+        p.append(txt(dx + 18, y + 68,
+                     ("负例: " if i < 3 else "预告: ") + case, 11.5, INK,
+                     bold=True))
         p.append(txt(dx + 18, y + 87, log, 11, col if col != MUTED else INK,
                      opacity=0.95))
         p.append(txt(dx + 18, y + 105, note, 11, INK))
@@ -422,7 +424,7 @@ def img_fusion_duties() -> list[str]:
 def img_results() -> list[str]:
     W, H = 1200, 860
     p = [header(W, H,
-                "真实结果：四站计数、三个对照实验与验收记录（2026-11-12 实测）",
+                "真实结果：四站计数、三个对照实验与验收记录（2026-11-30 实测）",
                 "左：主线各站计数表｜中：三个对照的判决与日志｜右：14/14 断言 + 22/22 测试 + 复跑命令")]
     # ---- 左：计数表 ----
     p.append(txt(48, 96, "① 主线：journey.mlir 四站计数（真实）", 12.5, INK, bold=True))
@@ -457,7 +459,7 @@ def img_results() -> list[str]:
           "小融合照常（静态类型不受影响）",
           "终点仍含 ?x2 —— 信息不齐，迭代再多也放不了行"]),
         ("shared", "3 → 2 · verdict=fused", BLUE,
-         ["P3 融合 matmul+add，但不吸收 relu（%s 有两个使用者）",
+         ["P3 融合 matmul+add，但不吸收 relu（加法结果有两个使用者）",
           "P2 复查：融合结果有 2 个使用者 → 不能吸收 Relu",
           "半融合不动点：fused_matmul_bias + relu"]),
         ("bad", "站 1 拦截 · verifier_reject", RED,

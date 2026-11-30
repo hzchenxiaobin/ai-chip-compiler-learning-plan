@@ -17,7 +17,7 @@
   k_check 有检查现场 stdout=220+matmul: K dims must match（abort exit=134）、
   canonicalize 把静态约束链整体折没、动态约束链保留、
   --convert-shape-constraints 物化出 cf.assert、
-  bad_dynamic 三房间：秩拦截 / 静态拦截（inferred 4 but found 3）/ ? 失明放行。
+  bad_dynamic 三房间：秩拦截 / 静态拦截（inferred 4 but found 3）/ M=? 失明放行。
 
 运行: python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
 """
@@ -195,7 +195,7 @@ def img1():
     p.append(txt(lx + 14, ly + 22, "类型层：? 写在 IR 类型里", 12, BLUE, bold=True))
     p.append(txt(lx + 14, ly + 45, "memref<?x3xf32> / tensor<?x?xf32>", 11, INK))
     p.append(txt(lx + 14, ly + 63, "Verifier 静态对账：静态维直接比，", 11, INK))
-    p.append(txt(lx + 14, ly + 80, "  ? 躲开比较——一个 ? 让整张检查网失明", 11, RED))
+    p.append(txt(lx + 14, ly + 80, "  ? 的维跳过比较；喂上界的 ? 令整段检查跳过", 11, RED))
     p.append(txt(lx + 14, ly + 103, "→ 房间 2 拦 / 房间 3 放行（实测）", 10.5, MUTED))
     x2 = lx + lw2 + 30
     p.append(sketch_line(x2 - 26, ly + lh2 / 2, x2 - 4, ly + lh2 / 2,
@@ -221,7 +221,7 @@ def img1():
                  11, MUTED))
     p.append(txt(40, 738, "今日战绩：dynamic_lab 16/16 · test_dynamic 41/41（判定表 12/12 · "
                           "随机 500 组 ok=129 error=371 零崩溃 · numpy 对拍逐位一致）", 11, MUTED))
-    p.append(txt(40, 760, "MLIR 六连：8 房间放行 · memref.dimm 降级 · 220/280/490/640 真实执行 · "
+    p.append(txt(40, 760, "MLIR 六连：8 房间放行 · memref.dim 降级 · 220/280/490/640 真实执行 · "
                           "静态约束折叠 / 动态约束保留 · cf.assert 物化 · 事故现场两组", 11, MUTED))
     p.append("</svg>")
     (OUT / "01-overview.svg").write_text("\n".join(p), encoding="utf-8")
@@ -293,9 +293,9 @@ def img2():
         p.append(sketch_rect(x, yy - 16, 118, 24, fill, c, 1.5, 3))
         p.append(txt(x + 59, yy, name, 10.5, c, "middle", bold=True))
         p.append(txt(x + 126, yy, note, 10, MUTED))
-    p.append(txt(56, 598, "静态维（3、1）在类型里，编译进代码；动态维（?）坐在描述符的 sizes[] 里，",
+    p.append(txt(56, 598, "静态维（3、1）在类型里，但描述符照样带：降级 ABI 里 sizes/strides",
                  10.5, MUTED))
-    p.append(txt(56, 616, "memref.dim 就是往这里伸手——这就是「运行期 Shape 参数」四个字在机器上的样子。",
+    p.append(txt(56, 616, "（含静态维）全是运行期参数；编成常数的只有循环上界——memref.dim 取 ? 的值。",
                  10.5, MUTED))
 
     # 右下：降级后的循环
@@ -374,7 +374,7 @@ def img3():
     rooms = [
         ("房间 1：秩错误", GREEN, "memref<?xf32> 喂 matmul\nexit=1，Verifier 拦截：\n「expected operand rank (1) to\nmatch the result rank of\nindexing_map #0 (2)」", TINT["green"]),
         ("房间 2：K 失配 + M 静态", GREEN, "memref<2x4xf32> × memref<3x2xf32>\nexit=1，Verifier 拦截：\n「operand #1 has shape's\ndimension #0 to be 4,\nbut found 3」", TINT["green"]),
-        ("房间 3：K 失配 + M 动态", RED, "memref<?x4xf32> × memref<3x2xf32>\nexit=0，Verifier 放行！\n4 和 3 都明明白白写在类型里，\n但一个 ? 让整张静态检查网失明。\ntensor 版同样 exit=0。", TINT["red"]),
+        ("房间 3：K 失配 + M 动态", RED, "memref<?x4xf32> × memref<3x2xf32>\nexit=0，Verifier 放行！\n4 和 3 都明明白白写在类型里，\n但 M 的 ? 令循环上界解不出，\n检查整段跳过。tensor 版同样 exit=0。", TINT["red"]),
     ]
     rw, rh = 373, 130
     for i, (t, c, body, fill) in enumerate(rooms):
@@ -385,7 +385,7 @@ def img3():
             p.append(txt(x + 14, 458 + k * 17, line, 10.5, INK))
 
     # ---- 下：两个运行期现场 ----
-    p.append(txt(40, 580, "房间 3 放走的错误，运行期是什么下场（cpu-runner 真实执行，数据 A(2,3) 配错行数的 B）：",
+    p.append(txt(40, 580, "房间 3 放走的那类错误，运行期是什么下场（cpu-runner 真实执行 k_hazard：全动态接口喂 A(2,3) × B(2,2)）：",
                  13.5, INK, bold=True))
     p.append(sketch_rect(40, 596, 566, 150, "#ffffff", RED, 2.4, 5))
     p.append(txt(56, 618, "k_hazard.mlir：没有检查（exit=0，静默事故）", 12, RED, bold=True))

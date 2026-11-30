@@ -360,8 +360,8 @@ def fig2() -> None:
                  GREEN, anchor="middle", bold=True))
     b.append(txt(295, 684, "策略层：只读两份报告——签名里没有候选 c", 11.5, INK,
                  anchor="middle", bold=True))
-    b.append(txt(295, 704, "conservative：拒 spill>0 与收益未知（默认）｜auto：只看 net>0", 10.5,
-                 INK, anchor="middle"))
+    b.append(txt(295, 704, "conservative：拒 spill>0、net≤0 与收益未知（默认）｜auto：只看 net>0",
+                10.5, INK, anchor="middle"))
     b.append(txt(295, 722, "force：只看合法性（A/B 实验用）", 10.5, INK,
                  anchor="middle"))
 
@@ -610,7 +610,7 @@ def fig4() -> None:
         ("conservative（默认）", "拒 spill>0 ＋ 收益未知；只收零 spill 且 net>0",
          "理由＝保守策略：… ｜ 拒绝回到基线", GREEN),
         ("auto", "只看净收益（下界）> 0，敢赌下界成本",
-         "2048/4096 也放行：把 6 MiB 留在桌上的是它不是它——是保守", ORANGE),
+         "2048/4096 也放行：把 6 MiB 留在桌上的是保守策略，不是 auto", ORANGE),
         ("force", "只看合法性（A/B 实验用），不能越过非法",
          "删 E 的候选在 force 下仍拒（检查 D5）", RED),
     ]

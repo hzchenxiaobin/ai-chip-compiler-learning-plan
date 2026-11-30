@@ -3,7 +3,9 @@
 #   1. 构建新增 mini.mul 后的 mini-opt（verifier 版）
 #   2. 正例 4 个 -> 负例 5 个 -> 回归 -> Pass 集成（CSE / count-ops）
 #   3. 对照实验：现场生成"trait 版 mini.mul"（SameOperandsAndResultType、
-#      无手写 Verifier），用同一批评例看两版的诊断差异
+#      无手写 Verifier），用同一批评例看两版的诊断差异；
+#      附两个机理探针——误拒报错发生在 IR 验证期（非解析建 op 时）、
+#      字面比对只针对"结果类型 vs 第一个操作数类型"
 # 环境：Ubuntu 20.04、LLVM/MLIR 18.1.8（mlir-18-tools），与 Day 29/37/38/39/40/41 记录一致
 # 用法：bash run_all.sh        # 在本目录执行；构建目录 /tmp/day042/build、/tmp/day042-trait/
 set -uo pipefail
@@ -115,3 +117,30 @@ for f in mul_dynamic_refine.mlir mul_broadcast_scale.mlir mul_ok.mlir; do
   echo "--- verifier 版（手写 verify()）---"
   run_probe "$MINI_OPT" "$HERE/$f"
 done
+
+# 两个机理探针（5.4 节"误拒"与"报错来源"的证据，现场生成，
+# 不算进 code/ 的 11 个测试文件）：
+#   a) 报错时机：relu(f64) 只会在 IR 验证期失败，放在误拒同款 mul 之前。
+#      若 trait 版的推断比对发生在"解析建 op 时"，报出来的应是 mul 的
+#      inferred type(s)；实测只有 relu 的约束错 => 检查在验证期。
+#   b) 字面相等的真实范围：2x3 * ?x3 -> 2x3 三个类型并不字面相等，
+#      trait 版照样放行 => 拦下 ?x3 * 2x3 的是"结果类型须等于第一个
+#      操作数类型"的推断比对，不是"三个类型字面相等"。
+PROBE_DIR=/tmp/day042-trait
+cat > "$PROBE_DIR/err_timing.mlir" <<'EOF'
+func.func @order(%x: tensor<2x2xf64>, %a: tensor<?x3xf32>, %b: tensor<2x3xf32>) -> tensor<2x3xf32> {
+  %r = mini.relu %x : tensor<2x2xf64> -> tensor<2x2xf64>
+  %p = mini.mul %a, %b : tensor<?x3xf32>, tensor<2x3xf32> -> tensor<2x3xf32>
+  func.return %p : tensor<2x3xf32>
+}
+EOF
+cat > "$PROBE_DIR/flip_dynamic.mlir" <<'EOF'
+func.func @flip(%a: tensor<2x3xf32>, %b: tensor<?x3xf32>) -> tensor<2x3xf32> {
+  %p = mini.mul %a, %b : tensor<2x3xf32>, tensor<?x3xf32> -> tensor<2x3xf32>
+  func.return %p : tensor<2x3xf32>
+}
+EOF
+echo "=== err_timing.mlir（只在验证期失败的 relu 在前，trait 版）==="
+run_probe "$TRAIT_OPT" "$PROBE_DIR/err_timing.mlir"
+echo "=== flip_dynamic.mlir（2x3 * ?x3 -> 2x3，trait 版应放行）==="
+run_probe "$TRAIT_OPT" "$PROBE_DIR/flip_dynamic.mlir"

@@ -247,7 +247,7 @@ def img1():
     p.append(sketch_rect(x3, ly, 1240 - 40 - x3, lh2, "#ffffff", GREEN, 2.0, 5))
     p.append(txt(x3 + 14, ly + 22, "设备：只吃连续数据", 12, GREEN, bold=True))
     p.append(txt(x3 + 14, ly + 45, "向量单元：128 位一次吞 4×f32", 11.5, INK))
-    p.append(txt(x3 + 14, ly + 62, "Cube/矩阵单元偏好 NHWC 摆法", 11.5, INK))
+    p.append(txt(x3 + 14, ly + 62, "卷积路径常选 NHWC（框架侧口径）", 11.5, INK))
     p.append(txt(x3 + 14, ly + 84, "（昇腾/GPU 上 channels_last 常是", 11, MUTED))
     p.append(txt(x3 + 14, ly + 103, "  卷积类算子的更快路径）", 11, MUTED))
 
@@ -257,8 +257,8 @@ def img1():
     p.append(txt(40, 708, "今日战绩：layout_lab 20/20 · test_layout 20/20 · "
                           "canonicalize 折叠出 (0,32,4,1,8) 与 (23,30) · cpu-runner 双布局取数输出 23 / 23",
                  11, MUTED))
-    p.append(txt(40, 730, "边界说明：设备偏好一句是背景知识（本机无 NPU 硬件，未在 NPU 上运行）；"
-                          "访存序列与元数据结论全部来自本机实测", 11, MUTED))
+    p.append(txt(40, 730, "边界说明：设备侧表述是背景知识（本机无 NPU 硬件，未在 NPU 上运行；"
+                          "昇腾设备实际消费的是分形格式）；访存序列与元数据结论全部来自本机实测", 11, MUTED))
     p.append("</svg>")
     (OUT / "01-overview.svg").write_text("\n".join(p), encoding="utf-8")
 

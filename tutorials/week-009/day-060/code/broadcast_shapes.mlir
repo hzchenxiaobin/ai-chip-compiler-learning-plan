@@ -32,7 +32,9 @@ module {
 
   // ---- ③ 失配：(2,3) + (4,) —— canonicalize 不折叠也不报错（原样保留）----
   // numpy 在这一步直接抛 ValueError；mini.broadcast 也静态报错；
-  // shape.broadcast 的错误要等运行期才暴露——静态可见的失配该静态拦（教程 5.4 节）。
+  // shape.broadcast 对失配不抛异常：求值结果是一个「错误形状」值（!shape.shape
+  // 可承载，随数据流传播，何时可见取决于消费方）——静态可见的失配该静态拦
+  // （教程 5.4 节）。
   func.func @bc_conflict() -> !shape.shape {
     %a = shape.const_shape [2, 3] : !shape.shape
     %b = shape.const_shape [4] : !shape.shape

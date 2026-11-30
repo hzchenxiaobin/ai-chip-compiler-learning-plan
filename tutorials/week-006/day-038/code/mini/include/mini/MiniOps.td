@@ -20,8 +20,8 @@ include "mlir/IR/CommonTypeConstraints.td"
 include "mlir/IR/CommonAttrConstraints.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 // SameOperandsAndResultType 定义在上游 mlir/Interfaces/InferTypeOpInterface.td
-// 里（math 方言用的也是它），不 include 这行，tblgen 会报
-// "SameOperandsAndResultType was not declared"。
+// 里（math 方言用的也是它），不 include 这行，tblgen 会对每个使用点报
+// error: Variable not defined: 'SameOperandsAndResultType'。
 include "mlir/Interfaces/InferTypeOpInterface.td"
 
 //===----------------------------------------------------------------------===//

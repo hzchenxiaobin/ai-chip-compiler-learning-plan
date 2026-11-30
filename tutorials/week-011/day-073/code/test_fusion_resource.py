@@ -118,7 +118,7 @@ def main() -> None:
           and abs(ai[256] - 12.8) < 1e-9)
 
     # ---- D. MatMul→MatMul 反例 ----
-    print("== D. MatMul→MatMul：活集被消费者的归约维钉死 ==")
+    print("== D. MatMul→MatMul：G 行块必须整块驻留（宽度钉在 K1）==")
     tm, Mm = 128, 2048
     check("D1 消费者累加器 (128×128) 恰满寄存器堆：溢出的全归 G 行块",
           matmul_acc(tm, tm, m) == m.regfile_bytes)
@@ -135,7 +135,8 @@ def main() -> None:
     check("D3 K1=1024：spill 320 KiB/行块、兑现率 = 196,608/524,288 = 37.5%",
           results[1024][0].spill_bytes == 327680
           and abs(results[1024][3] / results[1024][2] - 0.375) < 1e-12)
-    check("D4 净收益封顶：K1=1024 与 4096 都 = 6 MiB = 2×16 行块×192 KiB",
+    check("D4 净收益封顶（消费者输出 tile 128×128）：K1=1024 与 4096 都 = "
+          "6 MiB = 2×16 行块×192 KiB",
           results[1024][3] == results[4096][3] == 6291456
           == 2 * (Mm // tm) * (m.onchip_bytes - m.regfile_bytes))
     check("D5 兑现率随 K1 单调不升且 4096 时 < 10%",

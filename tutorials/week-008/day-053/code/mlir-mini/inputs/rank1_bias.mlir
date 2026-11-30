@@ -1,4 +1,4 @@
-// 实验 G（负例）：bias 是 [N] 向量 —— 经典的 torch.nn.Linear bias 写法。
+// 实验 H（负例）：bias 是 [N] 向量 —— 经典的 torch.nn.Linear bias 写法。
 // 这张图本身过不了 mini.add 的 Verifier（第 40 天：需要广播，故意不支持），
 // 期望：verify 阶段就报错退出，根本轮不到融合 Pattern。
 module {

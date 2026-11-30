@@ -1010,7 +1010,7 @@ def part4_r3_copy() -> None:
                                                    g2.eval(seed=7))))
     check("R3b 内存世界第一个输出被污染（x ≠ 原 x）",
           not np.array_equal(tr_keep.outputs[0], tr_gone.outputs[0]))
-    check("R3c 写集合漂移：写 buf1 → 写 buf0（外部输入）",
+    check("R3c 写集合漂移：写 buf0 → 写 buf-1（外部输入）",
           tr_keep.input_bufs_written == set()
           and tr_gone.input_bufs_written == {-1},
           f"{sorted(tr_keep.input_bufs_written)} -> "
@@ -1214,7 +1214,8 @@ def part8_r7_reduce() -> None:
     print(f"axis 换成 1 之后：shape {c.shape}，"
           f"与原式逐位相等 {np.array_equal(a, c)}")
 
-    check("R7a 照抄传播后 shape 改变（(3,1) → (1,2)），Verifier 拦截",
+    check("R7a 照抄传播后 shape 改变（(3,1) → (1,2)）；改写图自身合法、"
+          "mini Verifier 不拦（与原式对拍才发现）",
           a.shape == (3, 1) and b.shape == (1, 2)
           and len(g2.infer_shapes()[1]) == 0)
     check("R7b 照抄传播数值不相等（即使形状碰巧兼容也不等）",
@@ -1342,7 +1343,7 @@ def part10_summary() -> None:
         ("R2", "双层同目标 Reshape", "外层目标==当前 shape，看似透明",
          "Reshape(Reshape(x,t),t)=Reshape(x,t)≠x", "V1 拦截 + shape (2,3)→(6,)"),
         ("R3", "copy(x) 消除", "值上恒等映射",
-         "消除后下游原地写污染源缓冲", "写集合 buf1→buf0，return 的 x 变 relu(x)"),
+         "消除后下游原地写污染源缓冲", "写集合 buf0→buf-1，return 的 x 变 relu(x)"),
         ("R4", "无使用者的 store", "DCE 的标准猎物",
          "副作用对外部世界可观察", "naive DCE 删掉后 G 变空"),
         ("R5", "恒等排列物理转置", "perm=(0,1) 值上照抄",

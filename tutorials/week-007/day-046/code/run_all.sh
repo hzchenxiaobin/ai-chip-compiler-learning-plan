@@ -45,9 +45,10 @@ g++ --version | head -1
 python3 -c "import numpy; print('numpy', numpy.__version__)"
 
 banner "1/8 构建：带代数化简 Pattern 的 mini-opt（首次约 1~3 分钟）"
+# 构建失败必须中止：残留的旧二进制会让后续探针对错版本给出假绿
 cmake -G Ninja -B "$BUILD" -S "$MINI_SRC" -DCMAKE_BUILD_TYPE=Release \
-      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir
-cmake --build "$BUILD"
+      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir || exit 1
+cmake --build "$BUILD" || exit 1
 
 banner "1b/8 改动半径收据（相对 Day 45 的 mini 工程）"
 if [ -d "$HERE/../../day-045/code/mini" ]; then
@@ -102,8 +103,8 @@ cpp.write_text(text)
 print("已删除两处类型护栏（SimplifyAddNegZero / SimplifyMulOne）")
 PY
 cmake -G Ninja -B "$NOGUARD_BUILD" -S "$NOGUARD_SRC/mini" -DCMAKE_BUILD_TYPE=Release \
-      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir > /dev/null
-cmake --build "$NOGUARD_BUILD" > /dev/null
+      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir > /dev/null || exit 1
+cmake --build "$NOGUARD_BUILD" > /dev/null || exit 1
 echo "--- 无护栏 mini-opt -canonicalize type_guard_negative.mlir（应报验证错误）---"
 "$NOGUARD_BUILD/bin/mini-opt" -canonicalize "$HERE/type_guard_negative.mlir"; echo "rc=$?"
 
@@ -125,8 +126,8 @@ cpp.write_text(text.replace(old, new))
 print("已把 isNegZero 换成 == 比较（IEEE 语义：-0.0 == +0.0）")
 PY
 cmake -G Ninja -B "$EQ_BUILD" -S "$EQ_SRC/mini" -DCMAKE_BUILD_TYPE=Release \
-      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir > /dev/null
-cmake --build "$EQ_BUILD" > /dev/null
+      -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir > /dev/null || exit 1
+cmake --build "$EQ_BUILD" > /dev/null || exit 1
 echo "--- 正确版：add_zero_safety.mlir -canonicalize 后 mini.add 行数（应为 2）---"
 "$MINI_OPT" -canonicalize "$HERE/add_zero_safety.mlir" 2>/dev/null | grep -c "mini.add" || true
 echo "--- == 版：同文件同命令（若小于 2，说明 +0.0 被错误消掉了）---"

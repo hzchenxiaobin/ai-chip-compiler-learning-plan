@@ -6,7 +6,7 @@
 
   A ground truth 回归（16 例 auto 判决 + force 列语义）
   B 评分数字（R1 双形式 / R2ctl / R3 双形式 / R4 / 恒等式 / spill 共用）
-  C 门槛归因（评分 ≤ 0 / spill 一票否决 / 并行度门槛 / 三门槛全过）
+  C 门槛归因（评分 ≤ 0 / spill 一票否决 / 并行度门槛 / 三道硬门槛全过 / 理由与警告分工）
   D 模式差异（force 合法即融 / 动态 Shape / 评分照记）
   E 误差参数轴（换机器卡：R4 翻转 / 32 KiB 卡的三个翻转 / 评分不变）
   F 记账对拍独立重跑（10 组随机，种子与主实验不同）
@@ -136,8 +136,15 @@ def main() -> None:
     refuse_rows = [model.evaluate(e.build(), "auto") for e in all_cases]
     refuse_rows = [r for r in refuse_rows if r.action == "refuse"]
     check("C4 全部 13 个拒绝行（翼 A 8 ＋ 翼 B 5）的首条理由都可归因到"
-          "四类前缀之一", all(r.reasons[0].startswith(prefixes)
-                            for r in refuse_rows) and len(refuse_rows) == 13)
+          "四个前缀之一（三类归属：合法性 / 评分 / 门槛）",
+          all(r.reasons[0].startswith(prefixes) for r in refuse_rows)
+          and len(refuse_rows) == 13)
+    check("C5 fuse 理由只列三道硬门槛：R3keep（staging 失败仍融）的理由不含 "
+          "staging 字样，staging 警告只出现在未计价清单（理由与警告分工，E5）",
+          r3k.action == "fuse"
+          and "三道硬门槛全过" in r3k.reasons[0]
+          and all("staging" not in r for r in r3k.reasons)
+          and any("staging" in u for u in r3k.unpriced))
 
     # ---- D. 模式差异 ----
     print("\n== D. 模式差异（force vs auto）==")

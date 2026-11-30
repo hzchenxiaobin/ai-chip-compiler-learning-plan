@@ -202,7 +202,7 @@ def img_overview():
     s.star(910, 130, 9, ORANGE)
 
     # ---------- ② mini-opt 管道定位 ----------
-    s.text(60, 262, "② 今天动的是「融合 Pass」：第 3 个 Pattern 进驻",
+    s.text(60, 262, "② 今天动的是「融合 Pass」：第 2 个 Pattern 进驻",
            size=13, fill=INK, anchor="start", bold=True)
     pipe = [
         (60, 286, 118, 66, CARD, LINE, "解析 + verify",
@@ -212,7 +212,7 @@ def img_overview():
         (344, 286, 118, 66, CARD, LINE, "化简",
          ["Day 45~48", "-canonicalize"]),
         (486, 286, 152, 66, ORANGE_BG, ORANGE, "融合 Pass（今天）",
-         ["Day 51 add+relu", "Day 52 多使用者", "Day 53 matmul+bias ←"]),
+         ["Day 51 add+relu", "Day 52 多使用者策略", "Day 53 matmul+bias ←"]),
         (662, 286, 118, 66, CARD, LINE, "Layout 优化",
          ["Day 57 起", "今天不碰"]),
         (804, 286, 118, 66, CARD, LINE, "Lowering",
@@ -342,8 +342,8 @@ def img_shape_types():
          ["bias.getShape() == out.getShape()", "今天唯一能融合的形状"]),
         (400, 214, 340, 76, ORANGE_BG, ORANGE, "BroadcastOnly —— 拒绝（暂时）",
          ["bias 是 [N]，out 末维是 N：按行广播", "第 40 天起故意不支持，第 60 天放行"]),
-        (400, 302, 340, 76, RED_BG, RED, "Mismatch —— 拒绝（永远）",
-         ["连广播都对不上（如 1x2 对 2x2）", "语义上就没定义，谁来都不行"]),
+        (400, 302, 340, 76, RED_BG, RED, "Mismatch —— 拒绝",
+         ["3x2 对 2x2：连 NumPy 广播都对不上", "1x2 对 2x2：能广播但不是 [N] 行广播"]),
     ]
     for x, y, w, h, f, st, t, lines in rows:
         s.rrect(x, y, w, h, fill=f, stroke=st, sw=2.2)
@@ -401,7 +401,7 @@ def img_shape_types():
 
     # ---------- 底部：Verifier 与 Pattern 共用同一份规则 ----------
     s.rrect(60, 540, 1060, 120, fill=CARD, stroke=LINE, sw=2.2)
-    s.text(590, 566, "同一条规则，两处上岗（MiniRules.h 物理共享，方法同第 50 天 MatmulRules.h）",
+    s.text(590, 566, "同一条规则，三道闸门上岗（MiniRules.h 物理共享，方法同第 50 天 MatmulRules.h）",
            size=11.6, bold=True, fill=INK)
     s.rrect(100, 586, 300, 56, fill=BLUE_BG, stroke=BLUE, sw=2.0)
     s.text(250, 606, "第一道闸门：mini.add 的 Verifier", size=9.8, bold=True)
@@ -419,7 +419,7 @@ def img_shape_types():
     s.arrow(400, 614, 440, 614, sw=1.6, stroke=GRAY)
     s.arrow(740, 614, 780, 614, sw=1.6, stroke=GRAY)
 
-    s.text(590, 690, "三分类的口径与第 40/50 天逐字相同：BiasKind::Same / BroadcastOnly / Mismatch；",
+    s.text(590, 690, "三分类框架与第 40/50 天同源，但 BroadcastOnly 收窄成 [N] 行广播一种（1x2 对 2x2 落进 Mismatch）；",
            size=10.5, fill=INK)
     s.text(590, 710, "今天的故事是「同一份规则第一次同时服务 Verifier 和 RewritePattern」。",
            size=10.5, fill=INK)

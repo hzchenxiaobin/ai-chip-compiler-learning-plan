@@ -7,10 +7,10 @@
   - 线条带轻微抖动（L 段折线），圆头笔触，线宽 2 左右
   - 手写感字体栈：Comic Sans MS / Comic Neue / Kaiti SC / 楷体 / cursive
 
-图中全部数字来自 2026-11-12 的真实运行：
+图中全部数字来自 2026-11-30 的真实运行：
   reshape_lab.py 23/23、test_reshape.py 26/26（随机对拍 view=139 copy=39 error=22）、
   mlir-opt --canonicalize 折叠 (0,3,2,2,4,2,1) 与 (0,6,2)、roundtrip 折成恒等、
-  mlir-cpu-runner 输出 6/8/10、计时 0.34 µs vs 42.133 ms vs 41.909 ms。
+  mlir-cpu-runner 输出 6/8/10、计时 0.33 µs vs 41.702 ms vs 41.685 ms。
 
 运行: python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
 """
@@ -35,7 +35,7 @@ TINT = {"blue": "#eef3f7", "orange": "#f8f0e2", "green": "#edf4ee",
 
 rng = random.Random(59)
 
-# 真实数据（reshape_lab.py / run_all.sh 于 2026-11-12 运行）
+# 真实数据（reshape_lab.py / run_all.sh 于 2026-11-30 运行）
 XT_READ = [0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11]
 Z_READ = list(range(0, 24, 2))
 
@@ -236,7 +236,7 @@ def img1():
     p.append(txt(40, 738, "今日战绩：reshape_lab 23/23 · test_reshape 26/26（含 200 组随机对拍 "
                           "view=139 copy=39 error=22）· canonicalize 折出 (0,3,2,2,4,2,1)、"
                           "(0,6,2) 与恒等 · cpu-runner 输出 6 / 8 / 10", 11, MUTED))
-    p.append(txt(40, 760, "边界说明：计时为 best-of-30（0.34 µs vs 42.133 ms）；"
+    p.append(txt(40, 760, "边界说明：计时为 best-of-30（0.33 µs vs 41.702 ms）；"
                           "「昇腾侧 repack 成本」未在 NPU 上实测，仅作背景", 11, MUTED))
     p.append("</svg>")
     (OUT / "01-overview.svg").write_text("\n".join(p), encoding="utf-8")
@@ -403,7 +403,7 @@ def img3():
                 "条带格号 = 物理偏移，格里的字 = 元素值；箭头是「按行主序读一遍」的物理轨迹")]
 
     # ---- 命运 1：x.reshape(12) → view ----
-    p.append(txt(40, 96, "命运 ① 连续源 x (3,4)/(4,1) → (12,)：view（改元信息，0.34 µs/次）",
+    p.append(txt(40, 96, "命运 ① 连续源 x (3,4)/(4,1) → (12,)：view（改元信息，0.33 µs/次）",
                  13.5, BLUE, bold=True))
     cw_, ch_ = 62, 40
     for i in range(12):
@@ -420,7 +420,7 @@ def img3():
 
     # ---- 命运 2：xT.reshape(12) → copy ----
     p.append(txt(40, 246, "命运 ② 转置视图 xT (4,3)/(1,4) → (12,)：numpy 静默 copy"
-                          "（42.133 ms/次，约 12 万倍差距）", 13.5, RED, bold=True))
+                          "（41.702 ms/次，约 12.6 万倍差距）", 13.5, RED, bold=True))
     for i in range(12):
         x = 40 + i * (cw_ + 4)
         p.append(sketch_rect(x, 260, cw_, ch_, "#ffffff", RED, 1.4, 3))
@@ -440,7 +440,7 @@ def img3():
                           "mini.reshape 的策略：reject 并要求显式 repack（拒绝静默拷贝）", 11, MUTED))
 
     # ---- 命运 3：z.reshape(12) → 跨步 view ----
-    p.append(txt(40, 416, "命运 ③ 跨步切片 z (2,6)/(12,2) → (12,)：view（非连续也能零拷贝，0.34 µs 级）",
+    p.append(txt(40, 416, "命运 ③ 跨步切片 z (2,6)/(12,2) → (12,)：view（非连续也能零拷贝，0.33 µs 级）",
                  13.5, GREEN, bold=True))
     cw2_, ch2_ = 40, 40
     for i in range(24):
@@ -460,12 +460,12 @@ def img3():
                           "（非连续源只要满足打包条件，Verifier 放行）", 11, MUTED))
 
     # ---- 底：计时与语义对照 ----
-    p.append(txt(40, 586, "实测计时（2048×2048 f32 ≈ 16 MiB，best-of-30，2026-11-12）：",
+    p.append(txt(40, 586, "实测计时（2048×2048 f32 ≈ 16 MiB，best-of-30，2026-11-30）：",
                  13.5, INK, bold=True))
     rows = [
-        ("连续源  big.reshape(1,-1)", "视图：改元信息", "0.34 µs/次", GREEN),
-        ("非连续源 bigT.reshape(-1)", "numpy 静默拷贝", "42.133 ms/次", RED),
-        ("显式重排 ascontiguousarray(bigT)", "对照：搬家", "41.909 ms/次", ORANGE),
+        ("连续源  big.reshape(1,-1)", "视图：改元信息", "0.33 µs/次", GREEN),
+        ("非连续源 bigT.reshape(-1)", "numpy 静默拷贝", "41.702 ms/次", RED),
+        ("显式重排 ascontiguousarray(bigT)", "对照：搬家", "41.685 ms/次", ORANGE),
     ]
     for i, (a, b, c, col) in enumerate(rows):
         y = 600 + i * 44
@@ -473,7 +473,7 @@ def img3():
         p.append(txt(54, y + 24, a, 12, INK))
         p.append(txt(330, y + 24, b, 11.5, MUTED))
         p.append(txt(500, y + 24, c, 12.5, col, "end", bold=True))
-    p.append(txt(40, 746, "视图与拷贝差距约 123605 倍——同一条 reshape 语句，"
+    p.append(txt(40, 746, "视图与拷贝差距约 125779 倍——同一条 reshape 语句，"
                           "输入连续性不同，代价差 4~5 个数量级", 12.5, RED, bold=True))
 
     # 右侧：语义不变 + 判定表要点

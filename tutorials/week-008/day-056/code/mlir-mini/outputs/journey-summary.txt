@@ -1,4 +1,4 @@
-第 56 天四站旅程汇总 —— 2026-11-12 14:10
+第 56 天四站旅程汇总 —— 2026-11-30 01:58
 工具: ./build/mini-journey；环境: g++ (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0，
       Ubuntu LLVM version 18.1.8，aarch64 Linux
 管道: 站1 parse+verify -> 站2 Shape 推导 -> 站3 fold+DCE -> 站4 融合
@@ -9,12 +9,12 @@
   断言 PASS: 终点含 fused_matmul_bias_relu
   断言 PASS: 终点含 fused_add_relu
   断言 PASS: 终点 3 个 mini.*（阶段 4 标题）
-  断言 PASS: 阶段 4 之后无动态维 ?x2
+  断言 PASS: 终点（阶段 4 IR）无动态维 ?x2
   断言 PASS: 日志含 P3 三算子融合
 
 == 对照 1：--skip-infer（信息不齐，融合站卡住）==
   rc=0（verdict=fused，但大融合缺席：8 -> 5）
-  断言 PASS: 终点仍含 ?x2（没人细化）
+  断言 PASS: 终点（阶段 4 IR）仍含 ?x2（没人细化）
   断言 PASS: 终点不含 fused_matmul_bias_relu
   断言 PASS: 终点 5 个 mini.*
   断言 PASS: 日志含 ? 护栏拒绝

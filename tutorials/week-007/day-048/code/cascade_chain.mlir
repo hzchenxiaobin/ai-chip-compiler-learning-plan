@@ -7,8 +7,9 @@
 //
 // run_all.sh 5/7 节用 max-iterations 参数做对照：
 //   max-iterations=0：零轮，一个字节都不动（真实输出见 run_all.sh）
-//   max-iterations=1：与默认的 10 轮输出逐字节相同——删减型重写的级联
-//                     在工作表的一轮排空里就能到底（教程 §4 解释）
+//   max-iterations=1：与默认的 10 轮输出逐字节相同——每层折叠物化的
+//                     新常量会自动进表、当轮处理，级联在工作表的
+//                     一轮排空里就能到底（教程 §4 解释）
 //
 // CHECK-LABEL: func.func @chain(
 // CHECK: %[[C:.*]] = mini.constant dense<1.100000e+01> : tensor<f32>

@@ -87,8 +87,10 @@ def verify_reshape(in_shape, out_shape, order="C") -> list[str]:
     E1 形状合法（非空、每维 ≥1 的整数）→ E2 元素数量守恒 → E3 order 合法。
 
     mini 支持两个 order：'C'（行主序，默认）与 'F'（列主序）——
-    两者单独都是合法 reshape，但只有 C 序的链能合并（见第 5 节的数值证明）。
-    真实框架还有 -1（推断一维）等语法，mini 不做（练习 3 扩展）。
+    两者单独都是合法 reshape；同 order 的链数学上都能合并（C∘C 与 F∘F
+    各自合成单个同 order 的 reshape），混 order 的链一般不能（见第 6 节
+    的数值终审）——mini 的 P2 保守起见只放行 C∘C。
+    真实框架还有 -1（推断一维）等语法，mini 不做（练习 2 扩展）。
     """
     errs: list[str] = []
     try:
@@ -267,11 +269,12 @@ def merge_consecutive_reshape(graph: MiniGraph) -> bool:
             graph.erase(outer.result_id)
             graph.erase(inner.result_id)
         else:
-            # 原地把 outer 改写成直读 inner 的输入——中间形状 s1 从 IR 消失
-            outer.input_id, outer.in_shape = inner.input_id, inner.in_shape
-            if verify_reshape(outer.in_shape, outer.out_shape,
+            # 先校验合并产物（inner 的输入形状 → outer 的输出形状），
+            # 通过后才把 outer 原地改写成直读 inner 的输入——中间形状 s1 从 IR 消失
+            if verify_reshape(inner.in_shape, outer.out_shape,
                               outer.order) != []:
                 continue       # 产物非法就不动（防御，正常构造不出非法）
+            outer.input_id, outer.in_shape = inner.input_id, inner.in_shape
             graph.erase(inner.result_id)
         return True
     return False
@@ -506,8 +509,8 @@ def main() -> int:
           f"{np.shares_memory(t2, t3)}（视图）")
     print(f"    合并一步 B.T --reshape--> (24,)：也是一次拷贝，值与两跳相等 = "
           f"{np.array_equal(t3, merged)}")
-    check("C 序链的物理代价：连续输入全视图；非连续输入至多第一跳拷贝一次，"
-          "合并一步拷贝次数相同",
+    check("C 序链的物理代价（B.T 实测）：连续输入全视图；B.T 第一跳被迫拷贝、"
+          "二跳视图，合并一步同为一次拷贝且值相等",
           np.shares_memory(B, t) and not np.shares_memory(xT, t2)
           and np.shares_memory(t2, t3) and np.array_equal(t3, merged))
 

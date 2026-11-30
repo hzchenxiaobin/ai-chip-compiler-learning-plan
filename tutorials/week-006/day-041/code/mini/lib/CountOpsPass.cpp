@@ -31,12 +31,19 @@ struct CountOpsPass
 
   // PassStatistic：--pass-statistics 打开的汇总表会用到。
   Pass::Statistic totalOps{this, "total-ops",
-                           "Total number of operations (incl. func.return)"};
+                           "Total number of operations (incl. func.func and func.return)"};
+
+  // MLIR 文档要求带 Option/Statistic 的 Pass 显式提供拷贝构造：
+  // Debug 构建下 Statistic 继承自含原子成员的 TrackingStatistic（拷贝构造
+  // 被删除），而 PassWrapper::clonePass 需要按值拷贝构造 Pass 实例。
+  // Release（NDEBUG）下是可拷贝的 NoopStatistic，不写这对构造也能编译。
+  CountOpsPass() = default;
+  CountOpsPass(const CountOpsPass &) {}
 
   void runOnOperation() override {
     func::FuncOp func = getOperation();
 
-    // walk 按定义序访问函数内所有 Operation（含嵌套）。
+    // walk 按定义序访问函数内所有 Operation（含嵌套，从 func.func 自身开始）。
     llvm::StringMap<unsigned> counts;
     unsigned total = 0;
     func->walk([&](Operation *op) {

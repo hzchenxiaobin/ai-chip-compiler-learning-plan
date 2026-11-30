@@ -72,7 +72,7 @@
 
 - **一句通俗解释**：按逻辑顺序（C 顺序：最后一维先走）逐个读元素时，物理偏移是否恰好一路 `+1`。
 - **类比**：租的柜子是不是一排**紧挨着**的——挨着的话，管理员从头扫到尾一遍就能读完。
-- **对应到技术上是**：可以形式化地判——对每个维度 k 从后往前累乘：期望 stride 等于"后面所有维度大小的乘积"，且最后一维 stride 必须是 1；**大小为 1 的维度不施加约束**（它只被读一次，跳几格无所谓）；负 stride、stride 0 都不算 C-contiguous。numpy 把结论缓存在 `flags['C_CONTIGUOUS']` 里；MLIR 里最接近的对应是"affine map 是恒等排列的行主序 memref"。
+- **对应到技术上是**：可以形式化地判——从最后一维往前累乘：**大小大于 1 的维度**，期望 stride 等于"后面所有维度大小的乘积"，最后一维若大小大于 1，其 stride 必须是 1；**大小为 1 的维度不施加任何约束**（它只被读一次，跳几格无所谓——那一维的 stride 是负数、0 还是任意怪值都不影响判定）；同理，负 stride、stride 0 只有落在**大小大于 1 的维度**上才判非 C-contiguous。别小看这条豁免：实测 `np.arange(6, dtype=np.float32)[::-1][2:3]` 形状 `(1,)`、strides `(-4,)` 字节，numpy 判它 `C_CONTIGUOUS=True`——唯一那个维度大小为 1，负 stride 被豁免了。numpy 把结论缓存在 `flags['C_CONTIGUOUS']` 里；MLIR 里最接近的对应是"affine map 是恒等排列的行主序 memref"。
 - **为什么它重要**：连续性直接决定三件事——`reshape` 是否零拷贝（见 5.4）、memcpy 式的整体搬运是否可行、以及后端能不能按顺序预取/向量化。
 - **常见误解**："转置后数据乱了所以不连续"。更准确的说法是：**T 是按列连续（F-contiguous）的**，`T.flags['F_CONTIGUOUS'] == True`。"连续"不指定沿哪个方向，C/F 是两个方向的特例——这个区分在 Day 58 对比 NCHW/NHWC 时会再次出现。
 
@@ -107,6 +107,7 @@ tutorials/week-009/day-057/
     ├── test_layout.py         # 独立验收测试：14 个测试点
     ├── layout_views.mlir      # MLIR 对照：同一份数据的 transpose / offset 视图
     ├── bad_load.mlir          # 常见错误现场：Verifier 拒绝的下标错误
+    ├── make_images.py         # 生成 ../images/ 下 4 张 SVG（随机种子固定，可确定性重生成）
     ├── run_all.sh             # 一键复跑全部实验并保存真实输出
     └── outputs/               # 已保存的真实输出
 ```
@@ -117,7 +118,7 @@ tutorials/week-009/day-057/
 bash run_all.sh
 ```
 
-`run_all.sh` 会先打印环境（本机实测：Python 3.11.4、numpy 1.26.4、Ubuntu LLVM 18.1.8 的 `mlir-opt`、Linux aarch64），再依次跑 Python 实验、MLIR 解析与折叠、错误注入。没有 `mlir-opt` 也能跑前两步，Python 实验不依赖它。
+`run_all.sh` 会先打印环境（本机实测：Linux aarch64、Python 3.11.4、numpy 1.26.4、Ubuntu LLVM 18.1.8 的 `mlir-opt`），再依次跑 Python 实验、MLIR 解析与折叠、错误注入。脚本开了 `set -o pipefail` 并逐步报告**实验本身**的退出码（不是管道里 `tee` 的 0），任一步失败就以非零码收尾；没装 `mlir-opt` 时会直接跳过 MLIR 三个步骤（保留 `outputs/` 里已保存的文件，而不是拿空输出覆盖它们），前两步照跑——Python 实验不依赖它。
 
 ### 5.2 编写代码
 
@@ -206,11 +207,13 @@ T.reshape(6) 值: [0.0, 3.0, 1.0, 4.0, 2.0, 5.0]
 显式拷贝 ascontiguousarray(T): strides=(8, 4) 字节，C-contiguous=True，与 store 共享内存=False
 ```
 
-![对照实验：reshape 在连续视图上是零拷贝，在非连续视图上静默搬出新数组](images/04-reshape-view-or-copy.svg)
+![对照实验：reshape 零拷贝与否取决于新读序能否只用元信息表达——A 可以零拷贝，T 只能静默搬出新数组](images/04-reshape-view-or-copy.svg)
 
 **图 4**：上半部分是 `A.reshape(6)`——逻辑读序恰好等于物理顺序，换张登记表就完事；中间是 `T.reshape(6)`——`[0,3,1,4,2,5]` 这条读序在原存储上无法用一组 stride 表达，只能搬去新家；下半部分是 MLIR 侧的同一件事。
 
-为什么 `T.reshape(6)` 无法零拷贝？一个 `(6,)` 的连续一维视图只有一种合法元信息：`strides=(1,)`、`offset=0`。沿着它读下去应该是 `0, 1, 2, 3, 4, 5`（物理顺序）。但 `T.reshape` 要求保持**逻辑读序**——`T` 按行读是 `0, 3, 1, 4, 2, 5`，这个序列在原存储上不满足"逐格 +1"，任何登记表都写不出来，于是 numpy 静默分配新内存、按逻辑顺序把值搬过去。**同一句 API，一种情况 O(1)，一种情况 O(N) 拷贝，返回值看起来一模一样**——判定必须靠 `np.shares_memory`，不能靠肉眼。
+为什么 `T.reshape(6)` 无法零拷贝？先看约束：结果必须是这块 6 元素 store 的**完整视图**——盖满全部 6 格，不能只盖一部分。对"完整盖住 store"的 `(6,)` 连续一维视图，合法元信息只有一种：`strides=(1,)`、`offset=0`（限定不能省：若只要求"某块存储里连续的 6 个元素"，`np.arange(10, dtype=np.float32)[2:8]` 这种 offset=2 的一维连续视图同样合法——偏移与连续性互不干涉，§3.3 刚强调过）。沿着它读下去应该是 `0, 1, 2, 3, 4, 5`（物理顺序）。但 `T.reshape` 要求保持**逻辑读序**——`T` 按行读是 `0, 3, 1, 4, 2, 5`，这个序列在原存储上不满足"逐格 +1"，任何登记表都写不出来，于是 numpy 静默分配新内存、按逻辑顺序把值搬过去。**同一句 API，一种情况 O(1)，一种情况 O(N) 拷贝，返回值看起来一模一样**——判定必须靠 `np.shares_memory`，不能靠肉眼。
+
+还有一条规则别总结反了：**"输入非连续 ⇒ reshape 必拷贝"不成立**，真正的判据始终是"新读序能否只用元信息表达"。反例正是 §7 必做练习让你构造的那类视图：12 元素存储上 `store[0:12:2]` 跨步取数（窗口内偏移 0,2,4,6,8,10，不连续），`reshape(2, 3)` 之后**依然是零拷贝视图**——因为它的读序恰好能写成 `strides=(6, 2)`（实测 `np.shares_memory` 为 True）。这条"reshape 合法性"判据，Day 59 会正面展开。
 
 MLIR 侧的对照：布局元数据在编译期是**常量**，Pass 可以直接读走。跑一遍折叠（真实输出，已存 `code/outputs/layout_views_canon.mlir`）：
 
@@ -262,7 +265,7 @@ func.func @transpose_view() -> (index, index, index) {
 - **现象**：拿 numpy 的 `(12, 4)` 和 MLIR 的 `strided<[3, 1]>` 比较，得出"布局不一致"的错误结论。
 - **原因**：单位不同——numpy 以字节计（f32 = 4 字节/格），MLIR 以元素计。
 - **定位**：换算后再比：`tuple(s // view.itemsize for s in view.strides)`，即 `code/layout_lab.py` 里的 `elem_strides`。
-- **修复**：统一口径。今天实验里 Python 侧打印的"元素 strides `(3, 1)`"与 MLIR 侧 `strided<[1, 3]>`（转置后）逐数一致，靠的就是这个换算。
+- **修复**：统一口径再比。今天实验里两侧逐数一致的配对是：A 的元素 strides `(3, 1)` ↔ 源 `memref<2x3xf32>` 默认行主序的隐含布局，T 的元素 strides `(1, 3)` ↔ 转置后的 `strided<[1, 3]>`——靠的就是这个换算。
 
 ## 7. 今日练习
 
@@ -286,7 +289,7 @@ func.func @transpose_view() -> (index, index, index) {
 
 1. 先写出你预期的 `memref.extract_strided_metadata` 返回值；
 2. 跑 `mlir-opt --canonicalize` 看折叠出的常数对不对；
-3. 思考一个边界：如果给 `strides: [0, 1]`（第 0 维退化、逻辑上三行共享同一行数据），Verifier 会不会接受？为什么这种视图对"消除冗余拷贝"的 Pass 反而是好事？
+3. 思考一个边界：如果给 `strides: [0, 1]`（第 0 维退化、逻辑上三行共享同一行数据），Verifier 会不会接受？先实测再下结论——本机 LLVM 18.1.8 会拒绝，报错原文 `strides must not be zero`：MLIR 的 strided 布局**禁止 0 步长**，这条禁令写在布局属性上，换 `reinterpret_cast` 还是直接写类型都绕不开。至于"这种视图为什么对'消除冗余拷贝'的 Pass 是好事"，请挪到允许 stride 0 的语境里思考——比如 numpy 的 `np.broadcast_to`（它产出的正是 stride 0 的只读视图）：三行共享同一行数据时，读/搬一次就能服务三行。
 
 ## 8. 今日验收
 
@@ -294,7 +297,7 @@ func.func @transpose_view() -> (index, index, index) {
 - [ ] 我能手算 `A[1,2]`、`T[2,1]`、`B[1,1]` 的物理偏移，和程序输出对上（5、5、4）；
 - [ ] 我能独立运行 `bash code/run_all.sh`，复现 19/19 + 14/14 通过与 MLIR 折叠输出；
 - [ ] 我能预测"同一句 reshape"在连续视图与非连续视图上分别是零拷贝还是搬家，并用 `np.shares_memory` 验证；
-- [ ] 我能解释为什么 `B` 带偏移 1 依然连续、为什么负 stride 不算 C-contiguous；
+- [ ] 我能解释为什么 `B` 带偏移 1 依然连续、为什么负 stride 出现在**大小大于 1 的维度**上就不算 C-contiguous（以及为什么形状 `(1,)` 的负 stride 切片是反例）；
 - [ ] 我保存了布局实验、验收测试、MLIR 示例、错误现场和 4 张示意图（`tutorials/week-009/day-057/`）。
 
 ## 9. 一句话总结与明天预告
@@ -304,3 +307,5 @@ func.func @transpose_view() -> (index, index, index) {
 明天（Day 58）把这套词汇表用到第一个真实场景上：NCHW 与 NHWC——同样的 `1×3×2×2` 数据，两种 Layout 各自牺牲谁的连续性、成全谁的访问模式，以及编译器为什么需要在它们之间做选择。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

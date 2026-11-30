@@ -9,7 +9,7 @@
 #
 # 用法：bash run_all.sh   （在 day-063/code/ 目录下）
 
-set -u
+set -u -o pipefail
 cd "$(dirname "$0")"
 OUT=outputs
 mkdir -p "$OUT"

@@ -6,7 +6,7 @@
 >
 > **前置准备**：Ubuntu 20.04、LLVM/MLIR 18.1.8（`mlir-18-tools`）、CMake ≥ 3.20、Ninja、C++17 编译器；Day 36～40 的 mini 方言源码（本文直接使用 `tutorials/week-006/day-041/code/mini/`，已包含 Day 37～40 的全部成果）。
 >
-> **今日产出**：一份可一键重放的 `run_all.sh` 及其 9 组真实实验记录；一个注册了通用变换 Pass 与自定义 `mini-count-ops` Pass 的 `mini-opt` 工具。
+> **今日产出**：一份可一键重放的 `run_all.sh` 及其 10 组真实实验记录；一个注册了通用变换 Pass 与自定义 `mini-count-ops` Pass 的 `mini-opt` 工具。
 
 ## 1. 今天解决什么问题？
 
@@ -17,7 +17,7 @@ $ mlir-opt-18 target_graph.mlir
 target_graph.mlir:12:10: error: Dialect `mini' not found for custom op 'mini.constant'
     %a = mini.constant dense<[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]> : tensor<2x3xf32>
          ^
-note: Registered dialects: acc, affine, amdgpu, amx, arith, arm_neon, arm_neon,
+note: Registered dialects: acc, affine, amdgpu, amx, arith, arm_neon,
 arm_sme, arm_sve, async, bufferization, builtin, cf, complex, dlti, emitc,
 func, gpu, index, irdl, linalg, llvm, math, memref, mesh, ml_program, nvgpu,
 nvvm, omp, pdl, pdl_interp, quant, rocdl, scf, shape, sparse_tensor, spirv,
@@ -43,7 +43,7 @@ M = A·B = [[58, 64], [139, 154]]  M + bias = [[-42, 64], [138, -46]]
 relu(M + bias) = [[0, 64], [138, 0]]        ← 期望的最终结果（Day 45 之后再谈数值落地）
 ```
 
-为什么值得专门花一天？因为"注册"是所有编译器工具的入口机制：`torch-mlir`、`IREE`、`ONNX-MLIR` 的命令行工具长得都和 `mlir-opt` 一样，差别只在于各自往注册表里塞了哪些方言和 Pass。搞懂今天这两张注册表，你就知道任何一个 MLIR 工具的"可扩展边界"在哪里划定的。
+为什么值得专门花一天？因为"注册"是所有编译器工具的入口机制：`torch-mlir`、`IREE`、`ONNX-MLIR` 的命令行工具（`torch-mlir-opt`、`iree-opt`、`onnx-mlir-opt`）都基于同一套 `MlirOptMain` 框架——三个工具的 main 最终都会调用 `mlir::MlirOptMain`，往注册表里塞各自的方言和 Pass；除此之外它们通常还有自己的命令行选项、输入格式和输出目标（例如 `onnx-mlir-opt` 的 `-march`/`-mcpu` 参数、`iree-opt` 的插件机制）。搞懂今天这两张注册表，你就知道任何一个 MLIR 工具的"可扩展边界"在哪里划定的。
 
 ## 2. 先看全貌：今天的内容位于哪里？
 
@@ -93,7 +93,7 @@ mlir::mini::registerCountOpsPass();                            // ← Pass 注�
 
 - `%a` 变成 `%0`：打印器给 SSA 值重新编号，从 0 顺序分配，名字只是显示，语义没变；
 - `1.0` 变成 `1.000000e+00`：MLIR 浮点打印统一用科学计数法，数值完全相等；
-- `func.return` 变成 `return`：`func` 方言的 return 打印成通用形式，语义没变。
+- `func.return` 变成 `return`：`func.return` 声明了自定义汇编格式，且 `func` 方言允许嵌套在函数里的算子省略 `func.` 前缀，所以打印成不带前缀的 `return`，语义没变；MLIR 术语里的"通用形式"（generic form）另有所指——带引号操作名和类型签名的打印形式（第 5.4 节的报错里会出现）。
 
 **类比边界**：边检的"安检"检查的是入境者本身，而 MLIR 的验证只检查**结构合法性**（类型、shape、支配关系），不检查数值语义——`relu` 的权重是不是训练出来的合理值，验证关管不着；数值要到 Lowering 之后的运行期才能核对（Day 45 之后）。
 
@@ -103,7 +103,7 @@ mlir::mini::registerCountOpsPass();                            // ← Pass 注�
 
 **对应到技术上是**：`mlir::registerTransformsPasses()` 在 `MLIRTransforms` 库里，把 CSE、Canonicalize 等一批变换 Pass 登记进全局 `PassRegistry`；我们在 `CountOpsPass.cpp` 里调用 `mlir::mini::registerCountOpsPass()`，内部同样走 `mlir::registerPass([] { return Pass 实例; })`。命令行解析到 `-cse` 或 `-mini-count-ops` 时，查的是同一张表、走同一条 `PassPipelineCLParser` 通道——注册的是"名字到构造函数的映射"，不跑就不构造实例。
 
-**为什么上游 CSE 能合并我们自定义的 `mini.matmul`？** 因为 `Mini_MatmulOp` 挂了 `Pure` trait（无副作用，见 `MiniOps.td`），CSE 的去重条件（相同操作数＋相同属性＋无副作用）对任何方言的 op 都成立。第 5.5 节会看到它把重复的 matmul/add/relu 全部合并。
+**为什么上游 CSE 能合并我们自定义的 `mini.matmul`？** 因为 `Mini_MatmulOp` 挂了 `Pure` trait（无副作用，见 `MiniOps.td`），CSE 去重的关键条件（相同操作数＋相同属性＋无副作用）对任何方言的 op 都成立。第 5.5 节会看到它把重复的 matmul/add/relu 全部合并。
 
 **最小例子**：`mini-count-ops` 的本体不到 50 行（`lib/CountOpsPass.cpp`）：`walk` 遍历函数里所有 Operation、按名字计数、用 `emitRemark` 把清单挂在函数上。它是"只读分析 Pass"的最小样本——不改任何 IR，却走和 CSE 完全相同的注册、调度通道；后面 Day 43 的 Shape 推导先按这个骨架写只读版本，Day 45 才引入真正改图的 RewritePattern。
 
@@ -123,7 +123,7 @@ mlir::mini::registerCountOpsPass();                            // ← Pass 注�
 4. **④ `mini.relu`**：一进一出，shape 恒等（`2x2 → 2x2`），逐元素 `max(x, 0)`。
 5. **⑤ `func.return`**：把结果交还给函数签名声明的返回类型 `tensor<2x2xf32>`。
 
-这张图就是"第一张端到端 mini IR"的全部内容：7 个 Operation、5 种类型、1 条从常量到返回的主链路。它已经是一个真实模型一层（one layer）的抽象骨架——权重来自外部时，把三个 constant 换成函数入参，就得到 `target_graph_args.mlir`（第 5.3 节一起跑）。
+这张图就是"第一张端到端 mini IR"的全部内容：7 个 Operation、5 种算子、1 条从常量到返回的主链路。它已经是一个真实模型一层（one layer）的抽象骨架——权重来自外部时，把三个 constant 换成函数入参，就得到 `target_graph_args.mlir`（第 5.3 节一起跑）。
 
 ## 5. 动手实践：让 mini-opt 走通第一张图
 
@@ -142,7 +142,7 @@ code/
 ├── bad_bias_shape.mlir        # 负例 1：bias 2x3 撞结果 2x2
 ├── broadcast_bias.mlir        # 负例 2：bias 1x2 只差广播
 ├── cse_dup_matmul.mlir        # CSE 探针：重复的 matmul/add/relu
-└── run_all.sh                 # 一键重放全部 9 组实验
+└── run_all.sh                 # 一键重放全部 10 组实验
 ```
 
 环境检查（本次教程的真实执行环境）：
@@ -211,7 +211,7 @@ module {
 rc=0
 ```
 
-三关都过了，但打印结果和输入文本**不完全一样**——第 3.2 节预告的三个细节全部出现：`%a`→`%0`（SSA 重新编号）、`1.0`→`1.000000e+00`（科学计数法）、`func.return`→`return`（通用打印形式）。语义完全等价，说明解析和打印这对"逆操作"是忠实的。
+三关都过了，但打印结果和输入文本**不完全一样**——第 3.2 节预告的三个细节全部出现：`%a`→`%0`（SSA 重新编号）、`1.0`→`1.000000e+00`（科学计数法）、`func.return`→`return`（自定义汇编格式，省略 `func.` 前缀）。语义完全等价，说明解析和打印这对"逆操作"是忠实的。
 
 权重外置的版本 `target_graph_args.mlir`（把三个 constant 换成函数入参）同样 `rc=0`：
 
@@ -243,6 +243,7 @@ bad_bias_shape.mlir:11:10: error: 'mini.add' op requires identical operand shape
 not broadcast-compatible either
     %s = mini.add %m, %bias : tensor<2x2xf32>, tensor<2x3xf32> -> tensor<2x2xf32>
          ^
+bad_bias_shape.mlir:11:10: note: see current operation: %4 = "mini.add"(%2, %3) : (tensor<2x2xf32>, tensor<2x3xf32>) -> tensor<2x2xf32>
 rc=1
 ```
 
@@ -255,10 +256,11 @@ broadcast_bias.mlir:11:10: error: 'mini.add' op requires identical operand shape
 supported yet (see Day 60) -- expand the smaller operand to the exact shape for now
     %s = mini.add %m, %bias : tensor<2x2xf32>, tensor<1x2xf32> -> tensor<2x2xf32>
          ^
+broadcast_bias.mlir:11:10: note: see current operation: %4 = "mini.add"(%2, %3) : (tensor<2x2xf32>, tensor<1x2xf32>) -> tensor<2x2xf32>
 rc=1
 ```
 
-两次都是 `rc=1`，但拒绝理由**不同**——这正是 Day 40 `ShapeRelation` 三分支的出口：`2x3` 对 `2x2` 是永久 `Mismatch`（怎么对齐都对不上），`1x2` 对 `2x2` 是 `BroadcastOnly`（语义上可行、工具暂不支持，留到 Day 60）。报错精确到行列（`11:10`），并且把"现在怎么办"也告诉了用户（把小操作数扩成完全相同的 shape）。区分这两种失败是诊断质量的分水岭：把"永远不可能"和"暂时做不到"混成一句话，用户就会在死路上浪费时间。
+两次都是 `rc=1`，但拒绝理由**不同**——这正是 Day 40 `ShapeRelation` 三分支的出口：`2x3` 对 `2x2` 是永久 `Mismatch`（怎么对齐都对不上），`1x2` 对 `2x2` 是 `BroadcastOnly`（语义上可行、工具暂不支持，留到 Day 60）。报错精确到行列（`11:10`），并且把"现在怎么办"也告诉了用户（把小操作数扩成完全相同的 shape）。每条 error 后面还跟着一条 `note: see current operation: ...`，把出问题的 op 用 MLIR 的**通用形式**（generic form）原样回显——带引号的操作名加类型签名（`--mlir-print-op-generic` 打印的就是这种形式）；对照它就更清楚 3.2 节的 `func.return`→`return` 不是"通用形式"，而是 `func.return` 的自定义汇编格式加上"函数内可省略 `func.` 前缀"的打印规则。区分这两种失败是诊断质量的分水岭：把"永远不可能"和"暂时做不到"混成一句话，用户就会在死路上浪费时间。
 
 ![mini.add 的三种 shape 裁决：Mismatch、BroadcastOnly、Same](images/04-shape-relation.svg)
 
@@ -284,11 +286,11 @@ module {
 rc=0
 ```
 
-输入里的 `%m2`、`%s2`、`%r2` 三行（第二次 matmul/add/relu）从输出里消失了：10 行操作变 7 行，两个返回值都指向同一个 `%5`。上游 MLIR 的 CSE 对**任何方言**的 op 都生效，条件只有三个：操作数相同、属性相同、无副作用——`mini.matmul/add/relu` 都挂了 `Pure` trait（Day 37 的 ODS），所以天然满足。
+输入里的 `%m2`、`%s2`、`%r2` 三行（第二次 matmul/add/relu）从输出里消失了：10 行操作变 7 行，两个返回值都指向同一个 `%5`。上游 MLIR 的 CSE 对**任何方言**的 op 都生效，至少要满足三个关键条件：操作数相同、属性相同、无副作用——`mini.matmul/add/relu` 都挂了 `Pure` trait（Day 37 的 ODS），所以天然满足（上游用 `OperationEquivalence::isEquivalentTo` 判等，同名、同结果类型也是判据的一部分；终结符和带多基本块区域的 op 会被跳过——对探针图里这些同名同类型的重复算子没有影响）。
 
 ![CSE 前后对照：重复的计算如何被合并](images/03-example.svg)
 
-**图 4**：左右两个面板是同一张探针图跑 `-cse` 之前和之后的样子。看点有三处：右图里第二个 matmul/add/relu 方框被划掉，说明"查无此人"；两条 return 边都改指向幸存的那条 relu；合并能成立的三要素写在中间——**操作数相同、属性相同、Pure（无副作用）**。CSE 完全不知道 `mini` 方言的存在，它只看这三条通用性质——这就是"Pass 与 Dialect 正交"的含义。
+**图 4**：左右两个面板是同一张探针图跑 `-cse` 之前和之后的代码行对照（两个 ops 徽章是 `-mini-count-ops` 的实测计数，口径含 `func.func`：11 → 8）。看点有三处：右图用一条划线加"%m2 %s2 %r2 消失"的标注，表示第二次 matmul/add/relu 三行代码从输出中消失；`return` 行变成 `return %5, %5`——两个返回值都是幸存那条 relu 的同一个结果 `%5`；合并成立的关键条件写在中间——**操作数相同、属性相同、Pure（无副作用）**（完整判据还包括同名、同结果类型，见上文）。CSE 完全不知道 `mini` 方言的存在，合并与否只看这些与方言无关的通用性质——这就是"Pass 与 Dialect 正交"的含义。
 
 ### 5.6 自定义 Pass：-mini-count-ops 用 remark 报清单
 
@@ -298,13 +300,15 @@ rc=0
 $ /tmp/day041/build/bin/mini-opt -mini-count-ops target_graph.mlir
 target_graph.mlir:11:3: remark: 8 ops in @matmul_bias_relu (func.func=1,
 func.return=1, mini.add=1, mini.constant=3, mini.matmul=1, mini.relu=1)
+...（随后是与 remark 配套的 note 和完整的 module 打印，module 与 5.3 节输出相同，此处省略）
 
 $ /tmp/day041/build/bin/mini-opt -mini-count-ops target_graph_args.mlir
 target_graph_args.mlir:5:3: remark: 5 ops in @matmul_bias_relu (func.func=1,
 func.return=1, mini.add=1, mini.matmul=1, mini.relu=1)
+...（同上，note 与 module 打印省略）
 ```
 
-两张图数出来的操作数（8 和 5）与 5.3 节的打印结果一一对应。`CountOpsPass.cpp` 的核心只有 `runOnOperation` 里的一段：`func->walk` 按定义序访问函数内所有 Operation，按名字累计进 `StringMap`，排序后用 `emitRemark` 挂回函数——不改任何 IR，是"只读分析 Pass"的最小样本。
+两张图数出来的操作数（8 和 5）与 5.3 节的打印结果一一对应——注意口径：remark 的计数**包含 `func.func` 本身**（`func->walk` 从函数这个 Operation 开始遍历），所以第 4 节的"7 个 Operation"在这里数出 8；明细里的 `func.func=1` 把它单独列了出来，两种口径可以对上。`CountOpsPass.cpp` 的核心只有 `runOnOperation` 里的一段：`func->walk` 按定义序访问函数内所有 Operation，按名字累计进 `StringMap`，排序后用 `emitRemark` 挂回函数——不改任何 IR，是"只读分析 Pass"的最小样本。
 
 一个诚实记录的坑：`CountOpsPass` 里也声明了 `Pass::Statistic totalOps`，按文档 `-mlir-pass-statistics` 应该打印汇总表，但在本次 **Release（NDEBUG）构建**里它是空表：
 
@@ -317,7 +321,13 @@ $ /tmp/day041/build/bin/mini-opt -mlir-pass-statistics -mini-count-ops target_gr
 rc=0
 ```
 
-这不是 bug，是 Release 构建的已知行为：统计相关的 debug 代码在 `NDEBUG` 下被裁掉，而 remark 通道不受影响。想要真实统计表，把 `-DCMAKE_BUILD_TYPE=RelWithDebInfo` 或 `Debug` 重新配置即可（今天的实验不依赖它）。
+这不是 bug，但"换一个 `CMAKE_BUILD_TYPE` 就能看到统计表"在本教程环境里不成立，三个方向都实测过：
+
+- **RelWithDebInfo**：CMake 给它的默认编译选项是 `-O2 -g -DNDEBUG`——`NDEBUG` 依然在，`llvm/ADT/Statistic.h` 用 `#if !defined(NDEBUG) || LLVM_FORCE_ENABLE_STATS` 决定统计是否启用，实测统计表与 Release 一样是空的。
+- **Debug**：`NDEBUG` 没了，却先过不了编译关——统计启用时 `Pass::Statistic` 继承自带 `std::atomic` 成员的 `TrackingStatistic`（拷贝构造被删除），而 `PassWrapper::clonePass` 要求 Pass 可拷贝构造，所以带统计的 Pass 必须按 MLIR 文档显式写一个拷贝构造；`CountOpsPass.cpp` 里已补上 `CountOpsPass(const CountOpsPass&) {}`（不写的话 Debug 构建直接编译失败，本环境实测复现）。
+- **Debug（补上拷贝构造后）**：能编译、remark 正常，统计表**依然为空**——因为计数（`Pass::Statistic::operator=`）和报表打印（`mlir/lib/Pass/PassStatistics.cpp` 里被 `#if LLVM_ENABLE_STATS` 整段包住的代码）都住在**链接的预编译 libMLIRPass 里**，`mlir-18-tools` 的库按 Release 编译，这个开关在库编译时就定死为关，我们自己项目换任何构建类型都改变不了它（Debug 构建实测：remark 在、统计空）。
+
+想要真实的统计表，需要用启用了统计的 LLVM/MLIR **库**（自编译 LLVM 时选 Debug 构建或 `-DLLVM_FORCE_ENABLE_STATS=ON`）——今天的实验不依赖它；remark 走的是诊断通道，不受以上任何一条影响。
 
 ### 5.7 对照实验：到底是谁认识 mini？
 
@@ -334,7 +344,8 @@ note: Registered dialects: acc, affine, amdgpu, amx, arith, arm_neon, arm_sme,
 arm_sve, async, bufferization, builtin, cf, complex, dlti, emitc, func, gpu,
 index, irdl, linalg, llvm, math, memref, mesh, ml_program, nvgpu, nvvm, omp,
 pdl, pdl_interp, quant, rocdl, scf, shape, sparse_tensor, spirv, tensor, test,
-test_dyn, tosa, transform, ub, vector, x86vector
+test_dyn, tosa, transform, ub, vector, x86vector ; for more info on dialect
+registration see https://mlir.llvm.org/getting_started/Faq/#registered-loaded-dependent-whats-up-with-dialects-management
 rc=1
 ```
 
@@ -352,12 +363,13 @@ mini-opt: Did you mean '-o'?
 mini-opt: Unknown command line argument '-mini-count-ops'.  Try: '... --help'
 mini-opt: Did you mean '--mno-sort-sda'?
 --- B4: --help 里干脆没有 Passes: 小节 ---
+0
 0（没有这一节）
 ```
 
-B1 证明 Dialect 表（`registry.insert`）独立工作：Pass 没注册，解析、验证、打印照常走通。B2/B3 证明 Pass 表决定命令行选项的存在性：没注册就变成"未知参数"，错误信息由 `PassPipelineCLParser` 发出。B4 则显示连 `--help` 里的 `Passes:` 小节都整个消失——工具的可用能力完全由注册表撑起。
+B1 证明 Dialect 表（`registry.insert`）独立工作：Pass 没注册，解析、验证、打印照常走通。B2/B3 证明 Pass 表决定命令行选项的存在性：没注册就变成"未知参数"——这条错误信息由 LLVM 命令行库（`cl::ParseCommandLineOptions`）打印，`PassPipelineCLParser` 的角色是把 Pass 注册表里的名字（`PassNameParser` 的 `addLiteralOption`）登记成命令行可识别的选项，没登记的名字才会在命令行库的全局选项查找中落空。B4 则显示连 `--help` 里的 `Passes:` 小节都整个消失（两行 `0`：第一行是 `grep -c` 数出的行数，第二行是脚本兜底的 `|| echo`）——工具的可用能力完全由注册表撑起。
 
-以上 9 组实验（round-trip ×2、负例 ×2、CSE、count ×2、statistics、对照 ×2）可以用一条命令全部重放：
+以上 10 组实验（round-trip ×2、负例 ×2、CSE、count ×2、statistics、对照 ×2）可以用一条命令全部重放——`run_all.sh` 把它们编排进 9 个编号步骤（1/9 构建、2/9～9/9 做实验，round-trip 和 count 各占一步、每步跑两条命令）：
 
 ```bash
 cd tutorials/week-006/day-041/code && bash run_all.sh
@@ -389,15 +401,15 @@ cd tutorials/week-006/day-041/code && bash run_all.sh
 ### 错误 4：`-mlir-pass-statistics` 打印空表
 
 - **现象**：命令成功（`rc=0`）、remark 也正常出现，但统计报告只有表头没有数据。
-- **原因**：本教程用 `-DCMAKE_BUILD_TYPE=Release` 构建，`NDEBUG` 把 Pass 统计的计数代码编译掉了；`emitRemark` 走的是诊断通道，不受影响。
-- **定位**：对照同一命令的 remark 输出——remark 在、统计不在，基本可以断定是构建类型问题而不是 Pass 写错。
-- **修复**：需要统计表时用 `RelWithDebInfo` 或 `Debug` 重新配置构建目录。第 5.6 节保留了这次空表的真实记录，重放时可对照。
+- **原因**：统计是否启用由 `llvm/ADT/Statistic.h` 的 `#if !defined(NDEBUG) || LLVM_FORCE_ENABLE_STATS` 决定，而计数与报表代码住在**链接的 MLIR/LLVM 库**里——本教程用的 `mlir-18-tools` 是 Release 编译，统计在库里就被裁掉了。`emitRemark` 走诊断通道，不受影响。
+- **定位**：对照同一命令的 remark 输出——remark 在、统计不在，是构建类型问题而不是 Pass 写错。还要注意两条"想当然"的修复都不成立：`RelWithDebInfo` 的默认选项带 `-DNDEBUG`，空表不变；`Debug` 能去掉 `NDEBUG`，但带 `Pass::Statistic` 的 Pass 必须显式提供拷贝构造（否则编译不过，`CountOpsPass.cpp` 已按 MLIR 文档补上），且库没启用统计时表依然为空。
+- **修复**：本教程工具链下没有现成的修复（今天也不依赖它）；真需要统计表时，用启用了统计的 LLVM/MLIR 库（自编译 LLVM 的 Debug 构建或 `-DLLVM_FORCE_ENABLE_STATS=ON`）。第 5.6 节保留了空表的真实记录和三个方向的实测，重放时可对照。
 
 ## 7. 今日练习
 
 ### 必做练习：数一数 CSE 吃掉了几个操作
 
-不跑 `-cse`，先在纸上数：`cse_dup_matmul.mlir` 里 `@dup` 这个函数一共有多少个 Operation（别忘了 `func.return` 和 `mini.constant`×3）？然后依次运行：
+不跑 `-cse`，先在纸上数：`cse_dup_matmul.mlir` 里 `@dup` 这个函数一共有多少个 Operation（别忘了 `func.return` 和 `mini.constant`×3）？纸上数的是函数体里的 op，remark 报的总数会比你多 1——5.6 节说过，`walk` 从 `func.func` 自身开始计数。然后依次运行：
 
 ```bash
 /tmp/day041/build/bin/mini-opt -mini-count-ops cse_dup_matmul.mlir
@@ -422,7 +434,7 @@ cd tutorials/week-006/day-041/code && bash run_all.sh
 - [ ] 我能独立运行 `run_all.sh`（或手动逐条执行），让 `target_graph.mlir` 完成 round-trip 并得到 `rc=0`，指出输出与输入的三处**显示差异**（SSA 编号、科学计数法、return 形式）且语义不变。
 - [ ] 我能修改 bias 的 shape（`2x2` → `2x3` 或 `1x2`）并**预测**两种报错的措辞差异，再运行 `mini-opt` 核对我的预测。
 - [ ] 我能解释为什么上游的 `-cse` 能合并自定义方言的 `mini.matmul`（三要素：操作数相同、属性相同、`Pure` trait）。
-- [ ] 我保存了 `mini/` 项目（含两行 Pass 注册和 `CountOpsPass.cpp`）、5 个 `.mlir` 输入、`run_all.sh` 和 9 组真实实验记录。
+- [ ] 我保存了 `mini/` 项目（含两行 Pass 注册和 `CountOpsPass.cpp`）、5 个 `.mlir` 输入、`run_all.sh` 和 10 组真实实验记录。
 
 ## 9. 一句话总结与明天预告
 
@@ -431,3 +443,4 @@ cd tutorials/week-006/day-041/code && bash run_all.sh
 明天是第 6 周复盘（Day 42）：不再新增机制，而是独立定义一个 `mini.mul` 算子——从 ODS、构建到合法性测试全流程自己走一遍，并回答复盘的核心问题："哪些约束放 ODS，哪些放 Verifier"。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

@@ -3,7 +3,7 @@
 > **今日目标**：完成本教程后，你能推导并钉死**连续两个转置的组合方向**——`C = T_q(T_p(A))` 时 `C.shape[i] = A.shape[p[q[i]]]`，合并排列 `r = compose(p, q)`（**内层 p 先作用，所以 p 在外圈**）；能写出一个判据回答「什么时候等价于恒等」——`q == inv(p) ⟺ compose(p, q) == 恒等`（排列群 `ab = e ⟺ b = a⁻¹`，互逆消除是一般合并的数学特例）；能实现**两个 RewritePattern**（互逆消除 `T_q(T_p(x)) → x`、一般合并 `T_q(T_p(x)) → T_r(x)`），并说清它们的**合法性边界**——中间值唯一使用者（含 `func.return`）；能用 PassManager 的**不动点迭代**消掉三连链（3-循环的阶是 3：`T T T → x`）；并能在本机 LLVM 18.1.8 上复现一个真实事实——**`--canonicalize` 不合并连续 `linalg.transpose`**，不消除的链降级后是 6 层循环、数据白搬两遍。
 > **预计时间**：学习 40 分钟＋实践 45 分钟
 > **前置准备**：第 64 天的 `inverse_perm`（逆排列）、`perm_order`（阶）、四关 Verifier 和约定 `out_shape[i] = in_shape[perm[i]]`——今天全部直接复用；第 52 天「融合的多使用者限制」的结论（中间结果被多个节点使用时不能随便删）今天在 Pattern 里正式上岗。工具：Python 3.10+ 与 numpy（本机 3.11.4 / 1.26.4）、`mlir-opt`（本机 Ubuntu LLVM 18.1.8，`/usr/lib/llvm-18/bin/mlir-opt`）。不需要 NPU。
-> **今日产出**：两个 RewritePattern（`cancel_inverse_transpose` + `merge_consecutive_transpose`，`code/transpose_elim_lab.py`）、迭代到不动点的 PassManager、独立验收测试（`code/test_transpose_elim.py`，33/33 通过）、12 场景判定表＋300 组随机链压力对拍（900 个 op → 254 个，28.2%）、可复跑的 MLIR IR 文件（`transpose_chain.mlir`，实测 `--canonicalize` 原样保留 exit=0）、`outputs/` 全部真实输出，以及 5 张示意图。
+> **今日产出**：两个 RewritePattern（`cancel_inverse_transpose` + `merge_consecutive_transpose`，`code/transpose_elim_lab.py`）、迭代到不动点的 PassManager、独立验收测试（`code/test_transpose_elim.py`，33/33 通过）、12 场景判定表＋300 组随机链压力对拍（914 个 op → 254 个，27.8%）、可复跑的 MLIR IR 文件（`transpose_chain.mlir`，实测 `--canonicalize` 原样保留 exit=0）、`outputs/` 全部真实输出，以及 5 张示意图。
 
 ## 1. 今天解决什么问题？
 
@@ -31,7 +31,7 @@
     2D 全绿不能证明方向对；3D 非对合排列是方向的照妖镜。
 ```
 
-现场一说明**这条优化在 stock 管道里不存在、要自己写**（`linalg.transpose` 没有注册这类 canonicalization pattern——这是实测结论，不是猜测）；现场二说明**写它的第一道坎是组合的方向**。今天的解法分两步：先把两个排列的组合数学钉死（第 3 节），再把数学装进两个 RewritePattern、交给迭代跑到不动点的 PassManager（第 5 节），最后用数值对拍和 MLIR 实测双重验收。
+现场一说明**这条优化在 LLVM 18 的 stock 管道里不存在、要自己写**（`linalg.transpose` 在 LLVM 18 没有注册这类 canonicalization pattern——这是实测结论，不是猜测；LLVM 19 起 stock 已为 tensor 形态加入转置链折叠，本教程的 memref 形态不受影响，见 5.3 的版本边界）；现场二说明**写它的第一道坎是组合的方向**。今天的解法分两步：先把两个排列的组合数学钉死（第 3 节），再把数学装进两个 RewritePattern、交给迭代跑到不动点的 PassManager（第 5 节），最后用数值对拍和 MLIR 实测双重验收。
 
 贯穿例子（延续第 64 天的 B，值肉眼可核对）：
 
@@ -54,7 +54,7 @@ B(2,3,4) = arange(24)，strides (12, 4, 1)
 
 1. **昨天给的地基**：第 64 天钉死的约定 `out_shape[i] = in_shape[perm[i]]`、逆排列 `inv`、阶 `perm_order`——今天全部变成 Pattern 的零件；四关 Verifier 继续守门（合并产物要再过一遍）。
 2. **今天在链路里的位置**：图优化阶段。转置链消除是「冗余算子消除」家族（本周的 Transpose、Reshape、Cast 消除都是同构的：**找到链 → 判合法性 → 替换/删除 → 迭代到不动点**）；后面 Day 68 的 Layout 传播会把转置「穿过」逐元素算子，今天的多使用者判据是它们共同的边界工具。
-3. **今天的产品**：`compose_perm`（组合排列）＋两个 RewritePattern＋PassManager 不动点迭代；MLIR 侧一份实测证据（stock 管道没有这条规则）说明「自己写」的正当性。
+3. **今天的产品**：`compose_perm`（组合排列）＋两个 RewritePattern＋PassManager 不动点迭代；MLIR 侧一份实测证据（LLVM 18 的 stock 管道没有这条规则）说明「自己写」的正当性。
 4. **明天的衔接**：Day 66 连续 Reshape 合并——它跟今天共享「中间值唯一使用者」这条边界，只是判据从排列组合换成元素数量守恒。
 
 ## 3. 核心概念：先用直觉，再给准确定义
@@ -106,7 +106,7 @@ B(2,3,4) = arange(24)，strides (12, 4, 1)
   改写     replaceAllUses(outer.result, 新值) → erase 两个旧 op
   ```
 
-  两条纪律值得点名：**①中间值被 `func.return` 导出时同样拒绝**（导出的中间结果是「图输出」，语义上必须保留——今天的场景 F 实测拒绝）；**②合并产物要能再次通过四关 Verifier**（Pattern 不是法外之地，产物的排列、类型必须和推导一致——今天在 P2 里对构造好的合并 op 做了一次防御性自检）。
+  两条纪律值得点名：**①中间值被 `func.return` 导出时同样拒绝**（导出的中间结果是「图输出」，语义上必须保留——今天的场景 F 实测拒绝）；**②合并产物要能再次通过四关 Verifier**（Pattern 不是法外之地，产物的排列、类型必须和推导一致——今天在 P2 里对构造好的合并 op 做了一次防御性自检）。还有一条**移植到真实 MLIR 时才露头的边界**：mini 的 `eval` 和 tensor 值语义里，把链消除成 `return %in` 天然安全；但本教程的 MLIR 样例是 memref 形态——两个转置各写进 `memref.alloc` 新缓冲、函数返回第二个缓冲，整体消除成 `return %in` 后返回值与入参变成**同一块缓冲**（缓冲身份/别名对调用方可观察）。上游把 `TransposeOp::fold` 限定为仅 tensor（见 5.3 版本边界）正是这层顾虑；照 5.2 的「`replaceOp` 后 `use_empty` 再 erase」配方移植到 memref 管道时，要先想清楚删掉的两个 alloc 与别名可见性。
 - **最小例子**：场景 E 的图——`%t` 被 `%c` 和 `%u` 两个转置使用，`use_count(%t) == 2`，两个 Pattern 都拒绝，图原样保留（3 个 op），数值不变。
 - **常见误解/类比边界**：「多使用者就彻底没救了」——不。**保守拒绝**（mini 默认）只是策略之一；另一种**合法且有益**的改写是：保留 `%t`，把 `%c` 的定义改成直接 `T_{compose(p,q)}(%in)`——`%c` 路径从两次转置变一次，`%u` 不受影响，语义不变且 op 数不增。它甚至还能再进一步：**复用**已有的 `T_p` 结果时判断哪种形式更省。今天把它留成选做挑战，正文实现保守版——理由和第 52 天一致：先保证「动了的才合法」，再谈「合法的都去动」。
 
@@ -122,7 +122,7 @@ B(2,3,4) = arange(24)，strides (12, 4, 1)
 
 1. **推导只有一行，但方向藏在嵌套里**：`C.shape[i] = A.shape[p[q[i]]]`——下标先走外层 `q` 再走内层 `p`。这一行就是 `compose_perm` 的全部数学，今天的 36 对全排列对拍把它钉死。
 2. **维度流把「阶」画了出来**：`(2,3,4) → (3,4,2) → (4,2,3) → (2,3,4)`——第三个箭头才回到原点。转两次停在中途 `(4,2,3)`，这是昨天「3D 陷阱」在链上的延续：撤销一次转置靠逆排列，不是再转一次。
-3. **三条判定覆盖所有情况**：`compose == 恒等` → 整链消除；`compose != 恒等` → 合并成单转置；链长超过阶的倍数时靠 PassManager 迭代收敛（结合律保证先合并哪一对都不影响终点——729 组三元组实测）。
+3. **三条判定覆盖所有情况**：`compose == 恒等` → 整链消除；`compose != 恒等` → 合并成单转置；链长超过阶的倍数时靠 PassManager 迭代收敛（结合律保证先合并哪一对都不影响终点——216 组三元组实测）。
 4. **方向陷阱的防线**：2D 全绿不算数，必须用 3D 非对合链对拍 numpy；今天的错误实现现场（正确方向推导 `(3,2,4)` 与链终点一致，错误方向 `(4,3,2)` 对不上）就是这条防线的演示。
 
 ## 5. 动手实践：完成一个最小可运行例子
@@ -142,8 +142,10 @@ tutorials/week-010/day-065/
     └── outputs/                   # 全部真实输出
         ├── transpose_elim_lab.txt       # 主实验完整输出（16/16）
         ├── test_transpose_elim.txt      # 验收测试（33/33）
-        ├── transpose_chain.canon2.mlir  # --canonicalize 产物（IR 原样）
-        ├── transpose_chain.loops2.mlir  # --convert-linalg-to-loops 产物（6 层循环）
+        ├── transpose_chain.canon.mlir   # 主实验内置 IR 的 --canonicalize 产物
+        ├── transpose_chain.canon2.mlir  # transpose_chain.mlir 的 --canonicalize 产物（IR 原样）
+        ├── transpose_chain.loops.mlir   # 主实验内置 IR 的 --convert-linalg-to-loops 产物
+        ├── transpose_chain.loops2.mlir  # transpose_chain.mlir 的 --convert-linalg-to-loops 产物（6 层循环）
         └── run_all.txt
 ```
 
@@ -201,12 +203,15 @@ def merge_consecutive_transpose(graph: MiniGraph) -> bool:
             graph.erase(outer.result_id)
             graph.erase(inner.result_id)
         else:
-            # 原地把 outer 改写成从 inner 的输入直接转一次，再删 inner
+            # 先构造合并产物并过防御性校验，通过后才原地改写 outer、删 inner
+            merged = MiniTransposeOp(
+                result_id=outer.result_id, input_id=inner.input_id,
+                in_shape=inner.in_shape, dtype=inner.dtype, perm=r)
+            if verify_transpose(merged.in_shape, merged.perm,
+                                merged.result_shape) != []:
+                continue      # 产物非法就不动（防御，正常构造不出非法）
             outer.perm, outer.input_id, outer.in_shape = (
-                r, inner.input_id, inner.in_shape)
-            if verify_transpose(outer.in_shape, outer.perm,
-                                outer.result_shape) != []:
-                continue      # 产物非法就不动（防御）
+                merged.perm, merged.input_id, merged.in_shape)
             graph.erase(inner.result_id)
         return True
     return False
@@ -248,6 +253,8 @@ IR：in 2x3x4 --[1,2,0]--> 3x4x2 --[2,0,1]--> 2x3x4（回到原形状）
   对照：单个转置降级后是 3 层循环、1 行 load（执行 24 次）
         ——一对互逆转置白付一整次搬运
 ```
+
+**版本边界**：上面「原样保留」是 **LLVM 18** 的行为——LLVM 19 起 stock 加入了 `FoldTransposeWithTranspose`（合并连续 `linalg.transpose`，组合方向与本教程的 `r[i] = p[q[i]]` 一致）和 `TransposeOp::fold`（恒等/零维排列直接消掉），官方测试（`@transpose_transpose_fold`/`@transpose_transpose_cancel`）证明 **tensor 形态**的转置链在 19+ 会被 `--canonicalize` 合并/消除。本教程用的是 **memref 形态**：两个转置各写进 `memref.alloc` 新缓冲、外层的输入是 alloc 而非另一个 transpose 的结果，`FoldTransposeWithTranspose` 匹配不上；`TransposeOp::fold` 也只支持 tensor（`@transpose_buffer` 测试显示 memref 恒等转置原样保留）。这两点按 19/20.x 源码分析得出（本机只有 18.1.8，19+ 未实测）——换环境复现前先重跑这条实测再下结论。
 
 再看 mini 侧两个 Pattern 的现场（场景 B 互逆消除 → 场景 C 一般合并 → 场景 D 三连链）：
 
@@ -321,14 +328,14 @@ S9  4D 长链 5 个          (2, 3, 4, 5)    [1, 2, 3, 0] → [1, 2, 3, 0] → [
 
 随机压力对拍（300 组随机链，秩 1..5、链长 1..5）：
 [PASS] 随机对拍 300/300：数值不变、Verifier 通过、op 数不增
-  300 组共 900 个初始 op（平均链长 3），优化后剩 254 个（28.2%）
+  300 组共 914 个初始 op（平均链长 3.05），优化后剩 254 个（27.8%）
 ```
 
 判定表的规律一眼可见：**同款排列链长 L 的剩余 op 数由 `L mod 阶` 决定**（`(1,2,0)` 阶 3：L=1,2 剩 1 个、L=3 消除、L=4 剩 1 个……测试 E1 把 L=1..8 全部钉死）。验收测试的汇总与 MLIR 侧完整裁决如图 5：
 
 ![MLIR 实测裁决与判定表汇总](images/04-verdicts.svg)
 
-**图 5**：左上是 `--canonicalize` 的原样保留现场（这条优化在 stock 管道不存在），左下是不消除的 loops 代价（6 层循环、96 次访存），右侧是 12 场景判定表和 300 组随机对拍（900 → 254）。三个数字放在一起就是今天存在的理由：**语义为零的链，物理代价是真实存在的，而管道不会替你消它**。
+**图 5**：左上是 `--canonicalize` 的原样保留现场（这条优化在 LLVM 18 的 stock 管道不存在，见 5.3 的版本边界），左下是不消除的 loops 代价（6 层循环、96 次访存），右侧是 12 场景判定表和 300 组随机对拍（914 → 254）。三个数字放在一起就是今天存在的理由：**语义为零的链，物理代价是真实存在的，而 LLVM 18 的管道不会替你消它**。
 
 ### 5.4 修改一个参数再观察
 
@@ -353,7 +360,7 @@ EOF
 
 **错误 1：组合方向写反（`r[i] = q[p[i]]`）**
 
-- **现象**：2D 测试全绿（对合排列两个方向重合），3D 链一上就错——合并后的 shape 与链的真实终点对不上（今天的实测现场：正确方向推出 `(3,2,4)` 与终点一致，错误方向推出 `(4,3,2)`）；如果实现里还有类型检查，Verifier 的 E4 会先拒绝。
+- **现象**：2D 测试全绿（对合排列两个方向重合），3D 链一上就错——合并后的 shape 与链的真实终点对不上（今天的实测现场：正确方向推出 `(3,2,4)` 与终点一致，错误方向推出 `(4,3,2)`）。抓出它的是第 5 节的**数值对拍**，不是 mini 的 E4——`MiniTransposeOp.result_shape` 是用同一个（写反的）perm 现算的属性，E4 拿它与 `infer_transposed_shape(in_shape, perm)` 比对时两边自洽，照样通过；方向反了的产物是「自洽但错误」。E4 式的类型检查先拒绝，只在**结果类型独立于 perm 声明**的实现里成立——真实 MLIR 正是这样：新 op 沿用链终点的类型，perm 反了 `TransposeOp::verify` 会报 `dim(result, i) ... doesn't match dim(input, permutation[i])`。
 - **原因**：`T_q(T_p(x))` 文本上 `q` 在前，但 `p` 先作用——书写顺序与作用顺序相反；2D 的 `(1,0)` 是对合，把方向错误完美掩盖。
 - **定位**：跑一个 3D 非对合链的数值对拍：`np.transpose(np.transpose(x, p), q)` vs `np.transpose(x, r)`——两边不等就说明 `r` 的方向错了；或直接检查 `infer_transposed_shape(infer_transposed_shape(shape, p), q) == infer_transposed_shape(shape, r)`。
 - **修复**：`r[i] = p[q[i]]`（外层 `q` 的下标先走，内层 `p` 在外圈）；用一句话钉住推导「C.shape[i] 先被 q 拽到 B 的第 q[i] 维，再被 p 拽到 A 的第 p[q[i]] 维」。
@@ -377,7 +384,7 @@ EOF
 - **现象**：PassManager 跑不完（一直在改图）；或同一轮里 Pattern 互相把对方的成果改回去，图在两种形态之间来回跳。
 - **原因**：今天的两个 Pattern 都单调减少 op 数（2→1 或 2→0），理论上不可能振荡——但如果 Pattern 里有「拆开」方向的改写（比如把一个转置拆成两个，或 Day 68 会遇到的 Layout 传播往返），就要小心不动点不成立。
 - **定位**：给 PassManager 加每轮的 op 计数打印；连续两轮计数不降反升就说明有 Pattern 在「逆优化」。
-- **修复**：保持 Pattern 单向（合并/消除方向）；`max_rounds` 作防御上限；组合数学上靠结合律保证「先合并哪一对终点都一样」（729 组三元组实测），所以不用关心 Pattern 在链里的匹配顺序。
+- **修复**：保持 Pattern 单向（合并/消除方向）；`max_rounds` 作防御上限；组合数学上靠结合律保证「先合并哪一对终点都一样」（216 组三元组实测），所以不用关心 Pattern 在链里的匹配顺序。
 
 ## 7. 今日练习
 
@@ -406,8 +413,9 @@ EOF
 
 ## 9. 一句话总结与明天预告
 
-今天的问题从「语义合计为零的一对转置，stock 管道却让数据白搬两遍」开始（实测：`--canonicalize` 原样保留、loops 6 层循环 96 次访存），答案是把连续转置还原成**排列的代数**：组合 `r[i] = p[q[i]]`（内层先作用，2D 对合会掩盖方向错误，3D 非对合是照妖镜）、恒等判据 `q == inv(p)`（互逆消除是一般合并的特例）、阶数给链式自乘定下限（三连链两轮消除）。实践侧交付了两个 RewritePattern（互逆消除 + 一般合并）和迭代到不动点的 PassManager，边界纪律是「中间值唯一使用者才允许删，`func.return` 也算使用者」。验证侧：主实验 16/16、验收测试 33/33（含结合律 729 组、方向陷阱真实反例）、判定表 12/12（`L mod 阶` 的消长规律）、随机链 300/300（900 个 op → 254 个，28.2%）。
+今天的问题从「语义合计为零的一对转置，stock 管道却让数据白搬两遍」开始（实测：`--canonicalize` 原样保留、loops 6 层循环 96 次访存），答案是把连续转置还原成**排列的代数**：组合 `r[i] = p[q[i]]`（内层先作用，2D 对合会掩盖方向错误，3D 非对合是照妖镜）、恒等判据 `q == inv(p)`（互逆消除是一般合并的特例）、阶数给链式自乘定下限（三连链两轮消除）。实践侧交付了两个 RewritePattern（互逆消除 + 一般合并）和迭代到不动点的 PassManager，边界纪律是「中间值唯一使用者才允许删，`func.return` 也算使用者」。验证侧：主实验 16/16、验收测试 33/33（含结合律 216 组、方向陷阱真实反例）、判定表 12/12（`L mod 阶` 的消长规律）、随机链 300/300（914 个 op → 254 个，27.8%）。
 
 明天（Day 66）讲**连续 Reshape 合并**：`Reshape(Reshape(x)) → Reshape(x)`——今天的 Pattern 骨架（链匹配 → 唯一使用者检查 → 替换删除 → 迭代）原样复用，判据从「排列组合」换成「元素数量守恒」，而中间使用者的约束比今天更微妙（合并会跳过中间形状，中间结果有没有人看它长什么样，决定合法性）。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

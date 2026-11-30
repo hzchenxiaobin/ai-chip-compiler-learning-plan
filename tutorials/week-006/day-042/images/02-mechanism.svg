@@ -88,7 +88,7 @@
 <text x="56" y="702" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#3b352d" text-anchor="start" font-weight="normal" font-style="">动态维 ? 需要“无法判定就放行”？</text>
 <path d="M 423.0,686.4 L 451.0,685.0 L 477.9,688.9 L 503.4,686.7 L 503.6,712.5 L 475.5,712.0 L 450.7,712.7 L 423.1,711.2 L 425.4,685.9 L 423.0,686.4" fill="#fbf4e6" stroke="#a8772e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="463" y="704" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#a8772e" text-anchor="middle" font-weight="bold" font-style="">Verifier</text>
-<text x="560" y="702" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.2" fill="#3b352d" text-anchor="start" font-weight="normal" font-style="">trait 只认字面相等</text>
+<text x="560" y="702" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.2" fill="#3b352d" text-anchor="start" font-weight="normal" font-style="">trait 推断比对认字面相等</text>
 <path d="M 56.6,717.4 L 1055.2,717.2" fill="none" stroke="#d8d2c4" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="56" y="742" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10.5" fill="#3b352d" text-anchor="start" font-weight="normal" font-style="">约束想让 Pass 在运行时查询？</text>
 <path d="M 422.6,726.2 L 449.7,724.4 L 476.1,728.1 L 503.5,728.2 L 502.0,750.6 L 477.1,749.6 L 449.4,751.6 L 424.5,751.6 L 422.9,725.6 L 422.6,726.2" fill="#f3f6f0" stroke="#7d9b6a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>

@@ -1,6 +1,6 @@
 # 第 47 天：常量折叠——`Add(1.0, 2.0)` 的答案，编译期就该算出来
 
-> **今日目标**：完成本教程后，你能把"常量碰常量"的 `mini.add` 写成 fold（`lib/AddFold.cpp`），挂进 `-canonicalize` 现成驱动；能说清 Folder、Canonicalization、常量物化（materialization）三者的分工——fold 只算值不碰 IR，驱动负责物化节点和全局去重；能用 7 个 FileCheck 探针＋三个"弄坏它"对照实验＋一组真实计时的压测，证明两道护栏（类型、尺寸）各自拦什么、uniquing 省了什么、"过大 Tensor 不许在编译期展开"的账单到底有多大。
+> **今日目标**：完成本教程后，你能把"常量碰常量"的 `mini.add` 写成 fold（`lib/AddFold.cpp`），挂进 `-canonicalize` 现成驱动；能说清 Folder、Canonicalization、常量物化（materialization）三者的分工——fold 只算值不碰 IR，驱动负责物化节点和全局去重；能用 7 个 FileCheck 探针＋三个"弄坏它"对照实验＋一组真实计时的压测，证明三道关卡各拦什么（类型与尺寸两道是护栏）、uniquing 省了什么、"过大 Tensor 不许在编译期展开"的账单到底有多大。
 > **预计时间**：学习 40 分钟＋实践 45 分钟
 > **前置准备**：Day 41～46 的 mini 方言工程（今天在其上新增 5 处接缝）、LLVM/MLIR 18.1.8（含 `MLIRConfig.cmake`）、CMake 3.20+ 与 Ninja、FileCheck（`FileCheck-18`）、Python3（跑压测计时）。实测环境：Ubuntu 20.04.5 LTS（aarch64）、gcc 9.4.0、cmake 3.20.5、ninja 1.10.0、Python 3.11.4——与 Day 29/37～46 记录一致。
 > **今日产出**：`lib/AddFold.cpp`（`mini.add` 与 `mini.constant` 两条 fold）＋`MiniDialect::materializeConstant`（常量物化钩子）、7 个带 FileCheck 的 `.mlir` 用例（正例 5＋负例 1＋对照 1）＋上游 `arith` 探针、`gen_stress.py` 压测生成器、`run_all.sh` 一键重放脚本（含三个"弄坏它"变体构建和真实计时压测），全部实测通过。
@@ -113,7 +113,7 @@ fold 和 Pattern 不是竞争关系，而是同一条 `-canonicalize` 流水线�
 
 1. **驱动收纸条**：对 `%s = mini.add %a, %b` 的两个操作数，各向定义者要常量值。`%a`、`%b` 由 `mini.constant` 定义（`ConstantLike`），它们的 fold 把 `value` 属性原样交出。**为什么需要这一步**：常量的数值不带在操作数上而是带在属性里（Day 38 的结构），fold 必须通过驱动才能看到它。
 2. **关卡 1——常量进门**：`FoldAdaptor` 里两个属性都得是 `DenseElementsAttr`。入口参数、别的算子的结果在这里就是空属性，撤退。**为什么**：编译器只能对"证明得了的常量"动手，运行时巧合不算数。
-3. **关卡 2——类型护栏**：`getRes().getType() == getLhs().getType() == getRhs().getType()` 才动手。**为什么**：Verifier 对动态维保守放行（Day 40），"lhs 是 `2x3`、结果是 `?x3`"是合法 IR；但物化出的常量类型跟着属性走（静态 `2x3`），顶替 `?x3` 的结果会让使用者类型对不上——§6 错误 2 的复现比 Day 46 的更隐蔽：不是报错，是**静默产出空常量**。
+3. **关卡 2——类型护栏**：`getRes().getType() == getLhs().getType() == getRhs().getType()` 才动手。**为什么**：Verifier 对动态维保守放行（Day 40），"lhs 是 `2x3`、结果是 `?x3`"是合法 IR；护栏一删，`resType` 里的动态维 `?` 会闯进关卡 3 的元素个数计算——§6 错误 2 的四步连锁（Release 里 `getNumElements()` 的 assert 被编译掉 → `?` 的哨兵值算出负数个数骗过尺寸护栏 → 产出 0 元素空属性 → `?x3` 对 `?x3` 验证通过）比 Day 46 的失败形态更隐蔽：不是报错，是**静默产出空常量**。
 4. **关卡 3——尺寸护栏**：结果元素个数 > `kMaxFoldElements`(1024) 就拒绝。**为什么**：每折叠一次是 O(N) 次 `APFloat` 加法＋物化一个 N 元素的新属性，大常量在编译期展开的开销可能超过它省下的运行期开销——§5.6 的压测给出真实账单。
 5. **纯计算＋返回**：`llvm::zip` 把两个常量的元素逐对配对，`APFloat::add(rmNearestTiesToEven)` 逐元素求和，装进 `SmallVector` 后 `DenseElementsAttr::get(resType, sum)` 返回。注意 MLIR 18 的 `DenseElementsAttr` 没有 `begin<T>()/end<T>()` 迭代器对，标准入口是 `getValues<T>()` 返回可迭代的值区间。
 
@@ -234,7 +234,7 @@ module {
   }
 ```
 
-IEEE 边角用例 `add_fold_edges.mlir` 逐位对齐运行期：`(+Inf) + (-Inf)` 折成 `dense<0x7FC00000>`（NaN 的 f32 位模式，MLIR 打印器的十六进制写法）、`(-0.0) + (-0.0)` 折成 `dense<-0.000000e+00>`、`(+0.0) + (-0.0)` 折成 `dense<0.000000e+00>`。负例合集 `add_fold_safety.mlir` 的四道护栏（入口参数、relu 结果、`?x3` 类型、64×64 尺寸）实测全部拦下，IR 一个字节没变。`FileCheck` 校验 7 个探针全绿：
+IEEE 边角用例 `add_fold_edges.mlir` 逐位对齐运行期：`(+Inf) + (-Inf)` 折成 `dense<0x7FC00000>`（NaN 的 f32 位模式，MLIR 打印器的十六进制写法）、`(-0.0) + (-0.0)` 折成 `dense<-0.000000e+00>`、`(+0.0) + (-0.0)` 折成 `dense<0.000000e+00>`。负例合集 `add_fold_safety.mlir` 的四道负例（入口参数、relu 结果、`?x3` 类型、64×64 尺寸）实测全部拦下——前两例都拦在关卡 1（常量进门），后两例分别落在类型、尺寸两道护栏上，IR 一个字节没变。`FileCheck` 校验 7 个探针全绿：
 
 ```text
 [add_fold_basic.mlir]          FileCheck 通过 (rc=0)   标量/2x3/splat 折成新常量
@@ -350,7 +350,7 @@ module {
 
   add 消失了，取而代之的是一个**空的** `dense<>` 常量——fold 算好的 6 个元素被静默丢弃。全程 **rc=0、无任何报错**，比 Day 46 同款实验（rc=1 验证失败）更危险。
 
-- **原因**：拆开看是一串连锁。① 护栏删除后，`resType` 是动态形状 `?x3`，而 `ShapedType::getNumElements()` 的契约是"仅静态形状可调用，否则 abort"（头文件注释原话），靠 `assert(hasStaticShape())` 把守——**Release 构建里 assert 被编译掉**；② `?` 维在 MLIR 内部是哨兵值 `kDynamic = INT64_MIN`，"元素个数"算成 `INT64_MIN × 3`，回绕后仍是负数，于是尺寸护栏 `负数 > 1024` 判假放行；③ `DenseElementsAttr::get` 拿着这个垃圾尺寸建属性，得到 0 个元素的空属性；④ `materializeConstant` 里 `AllTypesMatch` 让新常量的结果类型跟属性走（也是 `?x3`），顶替 add 后 `func.return` 的 `?x3` 对 `?x3`，**验证通过**。Debug 构建里 ① 的 assert 会当场 abort（本机实测 Debug 构建被一个无关的 MLIR statistics 链接问题挡住，未跑到这一步，此为头文件注明的行为，未当作已执行结果）。
+- **原因**：拆开看是一串连锁。① 护栏删除后，`resType` 是动态形状 `?x3`，而 `ShapedType::getNumElements()` 的契约是"仅静态形状可调用，否则 abort"（头文件注释原话），靠 `assert(hasStaticShape())` 把守——**Release 构建里 assert 被编译掉**；② `?` 维在 MLIR 内部是哨兵值 `kDynamic = INT64_MIN`，"元素个数"算成 `INT64_MIN × 3`，回绕后仍是负数，于是尺寸护栏 `负数 > 1024` 判假放行；③ `DenseElementsAttr::get` 拿着这个垃圾尺寸建属性，得到 0 个元素的空属性；④ `materializeConstant` 用驱动传入的结果类型（就是被折 add 的 `?x3`）造新常量——`builder.create<mini::ConstantOp>(loc, tensorType, dense)`，类型来自 `type` 参数而非从属性推导（`AllTypesMatch` 只是 ODS 里约束 value 属性类型与结果类型一致的 trait，参与验证，不是运行时机制）；空常量顶替 add 后 `func.return` 的 `?x3` 对 `?x3`，**验证通过**。Debug 构建里 ① 的 assert 会当场 abort（本机实测 Debug 构建被一个无关的 MLIR statistics 链接问题挡住，未跑到这一步，此为头文件注明的行为，未当作已执行结果）。
 
   ![错误 2 机制链图：上部是 @typeguard 的合法输入与删掉类型护栏的变体 mini-opt；中部是四步连锁——动态形状闯进 getNumElements、元素个数算成垃圾负数骗过尺寸护栏、DenseElementsAttr::get 产出空属性、空常量静默顶替 add 后 ?x3 对 ?x3 验证通过；下部是 rc=0 的真实输出（空常量 dense<>）与护栏在位、先跑 -mini-infer-shape 的对照出路](images/04-empty-constant-chain.svg)
 
@@ -377,7 +377,7 @@ module {
 - **现象**：觉得"1024 太保守，现代机器算 4096 个浮点数眨眼的事"，把阈值改成 1000000（甚至删掉尺寸护栏），构建通过、所有正例照常通过——FileCheck 全绿，看起来毫无问题。
 - **原因**：正确性确实没问题，丢的是**编译时间**。§5.6 的压测给了真实账单：500 个 64×64 常量的文件，默认版 0.029s（护栏拒绝）、放开版 0.235s（真折）——8 倍差距，约 101 ns/元素，且随元素数线性增长。真实模型里常量大户（embedding 表、标定表、常量权重）动辄百万元素，几十个就把编译时间拖进秒级。最阴险的地方在于：这个退化**不触发任何测试**——所有功能测试照样通过，只有 CI 的编译时间曲线会悄悄抬头。
 - **定位**：把"编译 wall time"当回归指标盯住（`run_all.sh` 第 9 步的计时就是模板：同一输入、不同阈值、各跑 3 次取中位数）。
-- **修复**：阈值按编译时间预算定，改动它时必须带着计时数据来。教学版取 1024 覆盖 bias／标量／小张量等真实场景；上游各方言的 fold 同样有尺寸上的保守取舍，思路一致。
+- **修复**：阈值按编译时间预算定，改动它时必须带着计时数据来。教学版取 1024 覆盖 bias／标量／小张量等真实场景；上游同样要权衡折叠的编译期开销，只是取舍点不同——同版本 `mlir-opt-18` 实测 `arith` 对 4096 元素的非 splat 常量照样折（`CommonFolders.h` 的 `constFoldBinaryOp` 对元素个数无阈值判断），它控制开销的抓手是结构上的短路：两个操作数都是 splat 时只算一次、不逐元素展开。"折叠值多少钱"要当编译时间预算来管，这个思路是一致的。
 
 ## 7. 今日练习
 
@@ -397,7 +397,7 @@ module {
 
 - [ ] 我能用自己的话说清 fold 和 Pattern 的分工：fold 只做纯计算、返回属性、不许碰 IR；Pattern 拿 Rewriter 亲手改图；以及这个分工换来 uniquing 这张 Pattern 拿不到的全局去重表；
 - [ ] 我能讲出常量物化的完整链路：`ConstantOp::fold` 递纸条 → `AddOp::fold` 算值 → 驱动查 (方言, 属性, 类型) 表 → `materializeConstant` 物化新 `mini.constant` → `replaceAllUsesWith`＋`eraseOp`，旧常量由 DCE 收走；
-- [ ] 我能说出三道关卡各拦什么：入口参数/非常量定义者（空属性）、`?x3` 换 `2x3`（物化后类型不符）、4096 元素（编译期展开超预算），且四道负例的 IR 一个字节未变（FileCheck 全绿）；
+- [ ] 我能说出三道关卡各拦什么：入口参数/非常量定义者（空属性）、结果 `?x3` 与操作数 `2x3` 不一致（类型护栏，删掉它会静默产出空常量）、4096 元素（尺寸护栏，编译期展开超预算），且四道负例的 IR 一个字节未变（FileCheck 全绿）；
 - [ ] 我能解释 uniquing 对照实验的四组计数（2/1/1/1）：Pattern 路线要补跑 `-cse` 才追平 fold 的一次到位；
 - [ ] 我能读懂压测账单并说出结论：折 204.8 万个元素 ≈ 0.206s（≈101 ns/元素）、线性增长、护栏本身近乎免费（0.079s vs 0.082s）；
 - [ ] 我已亲手复现三个失败形态并知道怎么防：忘开 `hasFolder` → 构建失败（无主函数）；删类型护栏 → 静默空常量（rc=0）；不实现 `materializeConstant` → fold 白算（图不变）；
@@ -410,3 +410,4 @@ module {
 明天（Day 48）把这些能力接进同一条管道：Shape 推导（Day 44）、Relu 消除（Day 45）、代数化简（Day 46）、常量折叠（Day 47）分散在四种不同的挂载点上，互相制造机会也互相错过窗口——组合管道与不动点（跑到没有变化为止）就来解决这个问题。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

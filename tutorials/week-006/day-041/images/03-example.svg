@@ -62,7 +62,7 @@
     <rect x="446" y="196" width="70" height="46" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2.4"/>
   </g>
   <text x="462" y="224" font-size="16" fill="#1e1e1e" font-weight="bold" transform="rotate(-0.8 462 224)">-cse</text>
-  <text x="492" y="560" font-size="13" fill="#2f9e44" transform="rotate(-90 492 560)">合并条件：操作数相同 ＋ 属性相同 ＋ Pure（无副作用）</text>
+  <text x="492" y="560" font-size="13" fill="#2f9e44" transform="rotate(-90 492 560)">合并的三个关键条件：操作数相同 ＋ 属性相同 ＋ Pure（无副作用）</text>
 
   <!-- ======== 右面板：跑 -cse 之后 ======== -->
   <g filter="url(#wob)">
@@ -104,6 +104,6 @@
   <g filter="url(#wob2)">
     <rect x="40" y="584" width="920" height="58" rx="12" fill="#fff3bf" stroke="#e8590c" stroke-width="2"/>
   </g>
-  <text x="60" y="608" font-size="15" fill="#1e1e1e" transform="rotate(-0.3 60 608)">结论：CSE 不认识"矩阵乘"的含义，它只看"两个 op 的操作数、属性、副作用是否全同"——</text>
+  <text x="60" y="608" font-size="15" fill="#1e1e1e" transform="rotate(-0.3 60 608)">结论：CSE 不认识"矩阵乘"的含义，它比较的是"两个 op 的操作数、属性、副作用是否全同"——</text>
   <text x="60" y="630" font-size="15" fill="#1e1e1e" transform="rotate(-0.3 60 630)">mini.matmul / add / relu 挂了 Pure trait（无副作用），所以敢合并。这正是第 5.5 节真实实验的输出（11 ops → 8 ops，-mini-count-ops 实测）。</text>
 </svg>

@@ -227,8 +227,8 @@ def fig1() -> None:
                  GREEN, bold=True))
     rows = [
         ("翼 A 结构负例 8 例", "图本身非法：D74 六类 ＋ 新规则 L3b/L6", BLUE),
-        ("翼 B 负收益 8 例", "图合法但应拒绝：R1–R4 四类 ＋ 4 个对照", ORANGE),
-        ("决策日志 16 行", "每行：合法性 / ΔB / spill / 净收益 / 并发 / 三策略 / 库", GREEN),
+        ("翼 B 负收益 8 例", "图合法：R1–R4 四类应拒绝 ＋ 4 个对照", ORANGE),
+        ("决策日志 16 行", "每行：合法性 / ΔB / spill / 净收益 / 并发 / cons/auto / 库", GREEN),
     ]
     for i, (sig, desc, color) in enumerate(rows):
         yy = y + 52 + i * 56
@@ -562,7 +562,7 @@ def fig3() -> None:
         ry += 34
     b.append(txt(x + 14, ry + 4, "同一张图（K1=64）：活集 = 累加器 4·t² ＋ G 行块 "
                  "4·t·K1", 10.8, INK))
-    b.append(txt(x + 14, ry + 24, "· t=2048：spill 两趟税 34 MiB ≫ ΔB 1 MiB → 倒亏 31.5 MiB",
+    b.append(txt(x + 14, ry + 24, "· t=2048：spill 两趟税 32.5 MiB ≫ ΔB 1 MiB → 倒亏 31.5 MiB",
                  10.8, INK))
     b.append(txt(x + 14, ry + 44, "· t=64：全驻 reg、并发 4 → cons/auto 都放行", 10.8,
                  INK))

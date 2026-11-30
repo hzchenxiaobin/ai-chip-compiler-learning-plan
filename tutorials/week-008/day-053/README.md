@@ -49,13 +49,13 @@
 
 ### 3.1 Bias Shape：三分类，今天只放行「与乘积同形」
 
-一句通俗的解释：bias 是**浇在成品上的酱料**。它要么装成和成品同样大小的一整盒（每一口都有一份自己的酱，`[M,N]` 同形），要么是一小包、每一行浇同一份（`[N]` 按行广播）。对应到技术上是：**`mini.add` 的两个操作数里，不是乘积的那一个就是 bias；bias 的形状相对乘积形状做三分类**——沿用第 40 天的口径，今天写进共享头文件 `MiniRules.h`：
+一句通俗的解释：bias 是**浇在成品上的酱料**。它要么装成和成品同样大小的一整盒（每一口都有一份自己的酱，`[M,N]` 同形），要么是一小包、每一行浇同一份（`[N]` 按行广播）。对应到技术上是：**`mini.add` 的两个操作数里，不是乘积的那一个就是 bias；bias 的形状相对乘积形状做三分类**——三分框架沿用第 40 天（Same / BroadcastOnly / Mismatch，加「BroadcastOnly 第 60 天放行」的政策），但 BroadcastOnly 今天收窄成只认 `[N]` 行广播一种：第 40/50 天的 NumPy 式分类器（`classifyShapePair`）会把 `[1,2]` 对 `[2,2]`（前导 1 广播）也判为 BroadcastOnly，今天它落进 Mismatch。规则写进共享头文件 `MiniRules.h`：
 
 | 分类 | 判定 | 今天的处置 |
 |---|---|---|
 | **Same** | `bias.shape == 乘积.shape`（`[M,N]` 对 `[M,N]`） | 放行，唯一能融合的形状 |
 | **BroadcastOnly** | bias 是 `[N]`，乘积末维是 N | 拒绝：「需要广播——第 40 天起故意不支持，第 60 天放行」 |
-| **Mismatch** | 连广播都对不上（如 `[1,2]` 对 `[2,2]`） | 拒绝，语义上就没定义 |
+| **Mismatch** | 其余全部：`[3,2]` 对 `[2,2]` 连 NumPy 广播都对不上；`[1,2]` 能广播但不是 `[N]` 行广播 | 拒绝——`[3,2]` 语义上没定义；`[1,2]` 语义有定义，今天的三分类不认 |
 
 这个类比覆盖不到的边界：酱料怎么浇是口味问题、两种都「能吃」；但 dialect 的合法性是**规则问题**——`[N]` bias 在语义上是经典写法（`torch.nn.Linear` 的 `bias` 就是 `[out_features]`），今天拒绝它不是因为它错，而是第 40 天定下的「broadcast 规则第 60 天才引入」的路线决定。numpy 会按行广播把 `[[12,-13],[-27,28]] + [10,-10]` 算成 `[[22,-23],[-17,18]]`（本日 Python 版场景 F 实测）——**求值器「能算」不等于方言规则「允许算」**，这条界线在 §5.4 的负例里会看得更清楚。
 
@@ -76,7 +76,7 @@ rewriter.create<mini::FusedMatmulBiasOp>(
 
 一句类比：两家公司合并后公章用谁的？用**产出最终产品**那家的——matmul 决定成品的形状，bias 只是往成品上加东西，`A`（lhs，`[M,K]`）只是原料供应商。对应到技术上是：`m.getType()` 是这次改写里唯一**由规则推导出来的**输出类型来源；另外两个候选都会错——
 
-- 照抄 `add` 的第一个操作数类型：得到 `tensor<2x3xf32>`。今天因为 `Same` 规则碰巧不会发生，但第 52 天的 Python 版 `create_op` 恰好就是这么偷懒的（`result_type = inputs[0].type`）——matmul 一来就露馅，所以本日把它改成显式传类型；
+- 照抄**融合算子的第一个操作数**（`A`）的类型：得到 `tensor<2x3xf32>`。第 52 天的 Python 版 `create_op` 恰好就是这么偷懒的（`result_type = inputs[0].type`，融合算子的操作数正是 `[A, B, bias]`）——逐元素时代因为 `Same` 规则所有类型恰好相同而不出错，matmul 一来就露馅，所以本日把它改成显式传类型；
 - 照抄 bias 类型：今天同形碰巧也对，**第 60 天 `[N]` 放行后就会错成 `tensor<Nxf32>`**——那时输出仍必须是 `[M,N]`。
 
 类比的边界：公章的比喻说的是「谁负责谁盖章」，但 SSA 类型不是盖章而是**值的属性**——它还得通过 Verifier 的独立检查（本日实验 J：把融合算子结果写成 `tensor<2x3>`，Verifier 当场报 `结果 shape 应为 [2,2]（跟 matmul 走），实际 [2,3]`，rc=1）。写错类型的 IR 根本活不到执行。
@@ -99,7 +99,7 @@ Verifier 规则是「成员规则求并集」（第 50 天的方法原样）：m
 
 ![Bias Shape 三分类与输出类型归属的机制](images/02-shape-types.svg)
 
-**图 2**：左上是形状的来源——`A(2x3)·B(3x2)` 得乘积 `%m(2x2)`，bias 必须与乘积同形；中列是三分类的判定和三种下场（绿色放行、橙色「第 60 天放行」、红色永久拒绝），下面那个框回答「BroadcastOnly 为什么只是暂时拒绝」——numpy 能算、规则未到；右列是输出类型的正确来源（`m.getType()`）和两个错误来源，附实验 J 的真实报错。最底部一条：**同一份 `MiniRules.h`，三处上岗**——`mini.add` 的 Verifier（第一道闸门）、Pattern 自己的 classifyBias（第二道）、融合算子的 Verifier（第三道，生成端也不能少查，第 50 天的教训）。
+**图 2**：左上是形状的来源——`A(2x3)·B(3x2)` 得乘积 `%m(2x2)`，bias 必须与乘积同形；中列是三分类的判定和三种下场（绿色放行、橙色「第 60 天放行」、红色拒绝——`3x2` 连 NumPy 广播都对不上，`1x2` 能广播但不是 `[N]` 行广播），下面那个框回答「BroadcastOnly 为什么只是暂时拒绝」——numpy 能算、规则未到；右列是输出类型的正确来源（`m.getType()`）和两个错误来源，附实验 J 的真实报错。最底部一条：**同一份 `MiniRules.h`，三道闸门上岗**——`mini.add` 的 Verifier（第一道闸门）、Pattern 自己的 classifyBias（第二道）、融合算子的 Verifier（第三道——两个融合算子共用这一道，生成端也不能少查，第 50 天的教训）。
 
 ![FuseMatmulBiasPattern 的完整决策流](images/03-pattern-flow.svg)
 
@@ -133,7 +133,7 @@ tutorials/week-008/day-053/
         ├── mini-fuse-bias.cpp    ← 融合 Pass（--strategy=reject|keep + 决策日志）
         ├── CMakeLists.txt
         ├── run_all.sh            ← 11 组实验一键复跑（写 outputs/）
-        ├── inputs/              ← 11 个 .mlir（7 正例 + 4 负例 + 上游对照）
+        ├── inputs/              ← 11 个 .mlir：10 个 mini 输入（实验 D/E 共用 multi_user_product.mlir）+ 1 个上游 linalg 对照
         └── outputs/             ← 全部真实运行记录
 ```
 
@@ -161,7 +161,7 @@ def fuse_matmul_bias_pattern(add, rw, policy="reject"):
     if kind != "Same":
         print(f"  [reject] bias {bias.type} 对乘积 {m.type}："
               + ("需要广播——第 40 天起故意不支持，第 60 天放行"
-                 if kind == "BroadcastOnly" else "shape 连广播都对不上"))
+                 if kind == "BroadcastOnly" else "shape 既非同形、也非 [N] 行广播"))
         return False
 
     single_use = m.has_one_use()                # 乘积 %m：改写前采样（Day 52 规则）
@@ -241,7 +241,7 @@ func @shared_result(...) -> (tensor<2x2xf32>, tensor<2x2xf32>) {
   [reject] bias tensor<2xf32> 对乘积 tensor<2x2xf32>：需要广播——第 40 天起故意不支持，第 60 天放行
 （对照：numpy 会按行广播算出 [[22.0, -23.0], [-17.0, 18.0]] —— 求值器「能算」
 不等于 mini.add 的规则「允许算」；真实 MLIR 里这张图会在
-Verifier 就被拦下，见教程 §5.4 实验 H。）
+Verifier 就被拦下，见教程 §5.4 实验 H。
 ```
 
 五个场景各自的看点：
@@ -278,7 +278,7 @@ python3 test_matmul_bias.py
 [test_rank1_bias_rejected]
 通过：bias tensor<2xf32> 分类为 BroadcastOnly，Pattern 今天不碰（第 60 天放行）
 [test_mismatch_bias_rejected]
-通过：bias tensor<1x2xf32> 分类为 Mismatch，拒绝融合
+通过：bias tensor<1x2xf32> 分类为 Mismatch（numpy 能广播但不是 [N] 行广播），拒绝融合
 [test_both_matmul_rejected]
 通过：add(%m1, %m2) 两侧都是乘积——没有 bias 可言，拒绝融合
 
@@ -306,7 +306,7 @@ inline BiasKind classifyBias(mlir::Type biasT, mlir::Type outT) {
 }
 ```
 
-`MiniDialect.cpp` 里的 `AddOp::verify()` / `FusedMatmulBiasOp::verify()` / `FusedMatmulBiasReluOp::verify()` 全部从这里取规则；`mini-fuse-bias.cpp` 的 Pattern 也从这里取——**同一条规则，三处上岗**。Pattern 的关键段（§4 图 3 的 (1)~(6) 步）：
+`MiniDialect.cpp` 里的 `AddOp::verify()` / `FusedMatmulBiasOp::verify()` / `FusedMatmulBiasReluOp::verify()` 全部从这里取规则；`mini-fuse-bias.cpp` 的 Pattern 也从这里取——**同一条规则，三道闸门上岗**（add 的 Verifier 一道、Pattern 的 classifyBias 一道、两个融合算子的 Verifier 共用第三道，共 4 个调用点）。Pattern 的关键段（§4 图 3 的 (1)~(6) 步）：
 
 ```cpp
 LogicalResult matchAndRewrite(mini::AddOp add,
@@ -326,8 +326,13 @@ LogicalResult matchAndRewrite(mini::AddOp add,
     Value m = mm.getRes();                    // 乘积 %m：本 Pattern 的中间值
 
     // (2) Bias Shape 三分类 —— MiniRules.h 与 Verifier 物理共享（第二道防线）
-    if (mini::classifyBias(bias.getType(), m.getType()) != mini::BiasKind::Same) {
-      llvm::errs() << "  [reject] 匹配 Add：bias 对乘积需要广播或对不上，拒绝融合\n";
+    mini::BiasKind kind = mini::classifyBias(bias.getType(), m.getType());
+    if (kind != mini::BiasKind::Same) {
+      llvm::errs() << "  [reject] 匹配 Add：bias 对乘积"
+                   << (kind == mini::BiasKind::BroadcastOnly
+                           ? "需要广播（第 60 天放行前 Pattern 不碰它）"
+                           : "既非同形、也非 [N] 行广播")
+                   << "，拒绝融合\n";
       return failure();
     }
 
@@ -628,3 +633,5 @@ linalg 对照 rc=0，结果见 linalg_fused.out
 今天把第 51/52 天的融合机制推广到了最终项目图 `MatMul → Add(bias) (→ Relu)`：三个新问题全部来自「matmul 不再逐元素」——bias 的形状用三分类说清（今天只放 Same，`[N]` 等第 60 天），结果类型从乘积上取（有 Verifier 兜底），多使用者的 keep 代价从一次加法放大成一整次矩阵乘（默认仍拒绝）。实践上新增了 `mini.fused_matmul_bias`、共享规则头 `MiniRules.h` 和 `mini-fuse-bias` 工具，10 个 Python 测试＋11 组 MLIR 实验＋上游对照全部真实跑通；`%s` 共用的那张「半融合」图（`relu(fused_matmul_bias)`）是今天故意留下的接口。明天（第 54 天）就接这条线：把它继续融掉的两条路线——两阶段（先两算子、再吸收 Relu 的第二个 Pattern）与直接三算子——放进同一个管道，看 Pattern 优先级和重复匹配如何决定最终形态，做到「不依赖偶然执行顺序」。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

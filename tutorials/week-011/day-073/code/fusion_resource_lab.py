@@ -132,7 +132,8 @@ def place(res: KernelResource, m: Machine) -> KernelResource:
     优先级规则（写进假设清单的精神）：
       1. 活集先填寄存器堆，溢出的降级 SRAM，再溢出的 spill 回 DRAM（记两趟流量）；
       2. 输入分块用 SRAM 的剩余部分；放不下记 staging_ok=False——
-         再细分 k 方向即可（不产生额外流量，只是复用下降），所以不 spill。
+         再细分 k 方向即可（不产生额外流量，每个元素的复用次数也不变，
+         只是每次驻留服务的计算量变小），所以不 spill。
     """
     live = res.live_bytes
     demoted = min(max(0, live - m.regfile_bytes), m.sram_bytes)
@@ -345,11 +346,13 @@ def main() -> None:
           f"机器平衡点 12.54（访存受限）；tile 256 的 {sweep[1][2]:.2f} 翻过去，"
           "但 SRAM 容量先顶爆——容量约束比平衡点先生效")
 
-    # ---- 5. 昂贵的融合：MatMul → MatMul（活集被消费者的归约结构钉死）----
+    # ---- 5. 昂贵的融合：MatMul → MatMul（G 行块必须整块驻留）----
     print("\n== 5. 反例：融合 MatMul(2048,64)→G(2048,K1)→MatMul(K1,2048) ==")
     print("  消费者输出 tile (128×128) 的累加器 = 64 KiB 恰满寄存器堆；")
-    print("  中间 G 行块 (128×K1×4 B) 必须整块驻留——K1 是消费者的归约维，")
-    print("  tile_n 缩小救不了它（这就是「不融合时生产者可自由分块、融合后被钉死」）")
+    print("  中间 G 行块 (128×K1×4 B) 必须整块驻留：该行 band 的 16 个输出 tile")
+    print("  都要读整条行块（复用×16），融合又消掉了 G 的 DRAM 缓冲、A10 不计")
+    print("  重算——这份复用只能靠片上整块驻留服务；行块宽度钉在归约跨度 K1")
+    print("  上，tile_n 缩小救不了（行块行数 = 消费者输出 tile 的 tile_m）")
     tm = tn = 128
     rows = M1 // tm
     print("   K1    G行块     落位      spill/行块  驻留G   兑现率    ΔB      "
@@ -369,7 +372,8 @@ def main() -> None:
               f"{k.spill_bytes:>9,} B  {resident_g:>6,}  {rate:>6.1%}  "
               f"{kib(db_mm):>7s}  {kib(traffic):>9s}  {kib(net):>7s}")
     print(f"  净收益封顶 = 2 × 行块数({rows}) × 可驻留({kib(192 * 1024)})"
-          f" = {kib(2 * rows * 192 * 1024)}：K1 再涨，封顶不动、兑现率一路降")
+          f" = {kib(2 * rows * 192 * 1024)}（消费者输出 tile 固定 128×128）："
+          "K1 再涨，封顶不动、兑现率一路降")
     check("5a K1 ≤ 384 时 G 行块整块驻留，兑现率 100%",
           mm_sweep[0][6] == 1.0 and mm_sweep[1][6] == 1.0)
     check("5b K1=1024：spill 320 KiB/行块，兑现率 = 驻留/G行块 = 37.5%",

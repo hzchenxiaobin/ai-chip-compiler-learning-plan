@@ -1,4 +1,4 @@
-// 实验 J（负例，bias 规则）：融合算子带 [N] 向量 bias。
+// 实验 K（负例，bias 规则）：融合算子带 [N] 向量 bias。
 // 期望：fused_matmul_bias 的 Verifier 报「bias 需要广播——第 60 天放行」。
 // 第 50 天的教训原样适用：融合算子绝不能比成员算子少查规则。
 module {

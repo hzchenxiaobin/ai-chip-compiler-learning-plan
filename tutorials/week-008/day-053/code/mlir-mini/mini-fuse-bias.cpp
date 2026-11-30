@@ -63,10 +63,10 @@ struct FuseMatmulBiasPattern : OpRewritePattern<mini::AddOp> {
     //     是第二道防线（规则与 Verifier 物理共享，MiniRules.h）
     mini::BiasKind kind = mini::classifyBias(bias.getType(), m.getType());
     if (kind != mini::BiasKind::Same) {
-      llvm::errs() << "  [reject] 匹配 Add：bias 对乘积需要"
+      llvm::errs() << "  [reject] 匹配 Add：bias 对乘积"
                    << (kind == mini::BiasKind::BroadcastOnly
-                           ? "广播（第 60 天放行前 Pattern 不碰它）"
-                           : "广播也对不上（shape 永久不匹配）")
+                           ? "需要广播（第 60 天放行前 Pattern 不碰它）"
+                           : "既非同形、也非 [N] 行广播")
                    << "，拒绝融合\n";
       return failure();
     }

@@ -43,7 +43,7 @@ lhs = 2x3（M=2, K=3）  ·  rhs = 3x2（K=3, N=2）  ->  res = 2x2（M=2, N=2�
 }
 ```
 
-`verifyInvariantsImpl()` 是 ODS 约束的检查循环（逐个操作数、逐个结果套用 `Mini_F32Tensor2DPlus`），我们的 `verify()` 排在 `&&` 右边——**ODS 先跑，手写验证殿后**。这个顺序直接决定了写法：进入 `verify()` 时，"是秩 ≥ 2 的 f32 张量"已经成立，我们只需要查增量部分。
+`verifyInvariantsImpl()` 是 ODS 约束的检查循环（逐个操作数、逐个结果套用 `Mini_F32Tensor2DPlus`），我们的 `verify()` 排在 `&&` 右边——**ODS 先跑，手写验证殿后**。这个顺序直接决定了写法：进入 `verify()` 时，"是秩 ≥ 2 的 f32 张量"已经成立，我们只需要查增量部分。还有一条官方划定的边界：`OpBase.td` 对 `hasVerifier` 的说明写明 `verify()` **不应访问任何嵌套操作**——它们可能还是病态的（要查区域里的操作得用 `hasRegionVerifier`）。想看的对象超出本 op（比如 lhs 的生产者是谁）时，放进报错的 note 或后面的 Pass，不要写进 `verify()`。
 
 ## 3. 核心概念：先用直觉，再给准确定义
 
@@ -51,9 +51,9 @@ lhs = 2x3（M=2, K=3）  ·  rhs = 3x2（K=3, N=2）  ->  res = 2x2（M=2, N=2�
 
 - 一句通俗解释：ODS 像**进门安检**，每个人单独查证件（你的类型对不对）；Verifier 像**入场配对**，查人和人之间的关系（你们俩的证件能不能凑成一对）。
 - 工程类比：婚礼签到台先核对每张请柬（ODS），司仪再确认"新郎的名单和新娘的名单能对上桌次"（Verifier）。
-- 对应到技术上是……ODS 类型约束（`RankedTensorOf`、trait 如 `SameOperandsAndResultType`）只能描述**单个值自身**的规则，由 tblgen 自动生成检查代码，零手写、零遗漏，但报错只能复述约束名（Day 38 见过的 `operand #1 must be ranked f32 tensor with rank >= 2...`）。手写 Verifier（`let hasVerifier = 1;` 生成的 `LogicalResult verify()`）负责**需要同时看多个操作数和结果**的规则——内维匹配、输出 shape、batch 对齐——并且可以定制报错文案。对 `mini.matmul` 而言：秩 ≥ 2、f32 属于 ODS；"三个秩相等、K 对 K、res = [M, N]"属于 Verifier。
+- 对应到技术上是……ODS 里 `RankedTensorOf` 这类类型约束只描述**单个值自身**的规则；少数 trait 能表达简单的跨值相等——`SameOperandsAndResultType` 要求全部操作数和结果同型（mini.add/relu 用的就是它），`AllTypesMatch` 把若干值绑成同型——但"K 对 K、res = [M, N]"这种要**逐维拆开比较**的关系它们表达不了。这些检查都由 tblgen 自动生成代码，零手写、零遗漏，但报错只能复述约束名（Day 38 见过的 `operand #1 must be ranked f32 tensor with rank >= 2...`）。手写 Verifier（`let hasVerifier = 1;` 生成的 `LogicalResult verify()`）负责**需要逐维查看多个操作数和结果**的规则——内维匹配、输出 shape、batch 对齐——并且可以定制报错文案。对 `mini.matmul` 而言：秩 ≥ 2、f32 属于 ODS；"三个秩相等、K 对 K、res = [M, N]"属于 Verifier。
 - 最小例子：`2x3 · 2x3 -> 2x3` 里每个类型都过 ODS（秩 2、f32），但内维 3 ≠ 2 只能由 Verifier 拦下（5.3 节真实报错）。
-- 类比边界：婚礼类比解释不了"顺序"——技术上两层不是平行分工，而是串联接力，ODS 不过连 `verify()` 都不会被调用；这既是效率考虑，也让 `verify()` 里可以放心使用"已验证过"的事实（比如直接 `cast<RankedTensorType>`）。
+- 类比边界：婚礼类比解释不了"顺序"——技术上两层不是平行分工，而是串联接力，ODS 不过连 `verify()` 都不会被调用；这既是效率考虑，也让 `verify()` 里可以放心使用"已验证过"的事实（比如直接 `cast<RankedTensorType>`）。它还简化了一点：安检并非只会"单独查证件"，ODS 的少数 trait（`SameOperandsAndResultType` 之类）本身就是配对型约束，只是表达不了逐维比较的规则。
 
 ### 3.2 错误诊断的位置和质量
 
@@ -67,9 +67,9 @@ lhs = 2x3（M=2, K=3）  ·  rhs = 3x2（K=3, N=2）  ->  res = 2x2（M=2, N=2�
 
 - 一句通俗解释：`?`（动态维度）的意思是"**编译期不知道**"，不是"随便什么都行"，也不是"肯定不行"。
 - 工程类比：两个都说不出自己体重的人，你不能判定他们体重不符，也不能判定相符——只能说"证据不足，先放行，赛后称重"。
-- 对应到技术上是……`tensor<?x3xf32>` 里 `?` 在 C++ 侧是常量 `ShapedType::kDynamicSize`（= INT64_MIN，一个巨大的负数）。维度比较分三种情况：**双方都静态**——相等则通过，不等则铁证非法、必须报错；**任一方动态**——编译期无法判定，保守放行，把检查留给 Shape 推导（Day 43/44）或运行期。注意"保守"的方向：Verifier 的底线是**绝不误拒合法 IR**（soundness），宁可放过一千个可疑的，不能错杀一个清白的——放过的问题还有后续环节兜底，错杀则直接堵死合法输入。今天实测的两个对照：`?x3 · 3x2 -> ?x2` 放行（M 无法判定），`?x3 · 4x2` 照拦（内维 3 ≠ 4 双方静态，铁证）。
+- 对应到技术上是……`tensor<?x3xf32>` 里 `?` 在 C++ 侧是常量 `ShapedType::kDynamic`（= INT64_MIN，一个巨大的负数）。维度比较分三种情况：**双方都静态**——相等则通过，不等则铁证非法、必须报错；**任一方动态**——编译期无法判定，保守放行，把检查留给 Shape 推导（Day 43/44）或运行期。注意"保守"的方向：Verifier 的底线是**绝不误拒合法 IR**（拒绝必须有铁证），宁可放过一千个可疑的，不能错杀一个清白的——放过的问题还有后续环节兜底，错杀则直接堵死合法输入。今天实测的两个对照：`?x3 · 3x2 -> ?x2` 放行（M 无法判定），`?x3 · 4x2` 照拦（内维 3 ≠ 4 双方静态，铁证）。
 - 最小例子：`?x3 · 3x2 -> 2x2` 合法吗？合法——结果类型比操作数**更具体**是允许的（这正是 Shape 推导要利用的方向），所以"M 一边 ? 一边 2"必须放行（`matmul_dynamic_refine.mlir`，rc=0）。
-- 类比边界：体重类比解释不了"部分可知"——技术上同一条规则里可能一半维度静态、一半动态（如 `2x? · ?x3 -> 2x5`：内维 ? 对 ? 放行，输出 N 2 ≠ 5 照拦），所以检查必须**逐维进行**，不能整个规则一刀切。
+- 类比边界：体重类比解释不了"部分可知"——技术上同一条规则里可能一半维度静态、一半动态（如 `2x? · ?x3 -> 2x5`：内维 ? 对 ? 放行，输出 N 3 ≠ 5 照拦），所以检查必须**逐维进行**，不能整个规则一刀切。
 
 ## 4. 图解核心机制
 
@@ -171,7 +171,7 @@ LogicalResult mini::MatmulOp::verify() {
 五个值得停一停的决定：
 
 - **`llvm::cast` 敢直接用**：因为生成代码里 `verify()` 排在 ODS 约束**之后**，进到这里类型必然是秩 ≥ 2 的 `RankedTensorType`，不需要再防御。
-- **报错用 `emitOpError` 不用裸 `emitError`**：前者自动带上 `'mini.matmul' op` 前缀和 op 的位置，框架还会追加 `note: see current operation` 附注。
+- **报错用 `emitOpError` 不用裸 `emitError`**：op 的位置两者都会挂，差别是前者额外自动带上 `'mini.matmul' op` 名字前缀（Operation.h 注释原话："convenient for verifiers"），框架还会追加 `note: see current operation` 附注。
 - **每条报错都拼上"期望 vs 实际 + 原始类型"**：`expected [..., 2, 2] ... but got 'tensor<3x3xf32>'`——证据给足，用户不用回头翻 IR。
 - **规则 2 用传递检查**（lhs==rhs 且 lhs==res）覆盖三方一致，少写一列比较。
 - **`dimToString`**：把动态维打印成 `?` 而不是内部哨兵值——这个 helper 是 5.4 节真实踩坑之后才加上去的。
@@ -192,16 +192,14 @@ cmake --build /tmp/day039/build
 
 ```text
 $ /tmp/day039/build/bin/mini-opt matmul_inner_dim.mlir
-matmul_inner_dim.mlir:8:10: error: 'mini.matmul' op requires matching inner
-dimensions: lhs 'tensor<2x3xf32>' ends in 3, but rhs 'tensor<2x3xf32>' has
-second-to-last dim 2 (expected lhs [..., M, K] times rhs [..., K, N])
+matmul_inner_dim.mlir:8:10: error: 'mini.matmul' op requires matching inner dimensions: lhs 'tensor<2x3xf32>' ends in 3, but rhs 'tensor<2x3xf32>' has second-to-last dim 2 (expected lhs [..., M, K] times rhs [..., K, N])
     %c = mini.matmul %a, %b : tensor<2x3xf32>, tensor<2x3xf32> -> tensor<2x3xf32>
          ^
 matmul_inner_dim.mlir:8:10: note: see current operation: %0 = "mini.matmul"(%arg0, %arg1) : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
 rc=1
 ```
 
-对照 3.2 节的"诊断三要素"逐项验收：位置（`matmul_inner_dim.mlir:8:10`，正是 `mini.matmul` 那行）✓；规则（内维必须匹配，还画出了 `[..., M, K]` 和 `[..., K, N]` 的形状约定）✓；证据（lhs 结尾 3、rhs 倒数第二维 2，两个完整类型原样奉上）✓，外加框架免费赠送的 note 附注。同一文件昨天 rc=0、今天 rc=1——这就是 Verifier 的全部意义。
+对照 3.2 节的"诊断三要素"逐项验收：位置（`matmul_inner_dim.mlir:8:10`，正是 `mini.matmul` 那行）✓；规则（内维必须匹配，还画出了 `[..., M, K]` 和 `[..., K, N]` 的形状约定）✓；证据（lhs 结尾 3、rhs 倒数第二维 2，两个完整类型原样奉上）✓，外加框架免费赠送的 note 附注。同一文件昨天 rc=0、今天 rc=1——这就是 Verifier 的全部意义。顺带一提：mini-opt 的报错实际是一整行长字符串，你终端里的折行位置随窗口宽度变化，与页面排版不同属正常现象。
 
 13 个测试文件全部实测，结果汇总（真实退出码）：
 
@@ -225,22 +223,19 @@ rc=1
 
 ```text
 --- matmul_dynamic_bad_inner.mlir（M 未知救不了内维错误）
-error: 'mini.matmul' op requires matching inner dimensions: lhs 'tensor<?x3xf32>'
-ends in 3, but rhs 'tensor<4x2xf32>' has second-to-last dim 4 ...
+error: 'mini.matmul' op requires matching inner dimensions: lhs 'tensor<?x3xf32>' ends in 3, but rhs 'tensor<4x2xf32>' has second-to-last dim 4 (expected ...
 rc=1
 
---- matmul_dynamic_bad_result.mlir（内维 ? 对 ? 放行，输出 N 却是静态的 2 vs 5）
-error: 'mini.matmul' op result shape must be [M, N] derived from the operands:
-expected [..., 2, 3] from lhs 'tensor<2x?xf32>' and rhs 'tensor<?x3xf32>',
-but got 'tensor<2x5xf32>'
+--- matmul_dynamic_bad_result.mlir（内维 ? 对 ? 放行，输出 N 却是静态的 3 vs 5）
+error: 'mini.matmul' op result shape must be [M, N] derived from the operands: expected [..., 2, 3] from lhs 'tensor<2x?xf32>' and rhs 'tensor<?x3xf32>', but got 'tensor<2x5xf32>'
 rc=1
 ```
 
-后者特别值得看：同一条规则 ④ 里，K 是 `?` 对 `?`（放行），N 是 2 对 5（拦截）——**逐维裁判**在真实报错里的样子。
+后者特别值得看：K 在规则 ③ 里 `?` 对 `?`（放行），到了规则 ④，M 是 2 对 2（放行）、N 是 3 对 5（拦截）——**逐维裁判**在真实报错里的样子。
 
 ![真实运行结果：Day 38 与 Day 39 对照、13 个测试的退出码汇总](images/03-real-results.svg)
 
-**图 3**：左边两块卡片是同一个 `matmul_inner_dim.mlir` 的两天对照——上卡昨天原样打印 rc=0，下卡今天带完整报错 rc=1；右边是 13 个测试的 rc 汇总表；底部两块是"拦截侧"和"放行侧"各自的战绩。看图回答：为什么 4 个 rc=0 里有两个带着 `?`？
+**图 3**：左边两块卡片是同一个 `matmul_inner_dim.mlir` 的两天对照——上卡昨天原样打印 rc=0，下卡今天带完整报错 rc=1；右边是 13 个测试的 rc 汇总表；底部两块是"拦截侧"和"放行侧"各自的战绩。看图回答：为什么 5 个 rc=0 里有两个带着 `?`？
 
 ### 5.4 修改一个参数再观察：一次真实的诊断质量调试
 
@@ -248,19 +243,17 @@ rc=1
 
 ```text
 $ /tmp/day039/build/bin/mini-opt matmul_sentinel_probe.mlir
-error: 'mini.matmul' op result shape must be [M, N] derived from the operands:
-expected [..., -9223372036854775808, 2] from lhs 'tensor<?x3xf32>' and rhs
-'tensor<3x2xf32>', but got 'tensor<?x5xf32>'
+error: 'mini.matmul' op result shape must be [M, N] derived from the operands: expected [..., -9223372036854775808, 2] from lhs 'tensor<?x3xf32>' and rhs 'tensor<3x2xf32>', but got 'tensor<?x5xf32>'
 rc=1
 ```
 
-`-9223372036854775808` 是什么？——`?` 的内部哨兵值 `kDynamicSize`（INT64_MIN）。规则 ④ 的报错分支是被 N（2 ≠ 5）触发的，但文案里的 M 恰好是动态维，第一版直接 `<< m` 把哨兵值漏给了用户。**拦截是对的，诊断是坏的**——这正是 3.2 节说的"诊断质量"问题，而且是真实发生而非编造的。
+`-9223372036854775808` 是什么？——`?` 的内部哨兵值 `ShapedType::kDynamic`（INT64_MIN）。规则 ④ 的报错分支是被 N（2 ≠ 5）触发的，但文案里的 M 恰好是动态维，第一版直接 `<< m` 把哨兵值漏给了用户。**拦截是对的，诊断是坏的**——这正是 3.2 节说的"诊断质量"问题，而且是真实发生而非编造的。
 
 修复：加一个 `dimToString` helper，打印维度前先过一遍：
 
 ```cpp
 // 把维度打印成用户看得懂的样子：动态维显示为 "?"，
-// 而不是内部哨兵值 kDynamicSize（一个巨大的负数，只会吓到人）。
+// 而不是内部哨兵值 kDynamic（一个巨大的负数，只会吓到人）。
 std::string dimToString(int64_t d) {
   return ShapedType::isDynamic(d) ? "?" : std::to_string(d);
 }
@@ -269,9 +262,7 @@ std::string dimToString(int64_t d) {
 规则 ④ 的文案改用 `dimToString(m)` / `dimToString(n)`，重新构建，同一探针的真实输出变为：
 
 ```text
-error: 'mini.matmul' op result shape must be [M, N] derived from the operands:
-expected [..., ?, 2] from lhs 'tensor<?x3xf32>' and rhs 'tensor<3x2xf32>',
-but got 'tensor<?x5xf32>'
+error: 'mini.matmul' op result shape must be [M, N] derived from the operands: expected [..., ?, 2] from lhs 'tensor<?x3xf32>' and rhs 'tensor<3x2xf32>', but got 'tensor<?x5xf32>'
 rc=1
 ```
 
@@ -284,10 +275,10 @@ rc=1
 ## 6. 常见错误与排查
 
 **错误 1：`hasVerifier = 1` 写了，`MatmulVerifier.cpp` 忘了进 CMake**
-- 现象：编译一切正常，链接 mini-opt 时爆出长串错误，核心一句是 `undefined reference to 'mini::MatmulOp::verify()'`（本教程开发时真实复现）。
-- 原因：tblgen 只**声明** `verify()`，定义靠我们的 .cpp；新文件没登记进 `add_mlir_dialect_library` 的源文件列表，静态库里就没有这个符号。
-- 定位：在链接错误里搜 `verify()`，看到是 `mini::MatmulOp` 的成员函数即可确认。
-- 修复：`lib/CMakeLists.txt` 的 `MLIRMini` 目标里加上 `MatmulVerifier.cpp`。
+- 现象（两种"忘法"，本机均真实复现）：.cpp 已放进 `lib/`、只是没登记进源文件列表——**连 configure 都过不去**，CMake 直接报 `Found erroneous configuration for source file MatmulVerifier.cpp`（MLIR 构建系统强制：目录里的源文件必须全部登记进该目录的 target）；.cpp 压根没创建、或放在 `lib/` 之外——configure 和编译一切正常，**链接 mini-opt 时**才爆出长串错误，核心一句是 `undefined reference to 'mini::MatmulOp::verify()'`。
+- 原因：tblgen 只**声明** `verify()`，定义靠我们的 .cpp；文件不在 `add_mlir_dialect_library` 的 `MLIRMini` 目标里，静态库就没有这个符号，mini-opt 链接时只能抱怨。前一种"忘法"还会更早被抓：LLVM 构建系统要求目录内源文件全部归属该目录的 target，想"悄悄躺进 lib/"行不通。
+- 定位：configure 期的报错直接点名文件；链接错误里搜 `verify()`，看到是 `mini::MatmulOp` 的成员函数即可确认。
+- 修复：.cpp 放进 `lib/` **并且**登记进 `lib/CMakeLists.txt` 的 `MLIRMini` 目标，两步都要做。
 
 **错误 2：`verify()` 里直接 `return failure();`（忘了报错）**
 - 现象：任何 IR 一律失败，`rc=1`，但**终端一个字都没有**（本机真实实验：改掉 verify 本体后跑正例，stdout/stderr 全空）。
@@ -297,7 +288,7 @@ rc=1
 
 **错误 3：维度比较写成严格 `a == b`，忘了动态维度**
 - 现象：合法 IR `?x3 · 3x2 -> 2x2`（结果比输入更具体）被误拒，报错赫然写着 `expected [..., -9223372036854775808, 2]`（本机真实实验）。
-- 原因：`?` 的内部值是哨兵 `kDynamicSize`，静态 2 与之比较必然不等；同时报错文案还把哨兵漏给了用户（5.4 节同款问题）。注意 `? == ?` 反而**恰好通过**（同一个哨兵值相等），所以这个 bug 平时用 `?x3·3x2→?x2` 测不出来，必须用"一边静态一边动态"的用例才能暴露。
+- 原因：`?` 的内部值是哨兵 `ShapedType::kDynamic`，静态 2 与之比较必然不等；同时报错文案还把哨兵漏给了用户（5.4 节同款问题）。注意 `? == ?` 反而**恰好通过**（同一个哨兵值相等），所以这个 bug 平时用 `?x3·3x2→?x2` 测不出来，必须用"一边静态一边动态"的用例才能暴露。
 - 定位：跑 `matmul_dynamic_refine.mlir`，rc=1 即中招。
 - 修复：比较用 `staticallyCompatible`（动态即放行），打印用 `dimToString`。
 
@@ -327,6 +318,7 @@ batch 维还没有被你亲手测过：写一个 3 维负例 `matmul_bad_batch_r
 
 ## 9. 一句话总结与明天预告
 
-今天用几十行核心 C++（一个 `verify()` 加两个 helper，完整文件 101 行含注释）回答了三个问题：分工——ODS 管单个值的类型（先跑），`verify()` 管跨操作数的关系（殿后），顺序写在生成代码里；诊断——`emitOpError` 挂位置、说规则、给证据，返回 failure 前必须先报错（静默失败实测零输出）；动态维度——逐维裁判，只拦铁证非法，`?` 交给 Day 43/44 的 Shape 推导。全程本机实测：7 个负例全拦、4 个正例零误伤、Day 38 目标图回归无恙，还顺手修掉一个真实踩到的哨兵值泄漏。明天（Day 40）给 `mini.add` 和 `mini.relu` 写 Verifier：它们的规则比 matmul 简单（Shape 完全一致），但要想清楚"ODS 的 trait 已经查过了，手写 Verifier 还剩下什么要查"——答案是几乎没有，那为什么计划还要安排这一天？明天见分晓。
+今天用几十行核心 C++（一个 `verify()` 加两个 helper，完整文件 103 行含注释）回答了三个问题：分工——ODS 管单个值的类型（先跑），`verify()` 管跨操作数的关系（殿后），顺序写在生成代码里；诊断——`emitOpError` 挂位置、说规则、给证据，返回 failure 前必须先报错（静默失败实测零输出）；动态维度——逐维裁判，只拦铁证非法，`?` 交给 Day 43/44 的 Shape 推导。全程本机实测：8 个 rc=1（4 静态负 + 2 动态负 + 2 探针）全拦、4 个正例＋1 个回归共 5 个 rc=0 零误伤，还顺手修掉一个真实踩到的哨兵值泄漏。明天（Day 40）给 `mini.add` 和 `mini.relu` 写 Verifier：它们的规则比 matmul 简单（Shape 完全一致），但要想清楚"ODS 的 trait 已经查过了，手写 Verifier 还剩下什么要查"——答案是几乎没有，那为什么计划还要安排这一天？明天见分晓。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

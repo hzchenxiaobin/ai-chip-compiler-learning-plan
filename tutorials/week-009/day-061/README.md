@@ -16,7 +16,7 @@
 房间 3：memref<?x4xf32> × memref<3x2xf32>  → exit=0，Verifier 放行！
 ```
 
-M 从静态 `2` 改成 `?` 之后，连 **K 的静态失配都查不出来了**——一个 `?` 让整张静态检查网失明。放行的错误去哪了？再往下追（`mlir-cpu-runner` 真实执行，`k_hazard.mlir`）：给全动态的 MatMul 喂 `A(2,3) × B(2,2)`，K 上界只从 A 读出 3，第 3 步读 `B[2,j]` 越界，真实输出是：
+M 从静态 `2` 改成 `?` 之后，连 **K 的静态失配都查不出来了**——M 的 `?` 喂给了循环上界，令上界无法全部静态解出，Verifier 的整段逐维检查被跳过（触发跳过的是「喂上界的维」；`?` 写在输出侧并不会让检查失明，5.3 节展开）。放行的错误去哪了？再往下追（`mlir-cpu-runner` 真实执行，`k_hazard.mlir`）：给全动态的 MatMul 喂 `A(2,3) × B(2,2)`，K 上界只从 A 读出 3，第 3 步读 `B[2,j]` 越界，真实输出是：
 
 ```text
 1.44752e+28
@@ -51,7 +51,7 @@ C(2,2) = A×B = [[220, 280], [490, 640]]        ← cpu-runner 实测一致
 
 1. **前 60 天**：阶段一、二打完 C++ 与 MLIR 基础；第 57 天给了 Shape / Stride 词汇表，第 59 天给 reshape 写了 Verifier，第 60 天的 Broadcast 引出了 `None` 与 meet 规则——但「运行期必须是 d 或 1」只是句口头约束。
 2. **今天给未知维度正名**：区分三种表示——静态 `int`（编译期就知道）、符号 `Sym`（不知道值但有名字，同名必须相等）、未知 `None`（无身份，值由运行期输入决定）；并区分「未知」与「任意」：M 的 `?` 是任意（函数对它通用），K 的 `?` 是未知但受约束（必须相等）。
-3. **约束要有一个可检查的家**：mini 把约束分三档存放（bindings / renames / runtime）；MLIR 用 shape dialect 的 witness（`shape.cstr_require` + `shape.assuming`）表达同一件事，静态时整条链被 `--canonicalize` 折没，动态时物化成 `cf.assert`。
+3. **约束要有一个可检查的家**：mini 把约束分三档存放（bindings / renames / runtime）；MLIR 用 shape dialect 的 witness（`shape.cstr_require` + `shape.assuming`）表达同一件事，静态时整条链被 `--canonicalize` 折没，动态时再经 `--convert-shape-constraints` 物化成 `cf.assert`（5.4 节实测）。
 4. **明天 (Day 62) 顺着 bindings 表走**：形状特化把符号替换成具体值重新验证——今天 `bindings: k=3` 那一行，就是特化的替换清单。
 
 ## 3. 核心概念：先用直觉，再给准确定义
@@ -93,8 +93,8 @@ C(2,2) = A×B = [[220, 280], [490, 640]]        ← cpu-runner 实测一致
 按图中编号逐步讲：
 
 1. **允诺从强到弱排成三档**：静态 `int` 允诺「编译期知道值」，Verifier 可以直接对账（房间 2 的 `inferred 4, but found 3` 就是这档的拦截）；`Sym` 允诺「有名字」——名字承载相等性；`None` 只允诺「值由运行期决定」，其余一切免谈。MLIR 的类型系统只写得出第一档和后两档的**合体**（都是 `?`），分不出 Sym 和 None——这正是 shape dialect 要补的信息。
-2. **K 对账四分支就是今天的判定表**：静态对静态直接比；符号碰静态记绑定；符号碰符号记改名；**只要涉及 None 就只能记运行期等式**。注意第 ① 档 mini 比 MLIR 严：`(2,3)×(4,2)` mini 直接 `ShapeError`，而 MLIR 只有在 M 也静态时才拦（房间 3 的失明现场）。
-3. **运行期 Shape 参数的真身是描述符的 `sizes[]`**：静态维（3、1）编译进代码当常数；`?` 的值随参数传入，`memref.dim` 是唯一取值通道。图 2 右下角的真实 IR 里，M 的循环上界是 `%dim`（运行期读），N、K 是 `%c2`、`%c3`（编译期常数）——同一个函数里两种知识状态并存。
+2. **K 对账四分支就是今天的判定表**：静态对静态直接比；符号碰静态记绑定；符号碰符号记改名；**只要涉及 None 就只能记运行期等式**。注意第 ① 档 mini 比 MLIR 严：`(2,3)×(4,2)` mini 直接 `ShapeError`，而 MLIR 的 Verifier 要等喂给循环上界的维（A 的 M、A 的 K、B 的 N）全部静态可解才运行逐维检查——M 静态只是必要条件而非充分条件（房间 3 的失明现场：A 的 M=`?` 令整段检查跳过；A 的 K 或 B 的 N 是 `?` 时同样跳过）。
+3. **运行期 Shape 参数的真身是描述符的 `sizes[]`**：`?` 的值随参数传入，`memref.dim` 是唯一取值通道。「静态维编译进代码当常数」只对**循环上界**成立——图 2 右下角的真实 IR 里，M 的循环上界是 `%dim`（运行期读），N、K 是 `%c2`、`%c3`（编译期常数）；描述符 ABI 并不省略静态维：降级后 `@matmul_m_dynamic` 的 21 个标量参数里，`memref<?x3xf32>` 静态的 sizes[1]=3 与 strides(3,1) 照旧作为运行期字段传递（`outputs/matmul_dynamic.lowered.mlir` 实测）。同一个函数里两种知识状态并存。
 4. **全动态时 K 只从 A 读**：`%dim_0 = memref.dim %arg0, %c1`——B 的 K 没有任何代码读过。这不是 bug 而是设计：类型里的两个 `?` 没有相等承诺，生成代码只能选一边当上界；选错边的代价就是第 5.3 节的越界垃圾值。约束必须有人显式补——5.4 节的 witness 补的就是它。
 
 ## 5. 动手实践：完成一个最小可运行例子
@@ -111,7 +111,7 @@ tutorials/week-009/day-061/
     ├── matmul_dynamic.mlir         # 动态 MatMul：M 动态 / 全动态 + cast 桥 + 真实执行
     ├── generated_dynamic_tests.mlir# 由 dynamic_lab 生成的 8 房间压力 IR（M/N/K 全组合）
     ├── k_constraint.mlir           # witness 约束：静态折叠 / 动态保留 / cf.assert 物化
-    ├── bad_dynamic.mlir            # 同一处失配的三种待遇（秩拦截 / 静态拦截 / ? 失明）
+    ├── bad_dynamic.mlir            # 同一处失配的三种待遇（秩拦截 / 静态拦截 / M=? 失明）
     ├── k_hazard.mlir               # 无检查的事故现场（越界读垃圾值）
     ├── k_check.mlir                 # 有检查的同一现场（cf.assert 触发 abort）
     ├── make_images.py              # 生成 4 张 SVG 的脚本
@@ -212,12 +212,12 @@ scf.for %arg3 = %c0 to %dim step %c1 {
 
 ![实例对照：同一处 K 失配三种待遇；有检查与无检查两种命运](images/03-example.svg)
 
-**图 3**：上半部分是 mini 判定表（12/12 的浓缩版）；中间是 bad_dynamic 三房间实测——秩拦截、静态拦截、`?` 失明放行；下半部分是 k_hazard（垃圾值 exit=0）与 k_check（检查触发 abort=134）的运行期现场。
+**图 3**：上半部分是 mini 判定表（12/12 的浓缩版）；中间是 bad_dynamic 三房间实测——秩拦截、静态拦截、M=? 失明放行；下半部分是 k_hazard（垃圾值 exit=0）与 k_check（检查触发 abort=134）的运行期现场。
 
 对着图读三个结论：
 
-1. **同一处失配，三种待遇**：秩错误被拦（`expected operand rank (1) to match the result rank of indexing_map #0 (2)`）；M 静态时 K 失配被拦（`operand #1 has shape's dimension #0 to be 4, but found 3`）；M 动态时**同两个数字 4 和 3** 就查不出来了（exit=0）——静态检查是全有或全无的：类型里混进一个 `?`，整套推断就退化为「什么都推不出」，连本来能查的也不查了。
-2. **放行的错误不会自己消失**：k_hazard 实测输出 `1.44752e+28 / 100 / 2.89504e+28 / 280`、exit=0——其中 `100` 和 `280` 是「按 A 的 K=3 算但 B 只有 2 行、越界读到 0」的错误值，`e+28` 是读到的无关内存。对照 k_check：同一份数据加上 `cf.assert`，第一次合法调用打印 220 放行，第二次调用打印 `matmul: K dims must match` 后 abort（exit=134）。
+1. **同一处失配，三种待遇**：秩错误被拦（`expected operand rank (1) to match the result rank of indexing_map #0 (2)`）；M 静态时 K 失配被拦（`operand #1 has shape's dimension #0 to be 4, but found 3`）；M 动态时**同两个数字 4 和 3** 就查不出来了（exit=0）——「全有或全无」发生在**循环上界这一层**：Verifier 先解循环上界（A 的 M、A 的 K、B 的 N 三维喂上界），全部静态可解才进入逐维比较，逐维比较里只跳过为 `?` 的那一维、其余静态维（含输出侧）照常比对。房间 3 的 A 的 M=`?` 让 M 上界解不出，整段检查被跳过——这不是「类型里出现 `?` 就什么都推不出」：把房间 2 的输出类型改成 `memref<?x2xf32>`（类型里同样有 `?`），K 的 4 vs 3 照样被拦（同机实测 exit=1，改一行即可复核）。
+2. **放行的错误不会自己消失**：k_hazard 实测输出 `1.44752e+28 / 100 / 2.89504e+28 / 280`、exit=0——其中 `100` 和 `280` 是「按 A 的 K=3 算但 B 只有 2 行、越界读到 0」的错误值，`e+28` 是读到的无关内存（越界读到的是分配器残留，具体数值属未定义行为，换机器、换分配顺序都会变——本机连续两次复跑数值相同；可靠的翻车信号是 exit=0＋来路不明的垃圾值，数值本身不必对号）。对照 k_check：同一份数据加上 `cf.assert`，第一次合法调用打印 220 放行，第二次调用打印 `matmul: K dims must match` 后 abort（exit=134）。
 3. **mini 与 MLIR 说同一件事**：mini 的 `runtime` 等式 `dim(A,1) == dim(B,0)` ↔ k_check 的 `%ka = memref.dim %a, 1; %kb = memref.dim %b, 0; cf.assert %eq, "..."`——推导层记下的每条运行期约束，都该有一条物化路径。
 
 ### 5.4 修改一个参数再观察：witness 的折叠与物化
@@ -254,9 +254,9 @@ witness 链条、canonicalize 两种结局与物化证据，如图 4：
 **错误 1：以为 `?` 写进了类型，Verifier 就会替你管好它**
 
 - **现象**：`memref<?x4xf32> × memref<3x2xf32>`（K 一个 4 一个 3，只把 M 写成 `?`）——`mlir-opt` exit=0 放行；同款 M 静态的写法却 exit=1 被拦（`inferred input/output operand #1 has shape's dimension #0 to be 4, but found 3`）。
-- **原因**：Verifier 的形状推断是全有或全无——类型里出现 `?` 后推断返回「全未知」，静态可见的 4 vs 3 也跟着跳过。**`?` 关掉的是检查，不是约束**：约束还在，只是没人执行了。
+- **原因**：Verifier 的逐维检查有一道前置门槛：先解循环上界（对 matmul，喂上界的是 A 的第 0 维 M、第 1 维 K、B 的第 1 维 N），三个上界全部静态可解才进入逐维比较；进入比较后每一维单独处理——只跳过写成 `?` 的那一维，其余静态维（含输出侧）照常比对。房间 3 的 A 的 M=`?` 让 M 上界解不出，**整段**检查被跳过——所以「类型里出现 `?` 就失明」并不成立：同机实测 `memref<2x4xf32> × memref<3x2xf32> → outs memref<?x2xf32>`（输出 M 也是 `?`）照样 exit=1，报的还是 `operand #1 ... to be 4, but found 3`（把房间 2 的输出类型改一行即可复核）。**`?` 关掉的是检查，不是约束**：约束还在，只是没人执行了。
 - **定位**：写 IR 前先问自己「这条类型里有没有混合静态与动态的同一语义维」；用 `--convert-linalg-to-loops` 看生成的循环上界从哪个操作数读（全动态时 K 上界只从 A 读，B 的 K 无人查——缺口的直接证据）。
-- **修复**：要么把能静态写的维都写静态（让推断可运行）；要么显式补运行期检查（`cf.assert`/witness，见 5.4 节）；要么在推导层（mini 的 `runtime` 表）记录等式并在生成代码时物化。**不要**指望下游「大概会查」。
+- **修复**：要么把能静态写的维都写静态（尤其喂循环上界的 A 的 M/K 与 B 的 N，让逐维检查运行起来）；要么显式补运行期检查（`cf.assert`/witness，见 5.4 节）；要么在推导层（mini 的 `runtime` 表）记录等式并在生成代码时物化。**不要**指望下游「大概会查」。
 
 **错误 2：把两个 `?` 当成同一个未知**
 
@@ -290,7 +290,7 @@ witness 链条、canonicalize 两种结局与物化证据，如图 4：
    预期依次：`(3,5)` 零约束；`(None,5)` 零约束（K 静态对完账）；`(2,5)` 且 `bindings={k:4}`（**第一次绑定是合法的**——只有共享 ctx 里 `?k` 已绑过别的值才报错）；`(2,5)` 且 `runtime=['dim(A,1) == dim(B,0)']`；`(?a,5)` 零约束（同名 `?b` 自己承载相等）；最后一组 `ShapeError`（静态 4 vs 5 直接拒）。
 2. 在 `code/` 目录下验证第 4 组：`python3 -c "from dynamic_lab import *; print(matmul_shape((2,None),(None,5)))"`（预期输出里含 `runtime=['dim(A,1) == dim(B,0)']`）。
 3. 把第 1 组中你觉得最反直觉的一组写成新断言加进 `test_dynamic.py` 的 B 段（照抄现有用例的写法），跑 `python3 test_dynamic.py`，看总数从 41/41 涨上去。
-4. 输出侧的 `?` 同样没人查——把 `matmul_dynamic.mlir` 的房间 1 函数复制到新文件，把 `%o` 与 `outs` 两处的类型从 `memref<?x2xf32>` 改成 `memref<?x4xf32>`（输出声称 N=4，而 B 的 N 明明是 2）。先预测：M 动态时 Verifier 什么反应？再预测把 M 也改静态（`memref<2x3xf32>`、输出 `memref<2x4xf32>`）会怎样？跑 `mlir-opt` 核对（实测：前者 exit=0 放行——输出 N 的失配和 K 一样被 `?` 藏住；后者 exit=1，`operand #2 has shape's dimension #1 to be 2, but found 4`——全静态时连输出侧也查）。
+4. 输出侧的 `?` 同样没人查——把 `matmul_dynamic.mlir` 的房间 1 函数复制到新文件，把 `%o` 与 `outs` 两处的类型从 `memref<?x2xf32>` 改成 `memref<?x4xf32>`（输出声称 N=4，而 B 的 N 明明是 2）。先预测：M 动态时 Verifier 什么反应？再预测把 M 也改静态（`memref<2x3xf32>`、输出 `memref<2x4xf32>`）会怎样？跑 `mlir-opt` 核对（实测：前者 exit=0 放行——M 的 `?` 喂给循环上界，整段检查被跳过，输出 N 的失配无人过问；后者 exit=1，`operand #2 has shape's dimension #1 to be 2, but found 4`——上界全部静态可解，逐维检查运行，连输出侧也照常比对）。
 
 ### 选做挑战
 
@@ -304,7 +304,7 @@ witness 链条、canonicalize 两种结局与物化证据，如图 4：
 ## 8. 今日验收
 
 - [ ] 我能用自己的话说清三种表示——静态 `int`（编译期对账）、符号 `Sym`（有名字的未知，同名必须相等）、未知 `None`（无身份，运行期定值），并解释为什么 M 的 `?` 是「任意」而 K 的两个 `?` 仍是「未知但受约束」；
-- [ ] 我能解释「一个 `?` 让整张静态检查网失明」：房间 2（M 静态）被拦、房间 3（M 动态）放行的实测差异，以及全动态时 K 上界只从 A 读的缺口；
+- [ ] 我能解释「喂给循环上界的 `?` 让整段逐维检查跳过」：房间 2（M 静态）被拦、房间 3（M 动态）放行的实测差异，输出侧 `?` 不触发跳过的边界，以及全动态时 K 上界只从 A 读的缺口；
 - [ ] 我能说清约束的三档去向——bindings（特化清单）/ renames（同一未知）/ runtime（cf.assert 原料），并演示 `(2,?k)×(3,2)` 特化后回 `(2,2)`；
 - [ ] 我能独立运行 `bash code/run_all.sh`，复现 dynamic_lab 16/16、test_dynamic 41/41、cpu-runner 的 220/280/490/640、k_hazard 的垃圾值（exit=0）与 k_check 的 abort（exit=134）；
 - [ ] 我能定位两类错误：静态可见但被 `?` 藏住的 K 失配（错误 1）、把两个 `?` 当同一个未知的无声事故（错误 2），并说出对应的三种修复路径；
@@ -312,9 +312,11 @@ witness 链条、canonicalize 两种结局与物化证据，如图 4：
 
 ## 9. 一句话总结与明天预告
 
-今天的问题始于「`memref<?x4xf32>` 乘 `memref<3x2xf32>`，4 和 3 都写在类型里却无人拦截，cpu-runner 静默吐出 `1.44752e+28`」。机制上，`?` 的含义是「编译期还不知道」而不是「怎么都行」：M 维的 `?` 是真正的任意（函数对它通用），K 维的两个 `?` 却隐含相等约束，这条约束要么编译期对账（静态）、要么运行期检查（`cf.assert`/witness）、要么被无视（错误结果）——没有第四种命运。实践中，mini 把 K 对账拆成四条分支并把约束分三档记账（bindings/renames/runtime），判定表 12/12、随机 500 组零崩溃，8 个 M/N/K 静态-动态房间的生成 IR 全数通过 mlir-opt 验证；MLIR 侧用 `memref.cast` 桥接静态与动态世界真实算出 220/280/490/640，用 `--convert-linalg-to-loops` 看到 `memref.dim` 这个运行期 Shape 参数的真身，用 `shape.cstr_require` + `shape.assuming` 亲手把第 60 天的口头约束折叠掉（静态）、保留住（动态）、物化成 `cf.assert`（k_check 实测 abort=134）。
+今天的问题始于两个现场：`mlir-opt` 面对 `memref<?x4xf32>` 乘 `memref<3x2xf32>`——4 和 3 都写在类型里，却因 A 的 M=`?` 令循环上界解不出而无人拦截（bad_dynamic 房间 3，只做验证、从未执行）；`mlir-cpu-runner` 执行 `k_hazard.mlir`——全动态接口喂 `A(2,3) × B(2,2)`，K 上界只从 A 读出 3，越界读出 `1.44752e+28`，exit=0。机制上，`?` 的含义是「编译期还不知道」而不是「怎么都行」：M 维的 `?` 是真正的任意（函数对它通用），K 维的两个 `?` 却隐含相等约束，这条约束要么编译期对账（静态）、要么运行期检查（`cf.assert`/witness）、要么被无视（错误结果）——没有第四种命运。实践中，mini 把 K 对账拆成四条分支并把约束分三档记账（bindings/renames/runtime），判定表 12/12、随机 500 组零崩溃，8 个 M/N/K 静态-动态房间的生成 IR 全数通过 mlir-opt 验证；MLIR 侧用 `memref.cast` 桥接静态与动态世界真实算出 220/280/490/640，用 `--convert-linalg-to-loops` 看到 `memref.dim` 这个运行期 Shape 参数的真身，用 `shape.cstr_require` + `shape.assuming` 亲手把第 60 天的口头约束折叠掉（静态）、保留住（动态）、物化成 `cf.assert`（k_check 实测 abort=134）。
 
 明天（Day 62）拿着今天的 `bindings` 表走进静态 Shape 特化：设计 `specialize-shape` 入口，把动态维度替换成具体值并重新验证——今天 `(2,?k)×(3,2)` 推导时记下的 `k==3`，明天就是特化的替换清单；特化的收益（循环展开、编译期常量）和代价（产物数量、编译时间）会在那里展开。
 
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

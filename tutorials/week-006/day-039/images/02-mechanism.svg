@@ -114,7 +114,7 @@
 <text x="664" y="551" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="11" fill="#c9705d" text-anchor="start" font-weight="bold" xml:space="preserve">?x3&#160;·&#160;4x2&#160;→&#160;?x2&#160;&#160;&#160;&#160;rc=1</text>
 <text x="664" y="573" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#3b352d" text-anchor="start" font-weight="normal">M 再怎么 ? 也救不了内维 3 ≠ 4</text>
 <text x="664" y="601" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#a8772e" text-anchor="start" font-weight="bold">底线：不能把“不知道”当“非法”——</text>
-<text x="664" y="619" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#3b352d" text-anchor="start" font-weight="normal">那会误拒 ?x3·3x2→2x2（5.4 节实测）</text>
-<text x="36" y="770" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#84796a" text-anchor="start" font-weight="normal">内部冷知识：? 在 C++ 里是哨兵值 kDynamicSize（= INT64_MIN）。打印报错时要用 dimToString 转回 “?”，</text>
+<text x="664" y="619" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#3b352d" text-anchor="start" font-weight="normal">那会误拒 ?x3·3x2→2x2（第 6 节错误 3 实测）</text>
+<text x="36" y="770" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#84796a" text-anchor="start" font-weight="normal">内部冷知识：? 在 C++ 里是哨兵值 kDynamic（= INT64_MIN）。打印报错时要用 dimToString 转回 “?”，</text>
 <text x="36" y="788" font-family="Comic Sans MS, Comic Neue, Segoe Print, Kaiti SC, KaiTi, 楷体, cursive" font-size="10" fill="#84796a" text-anchor="start" font-weight="normal">否则用户会看到 expected [..., -9223372036854775808, 2] —— 本教程 5.4 节真实踩到并修复。</text>
 </svg>

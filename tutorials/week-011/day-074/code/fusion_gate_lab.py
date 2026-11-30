@@ -79,8 +79,9 @@ ASSUMPTIONS: list[str] = [
     "组外 > 0 时写与组外读保留，只省组内读",
     "B3 资源账沿用第 73 天：活集先填寄存器堆、超出的降级 SRAM、再超出 spill "
     "两趟（下界口径）；spill 成本按 2×溢出字节的下界计，真实更高",
-    "B4 策略语义：conservative 拒绝 spill > 0 或收益未知的候选（拒绝 = 回到"
-    "已知正确的基线）；auto 只看净收益 > 0；force 只看合法性（A/B 实验用）",
+    "B4 策略语义：conservative 拒绝 spill > 0、净收益 ≤ 0 或收益未知的候选"
+    "（拒绝 = 回到已知正确的基线）；auto 只看净收益 > 0；force 只看合法性"
+    "（A/B 实验用）",
     "B5 epilogue 指令增量 2/K 只报告不设门（软代价）；(add,relu) 与 "
     "MatMul→MatMul 的指令增量今天不建模",
     "B6 动态维度（-1）的候选：合法性可以通过，但活集/ΔB 无法估算 → 收益未知 "
@@ -447,7 +448,7 @@ def main() -> None:
           and any("动态维度" in b for b in ASSUMPTIONS))
 
     # ---- 2. 合法性：结构/语义层（不看机器、不算字节）----
-    print("\n== 2. 合法性 Pattern：贯穿链的合法形式与四个负例 ==")
+    print("\n== 2. 合法性 Pattern：贯穿链的合法形式与六个负例 ==")
     M0, K0, N0 = 2, 3, 2
     p1, p2, p3 = cand_p1(M0, K0, N0), cand_p2(M0, K0, N0), cand_full(M0, K0, N0)
     for c in (p1, p2, p3):

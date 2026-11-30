@@ -99,7 +99,7 @@
   <text class="ok code" x="922" y="274" text-anchor="end" font-size="12">rc=0</text>
   <text class="ok code" x="922" y="318" text-anchor="end" font-size="12">rc=0</text>
   <text class="bad code" x="922" y="362" text-anchor="end" font-size="12">rc=1</text>
-  <text class="t-s" x="548" y="158">结果类型手写，round-trip 原样打印</text>
+  <text class="t-s" x="548" y="158">round-trip 类型原样，SSA 名规范化</text>
   <text class="t-s" x="548" y="202">M 动态：?x2 也是人肉算出来的</text>
   <text class="t-s" x="548" y="246" fill="#8A5A00">手写『超承诺』：Verifier 无法反驳 2</text>
   <text class="t-s" x="548" y="290" fill="#8A5A00">信息丢失现场：输入全静态，输出全 ?</text>

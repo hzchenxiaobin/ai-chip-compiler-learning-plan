@@ -39,11 +39,6 @@ check_no() {  # check_no <描述> <命令...>（命令成功=断言失败；无�
   fi
 }
 
-# 只取「阶段 4（融合后）」段落之后的文本，避免输入段误匹配
-tail_after_fuse() {  # tail_after_fuse <file>
-  sed -n '/^===== 阶段 4/,$p' "$1"
-}
-
 {
 echo "第 56 天四站旅程汇总 —— $(date '+%Y-%m-%d %H:%M')"
 echo "工具: $TOOL；环境: $(g++ --version | head -1)，"
@@ -58,14 +53,14 @@ echo "  rc=$?（verdict=fused，8 -> 3）"
 check "终点含 fused_matmul_bias_relu"    grep -q "mini.fused_matmul_bias_relu" "$OUT/journey-main.out"
 check "终点含 fused_add_relu"            grep -q "mini.fused_add_relu" "$OUT/journey-main.out"
 check "终点 3 个 mini.*（阶段 4 标题）"  grep -q "阶段 4: 融合后 IR（3 个 mini.*" "$OUT/journey-main.out"
-check "阶段 4 之后无动态维 ?x2"          bash -c "! tail_after_fuse '$OUT/journey-main.out' | grep -q '?x2'"
+check_no "终点（阶段 4 IR）无动态维 ?x2"  bash -c "sed -n '/^===== 阶段 4/,/^\[J4\]/p' '$OUT/journey-main.out' | grep -q '?x2'"
 check "日志含 P3 三算子融合"             grep -q "\[P3\] 匹配 MatMul + Add + Relu" "$OUT/journey-main.err"
 
 echo
 echo "== 对照 1：--skip-infer（信息不齐，融合站卡住）=="
 $TOOL inputs/journey.mlir --skip-infer --expect=fused >"$OUT/journey-skip-infer.out" 2>"$OUT/journey-skip-infer.err"
 echo "  rc=$?（verdict=fused，但大融合缺席：8 -> 5）"
-check "终点仍含 ?x2（没人细化）"         grep -q "?x2" "$OUT/journey-skip-infer.out"
+check "终点（阶段 4 IR）仍含 ?x2（没人细化）" bash -c "sed -n '/^===== 阶段 4/,/^\[J4\]/p' '$OUT/journey-skip-infer.out' | grep -q '?x2'"
 check_no "终点不含 fused_matmul_bias_relu"  grep -q "mini.fused_matmul_bias_relu" "$OUT/journey-skip-infer.out"
 check "终点 5 个 mini.*"                 grep -q "阶段 4: 融合后 IR（5 个 mini.*" "$OUT/journey-skip-infer.out"
 check "日志含 ? 护栏拒绝"                grep -q "乘积类型含动态维（?）-> 拒绝" "$OUT/journey-skip-infer.err"

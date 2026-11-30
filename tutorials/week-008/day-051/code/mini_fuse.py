@@ -1,4 +1,4 @@
-"""mini_fuse.py —— 第 51 天热身示例：用 ~180 行 Python 复刻 Add+Relu 融合机制。
+"""mini_fuse.py —— 第 51 天热身示例：用 207 行 Python 复刻 Add+Relu 融合机制。
 
 包含：迷你 SSA 图 IR（带 use-def 关系）、Rewriter（带完整性检查）、
 融合 Pattern，以及用 numpy 验证融合前后数值一致的演示。

@@ -26,7 +26,7 @@ CLI 用法（5.5 节对照实验）：
 
 import sys
 
-DYN = None  # 动态维，对应 IR 里的 "?"（MLIR C++ 里是 kDynamicSize 哨兵）
+DYN = None  # 动态维，对应 IR 里的 "?"（MLIR C++ 里是 ShapedType::kDynamic 哨兵）
 
 
 def infer_matmul_result(lhs_shape, rhs_shape):

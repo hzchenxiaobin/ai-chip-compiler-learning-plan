@@ -52,8 +52,10 @@ def elem_strides(a: np.ndarray) -> tuple[int, ...]:
 
 
 def phys_offsets(a: np.ndarray, idxs) -> list[int]:
-    """地址反查：每个逻辑下标落在 a 自身底层缓冲的第几格（元素）。
+    """地址反查：每个逻辑下标相对 a 首元素落在第几格（元素）。
 
+    当天全部对象的 storage offset 均为 0，格号即底层缓冲格号；
+    对非零偏移视图（如 x[1:] 切片），结果会整体差一个常量偏移。
     不用 stride 公式自证公式——直接从视图首地址按字节累加再归一化，
     与第 57 天 layout_lab.py 的 phys_offset 同一思路。
     """

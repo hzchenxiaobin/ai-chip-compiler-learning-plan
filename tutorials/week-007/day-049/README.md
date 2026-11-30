@@ -48,10 +48,10 @@ return %rr : ...
 |---|---|---|
 | **贴标签 ×3** | `ReluCanonicalization.cpp`、`AlgebraicSimplification.cpp` | Pattern 注册从 `add` 升级为 `addWithLabel`，贴上 `mini-double-relu` / `mini-add-neg-zero` / `mini-mul-one`——今天所有隔离实验的开关 |
 | **删管道** | `CombinedPipeline.cpp` 及其注册（回到 Day 47 的能力集） | 复盘要单独拷问每个机制，昨天的 `mini-combined` 反而是干扰项；顺序知识已在 Day 48 证毕 |
-| **开关规范化** | `MiniDialect.td`：`extraClassDeclaration` → `hasConstantMaterializer = 1` | TableGen 有官方开关，不必手抄虚函数声明 |
-| **配对收紧** | `AddFold.cpp`：`zip` → `zip_equal` | 元素数不等时编译期报错，而不是静默越界 |
+| **开关规范化** | `MiniDialect.td`：`extraClassDeclaration` → `hasConstantMaterializer = 1` | TableGen 有官方开关（上游 arith 方言用的就是它），不必手抄虚函数声明 |
+| **配对收紧** | `AddFold.cpp`：`zip` → `zip_equal` | 把"两区间等长"写成显式约束：迭代开始前有运行期断言把关（仅开启断言的构建生效，等长本身由类型护栏兜底） |
 
-一句话：**今天只加了"标签"这一个新能力，其余都是把本周代码放回真实编译器里复盘时的规范化**。§6 的错误 4 会展示复盘时真实暴露的两个"从未真实编译过"的坑。
+一句话：**今天只加了"标签"这一个新能力，其余是复盘时对本周代码的两处规范化**——官方开关替代手抄声明、等长断言替代默默假设（各自防的坑见 §6 错误 4）。
 
 ## 3. 核心概念：复盘一问——三种机制的职责边界
 
@@ -88,7 +88,7 @@ return %rr : ...
 results.addWithLabel<SimplifyDoubleRelu>({"mini-double-relu"}, context);
 ```
 
-没有标签时，`--enable-patterns` / `--disable-patterns` 只能按 Pattern 的 debug name 过滤，而 g++ 生成的名字是 `{anonymous}::SimplifyDoubleRelu` 这种随编译器变化的字符串——难敲也不可移植。标签是 Pattern 的**外部身份**，让命令行可以单独开关每条规则，这正是今天隔离实验的前提。
+没有标签时，`--enable-patterns` / `--disable-patterns` 只能按 Pattern 的 debug name 过滤，而过滤是**整串比较**。这个默认名字来自 `llvm::getTypeName<T>()`（基于 `__PRETTY_FUNCTION__`），今天实测环境（gcc 9.4.0）里 `SimplifyDoubleRelu` 的名字是 `{anonymous}::SimplifyDoubleRelu`——裸写短名匹配不上，敲全串才能命中。这种串随编译器变化、难敲也不可移植（`llvm/Support/TypeName.h` 的注释自述它 isn't portable or dependendable in any real sense）；名字里一旦带上空格更是传都传不进去——`--pass-pipeline` 的 pass 选项按空格分词（实测 `enable-patterns=a b` 报 `no such option b`）。标签是 Pattern 的**外部身份**，把这些不确定性全部挡在门外，让命令行可以单独开关每条规则，这正是今天隔离实验的前提。
 
 ### 3.4 职责对照表：复盘一问的答案
 
@@ -129,11 +129,11 @@ tutorials/week-007/day-049/code/
 │   ├── include/mini/MiniDialect.td# 改：extraClassDeclaration → hasConstantMaterializer = 1
 │   ├── lib/ReluCanonicalization.cpp   # 改：addWithLabel<...>({"mini-double-relu"})
 │   ├── lib/AlgebraicSimplification.cpp# 改：mini-add-neg-zero / mini-mul-one 两个标签
-│   ├── lib/AddFold.cpp            # 改：getValues<APFloat> + zip_equal
+│   ├── lib/AddFold.cpp            # 改：zip → zip_equal
 │   └── tools/mini-opt/MiniOpt.cpp # 改：删掉 mini-combined 注册（复盘不需要管道）
 ├── combo.mlir                     # 主用例：三步接力
 ├── combo_shape.mlir               # 对照用例：信息关卡
-├── run_all.sh                     # 一键重放（17 个输出 + 4 组断言）
+├── run_all.sh                     # 一键重放（17 个输出 + 5 组断言）
 ├── make_images.py                 # 本教程 4 张插图的生成器（确定性随机种子）
 └── outputs/                       # 全部真实运行记录（下文引用）
 ```
@@ -163,7 +163,7 @@ void mini::MulOp::getCanonicalizationPatterns(RewritePatternSet &results,
 
 `addWithLabel` 的第一个参数是标签列表——它成为这条 Pattern 的**外部身份**，`--enable-patterns` / `--disable-patterns` 按它过滤。Pattern 本体一行没动：`SimplifyMulOne` 的匹配（rhs 是装着 1.0 的 splat 常量）、类型护栏（`x.getType() != mul.getRes().getType()` 就收手）、重写（`replaceAllUsesWith` + `eraseOp`）都和 Day 46 一样。**给能力贴标签不改变能力**——这个复盘心得值得记住：调试和实验需要的可开关性，应该由注册机制提供，而不是把 Pattern 改得七零八落。
 
-顺带的复盘收获（改动半径表里的后两行）：把 Day 47 的代码放进真实编译器，`MiniDialect.cpp` 里手写的 `materializeConstant` 类外定义立刻报 `no declaration matches`——基类虚函数没在本类声明，而类由 `.inc` 生成，正确入口是 TableGen 开关 `hasConstantMaterializer = 1`；`AddFold.cpp` 的 `begin<APFloat>()` 在 MLIR 18 的 `DenseElementsAttr` 上不存在，标准入口是 `getValues<APFloat>()`，配对遍历用 `zip_equal`（元素数不等直接报错，不越界）。详见 §6 错误 4。
+顺带的复盘收获（改动半径表里的后两行）：`MiniDialect.cpp` 里手写的 `materializeConstant` 类外定义需要类内有对应声明——Day 47 用 `extraClassDeclaration` 手抄声明（本环境实测可编译），今天换成 TableGen 官方开关 `hasConstantMaterializer = 1`，由 tblgen 生成声明，省掉手抄签名（上游 arith 方言用的就是这个开关）；`AddFold.cpp` 的遍历 API 仍是 `getValues<APFloat>()`（MLIR 18 的 `DenseElementsAttr` 没有 `begin<T>()/end<T>()` 这对模板 API），配对从 `zip` 收紧为 `zip_equal`——"两区间等长"从默默假设变成显式约束：迭代开始前有运行期断言把关（仅在开启断言的构建里生效）。这两处的取舍详见 §6 错误 4。
 
 ### 5.3 运行与观察：隔离矩阵——关掉谁，优化停在哪
 
@@ -233,9 +233,9 @@ $B -canonicalize                    combo_shape.mlir   # 6 ops，卡住
 $B -mini-infer-shape -canonicalize  combo_shape.mlir   # 4 ops，放行
 ```
 
-![信息关卡图：左侧 combo_shape 起点图，matmul 结果类型是 ?x2；中间是代数 Pattern 的类型护栏代码 if (x.getType() != mul.getRes().getType()) return failure()，注释说明护栏拦的不是合法重写而是信息不足的重写；上路红色是只跑 canonicalize 的结局——fold 和双 relu 照常出手但 mul 卡在护栏，6 ops 到不动点也推不走；下路绿色是先跑 mini-infer-shape 的结局——?x2 细化成 2x2 后护栏放行，4 ops；底部是复盘答案的两层总结](images/03-shape-unlock.svg)
+![信息关卡图：左侧 combo_shape 起点图，matmul 结果类型是 ?x2；中间是代数 Pattern 的类型护栏代码 if (x.getType() != mul.getRes().getType()) return failure()，注释说明护栏是保守的局部检查——把 2x2 的结果换成 ?x2 的值，对严格检查的使用者（func.return）会非法，对宽容 Verifier 的使用者（relu）合法但类型退化，Pattern 证明不了对谁都安全就收手；上路红色是只跑 canonicalize 的结局——fold 和双 relu 照常出手但 mul 卡在护栏，6 ops 到不动点也推不走；下路绿色是先跑 mini-infer-shape 的结局——?x2 细化成 2x2 后护栏放行，4 ops；底部是复盘答案的两层总结](images/03-shape-unlock.svg)
 
-**图 3**：上路（只跑 `-canonicalize`，`outputs/17-count-shape-canon-only.txt`：6 ops）值得逐行读：fold 照常出手（`add` 塌成常量 1.0）、双 relu 照常出手（`r2` 消失）——**唯独 mul 卡在类型护栏**：`x` 是 `?x2`、结果是 `2x2`，`x.getType() != mul.getRes().getType()` 成立，Pattern 收手。关键在于：这个判断**不是 Pattern 过于胆小**——把一个 `2x2` 的结果整体替换成 `?x2` 的值，使用者的类型就对不上，重写反而制造非法 IR（Day 46 实测过的坑）。护栏拦下的不是合法重写，是**信息不足的重写**。于是 mul 留在图里，迭代到不动点也推不走：
+**图 3**：上路（只跑 `-canonicalize`，`outputs/17-count-shape-canon-only.txt`：6 ops）值得逐行读：fold 照常出手（`add` 塌成常量 1.0）、双 relu 照常出手（`r2` 消失）——**唯独 mul 卡在类型护栏**：`x` 是 `?x2`、结果是 `2x2`，`x.getType() != mul.getRes().getType()` 成立，Pattern 收手。这个判断的道理要分使用者说：把 `2x2` 的结果整体替换成 `?x2` 的值，使用者若是 `func.return` 这类做**严格类型检查**的 op，IR 真的会非法（Day 46 `type_guard_negative` 实测的坑）；本例的使用者恰是 `mini.relu`，它的 Verifier 对 `?` 保守放行——在临时副本里删掉这道护栏重跑，mul 确实会被塌缩、产物 IR 也能通过验证，只是 `relu` 的操作数类型（`?x2`）从此和结果（`2x2`）不再一致，静态形状信息退了一步。所以护栏是**保守的局部策略**：Pattern 只看局部，证明不了"替换对每种可能的使用者都安全"就收手——它拦下的重写未必非法，但类型信息一定不齐。于是 mul 留在图里，迭代到不动点也推不走：
 
 ```text
 remark: 6 ops in @combo_shape (func.func=1, func.return=1, mini.constant=1,
@@ -267,7 +267,7 @@ $B --pass-pipeline='builtin.module(func.func(canonicalize{max-num-rewrites=1}))'
 
 ![贪婪驱动工作清单图：左侧主流程是初始入队、弹出一个 op、死算子检查、试 fold、试 Pattern 的纵向链；中间蓝色卡片是"改动了就重新入队"的回头路——改边通知使用者、擦除让操作数定义者回表、物化新常量入队，并标注 combo 的两次回表；右上外圈是"本轮清单跑空后有过改动就再来一轮、没有就到不动点"；右侧橙色卡片是 max-num-rewrites=1 的实测注解；底部总结一次遍历不够的三个"晚到的机会"](images/04-worklist.svg)
 
-**图 4**（依据 MLIR 18 `GreedyPatternRewriteDriver` 画制，右侧注解为本次实测）：主流程自上而下——弹出一个 op，先问"死算子吗"（无使用者＋Pure 直接擦除，**不占预算**），再试 fold（纯计算，**不占预算**），最后按收益顺序试 Pattern（成功一次**预算 +1**）。中间蓝框是回表的三种触发：改边 → 使用者回表；擦除 → 操作数定义者回表；物化新常量 → 新 op 入队。combo 的两次关键回表都标在图上：**fold 完 add，mul 回表**（操作数被改了，重新匹配上了 1.0）；**乘一塌完 mul，外层 relu 回表**（输入变成 relu，双 Relu 结构出现）。底部把三个"晚到的机会"排成一列——常量晚到、下游晚到、类型晚到——前两个靠回表解决，第三个（§5.4 的信息关卡）连迭代都等不来，必须换机制先补信息。
+**图 4**（依据 MLIR 18 `GreedyPatternRewriteDriver` 画制，右侧注解为本次实测）：主流程自上而下——弹出一个 op，先问"死算子吗"（无使用者＋Pure 直接擦除，**不占预算**），再试 fold（纯计算，**不占预算**），最后按收益顺序试 Pattern（成功一次**预算 +1**）。中间蓝框是回表的三种触发：改边 → 使用者回表（`replaceAllUsesWith` 逐个改边时通知每个被改的使用者）；擦除 → 操作数定义者回表——**这一条带条件**：仅当该操作数的剩余使用数降到 0 或 1 才回（上游的启发式：零使用者可被删除、单使用者常有新的规范化机会，使用数还多就不值得回头）；物化新常量 → 新 op 入队。combo 的两次关键回表都标在图上：**fold 完 add，mul 回表**（操作数被改了，重新匹配上了 1.0）；**乘一塌完 mul，外层 relu 回表**（输入变成 relu，双 Relu 结构出现）。底部把三个"晚到的机会"排成一列——常量晚到、下游晚到、类型晚到——前两个靠回表解决，第三个（§5.4 的信息关卡）连迭代都等不来，必须换机制先补信息。
 
 ## 6. 常见错误与排查
 
@@ -292,12 +292,12 @@ $B --pass-pipeline='builtin.module(func.func(canonicalize{max-num-rewrites=1}))'
 - **定位**：对照隔离矩阵（§5.3）找依赖：单独开它没效果、配合上游 Pattern 有效 → 是机会依赖，不是 Pattern 故障；两个都没效果才是 Pattern 本身的问题。
 - **修复**：把上游 Pattern 一起开（或直接用默认全开）。复盘启示：汇报"某优化没生效"之前，先确认它的触发前提是否存在于当前 IR。
 
-### 错误 4：复盘把本周代码放进真实编译器，Day 47 的折叠路径编不过
+### 错误 4：凭记忆写 Dialect 钩子——声明和 API 都容易想当然
 
-- **现象**：两连报错——`error: no declaration matches 'mlir::Operation* mini::MiniDialect::materializeConstant(...)'`；以及 `error: ... has no member named 'begin'`（`DenseElementsAttr` 上调 `lhs.begin<APFloat>()`）。
-- **原因**：`materializeConstant` 是从 `Dialect` 基类继承的虚函数，C++ 规定类外定义必须对应**本类里声明的**成员——只继承没声明，定义无处安放；而 `begin<T>()/end<T>()` 根本不是 MLIR 18 `DenseElementsAttr` 的 API。两处都是"写的时候像能跑、编译时才现形"的问题。
-- **定位**：报错行号直指 `MiniDialect.cpp` 的定义和 `AddFold.cpp` 的循环；关键是**这类错误只有真实编译才能暴露**——读代码十遍也读不出"API 不存在"。
-- **修复**：声明交给 TableGen 官方开关 `hasConstantMaterializer = 1`（`MiniDialect.td`，比手抄 `extraClassDeclaration` 更正规）；迭代改用 `getValues<APFloat>()` 返回的 range，配对用 `zip_equal`。复盘方法论：**"看起来能跑"和"真的能跑"之间隔一次真实构建**——这正是复盘日把全部代码重新编译一遍的价值。
+- **现象**：不对照现成实现、凭印象给方言加常量物化和属性遍历，两类报错都等着你：在 `.cpp` 里写了 `materializeConstant` 的类外定义、类里却没有对应声明——`error: no declaration matches 'mlir::Operation* mini::MiniDialect::materializeConstant(...)'`；想逐元素遍历 `DenseElementsAttr` 时按旧印象写 `lhs.begin<APFloat>() / end<APFloat>()`——`error: ... has no member named 'begin'`（MLIR 18 的 `DenseElementsAttr` 确实没有这对模板 API，已核对安装头文件 `BuiltinAttributes.h`；标准入口是 `getValues<APFloat>()`）。
+- **原因**：`materializeConstant` 是从 `Dialect` 基类继承的虚函数，C++ 规定类外定义必须对应**本类里声明的**成员——只继承没声明，定义无处安放；而 tblgen 生成的类体不能手改，声明要么用 `extraClassDeclaration` 手抄（Day 47 的做法，本环境实测可编译），要么用官方开关 `hasConstantMaterializer = 1`（tblgen 生成声明，基类签名变化时不用跟着改，上游 arith 方言即此做法）。`begin<T>()` 则属于"记错 API"——这类问题靠读代码发现不了，API 存不存在只有真实编译才回答得了。
+- **定位**：报错行号直指 `MiniDialect.cpp` 的类外定义和 `AddFold.cpp` 的循环行；遇到"凭印象写"的新钩子，先翻安装头文件里的基类定义和上游同位置实现。
+- **修复**：本仓库今天的写法：`MiniDialect.td` 用 `hasConstantMaterializer = 1` 生成声明；遍历用 `getValues<APFloat>()` 返回的 range，配对用 `zip_equal`（"两区间等长"成为显式约束：迭代开始前的运行期断言，仅开启断言的构建生效）。复盘方法论：**"看起来能跑"和"真的能跑"之间隔一次真实构建**——把全部代码重新编译一遍，正是复盘日的固定动作。
 
 ## 7. 今日练习
 
@@ -324,3 +324,4 @@ $B --pass-pipeline='builtin.module(func.func(canonicalize{max-num-rewrites=1}))'
 明天进入第 8 周（算子融合）：定义 `mini.fused_add_relu` 和 `mini.fused_matmul_bias_relu`。今天的接力链是"多个算子被逐个消去"，明天要问相反的问题——**能不能把多个算子合并成一个**，让 `Add + Relu` 压根不产生中间结果。今天的 Pattern 机制（认形状、改结构、经 Rewriter）就是融合 Pattern 的直接底座，区别只在重写的方向：消减靠"替换成已有值"，融合靠"生成新算子"。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

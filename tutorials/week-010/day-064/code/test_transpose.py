@@ -227,6 +227,9 @@ else:
         "memref<2x3x4xf32>", "memref<3x4x2xf32>", "[2, 0, 1]"))
     check("H9 M3 报错原文把约定写在错误里（dim(input, permutation[0])）",
           "dim(input, permutation[0])" in m3 and "= 4" in m3)
+    # H10 依赖未定义行为：两次越界读并不保证必不相同（本机实测连续多次
+    # 运行均读到互不相同的值）。它把「乱码不稳定」固化为教学证据，不是稳定
+    # 契约——若某环境分配器状态两次恰好一致，这条可能偶发失败，不代表回归。
     _, m6a = mlir_verdict(linalg_transpose_ir(
         "memref<2x3xf32>", "memref<3x2xf32>", "[2, 0]"))
     _, m6b = mlir_verdict(linalg_transpose_ir(

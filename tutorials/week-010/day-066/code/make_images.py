@@ -14,7 +14,7 @@
   collapse/expand 连链折叠成单 op [[0, 1, 2]]；互逆对消除为 return %arg0；
   非互逆 collapse→expand 保留 2 个 op；
   判定表 12/12；随机链 300/300（944 op → 271，28.7%）；
-  view/copy 现场：连续输入全视图、非连续第一跳拷贝一次；
+  view/copy 现场：连续输入全视图；非连续 B.T 第一跳拷贝一次（拷贝落点依布局而定）；
   混 order：C∘F ≠ 任何单个 reshape（numpy 实测）。
 
 运行：python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
@@ -261,7 +261,7 @@ def fig1() -> None:
     lines = [
         "主实验 22/22 · 验收测试 30/30（A–G 七段）",
         "判定表 12/12 · 随机链 300/300（944 op → 271，28.7%）",
-        "view/copy 现场：连续输入全视图，非连续第一跳拷贝一次",
+        "view/copy 现场：连续输入全视图；非连续 B.T 第一跳拷贝一次",
         "混 order：C∘F ≠ 任何单个 reshape（25 组 C∘C 全部成立）",
         "mlir-opt 实测 5 项裁决全部复现（outputs/ 留档）",
     ]
@@ -403,15 +403,15 @@ def fig3() -> None:
                  "全部 IR 来自 outputs/reshape_merge_lab.txt 的真实打印（mini IR 文本格式）")]
 
     cases = [
-        ("场景 A：恒等单跳（结果 3 处使用）→ 照样消除", GREEN, "green",
+        ("场景 A：恒等单跳（结果 2 处使用）→ 照样消除", GREEN, "green",
          ["%r = mini.reshape %in shape = [2, 3, 4] order = \"C\" : (2x3x4xf32) -> (2x3x4xf32)",
           "%a = mini.reshape %r shape = [24] order = \"C\" : (2x3x4xf32) -> (24xf32)",
           "%b = mini.reshape %r shape = [4, 6] order = \"C\" : (2x3x4xf32) -> (4x6xf32)",
           "func.return %a, %b"],
          ["%a = mini.reshape %in shape = [24] order = \"C\" : (2x3x4xf32) -> (24xf32)",
-          "%b = mini.reshape %in shape = [4, 6] order = \"C\" : (2x3x4xf32) -> (4xf6xf32)",
-          "func.return %a, %b"],
-         "P1 不看使用者数：删的是 op 自身（3 op → 2），%a/%b 全部改道读 %in"),
+           "%b = mini.reshape %in shape = [4, 6] order = \"C\" : (2x3x4xf32) -> (4x6xf32)",
+           "func.return %a, %b"],
+          "P1 不看使用者数：删的是 op 自身（3 op → 2），%a/%b 全部改道读 %in"),
         ("场景 B：朴素链 → 合并单 reshape", BLUE, "blue",
          ["%t = mini.reshape %in shape = [6, 4] order = \"C\" : (2x3x4xf32) -> (6x4xf32)",
           "%c = mini.reshape %t shape = [24] order = \"C\" : (6x4xf32) -> (24xf32)",
@@ -524,10 +524,10 @@ def fig4() -> None:
     b.append(txt(lx + 16, ly3 + 42,
                  "连续输入：整条链全是视图（shares_memory=True）——合并不省搬运", 10.3, INK))
     b.append(txt(lx + 16, ly3 + 62,
-                 "非连续输入（如 B.T）：第一跳被迫拷贝一次，二跳又是视图", 10.3, ORANGE,
-                 bold=True))
+                  "非连续输入 B.T：第一跳被迫拷贝一次，二跳又是视图", 10.3, ORANGE,
+                  bold=True))
     b.append(txt(lx + 16, ly3 + 82,
-                 "合并一步也是一次拷贝、值相等——物理代价相同", 10.3, INK))
+                  "合并一步也是一次拷贝、值相等——此例物理代价相同", 10.3, INK))
     b.append(txt(lx + 16, ly3 + 102,
                  "真正的收益：节点数、调度开销、给后续 Pattern 让路（Day 68）", 10, MUTED))
 

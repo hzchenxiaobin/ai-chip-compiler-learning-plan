@@ -7,8 +7,11 @@
 //
 //   1. inferMatmulShape(lhs, rhs)  —— 纯函数：只看两个操作数类型，
 //      算出“输出 shape 应该是什么”。不改 IR，不诊断，可以直接单测。
-//      规则与 Python 版逐条对应：
-//        R0  防御性前提（rank>=2、秩相等；正常管线里 ODS+Verifier 先拦）；
+//      取维规则 R1～R4 与 Python 版逐条对应；失败兜底比 Python 版窄：
+//        R0  防御性前提——C++ 版只查“秩相等”（rank>=2 由 ODS 保证）；
+//            Python 版还兜住 unranked / rank<2 / K 不等，单独调用时
+//            对 2x3·2x2 返回 FAIL，C++ 版会照常返回 shape（管线内无
+//            差异：Verifier 规则 3 在解析期先拦 K 不等）；
 //        R1  batch 维取已知一侧：lhs 静态取 lhs，否则取 rhs，都 ? 才 ?；
 //        R2  输出 M = lhs 倒数第 2 维（? 原样传播）；
 //        R3  输出 N = rhs 倒数第 1 维（? 原样传播）；
@@ -43,7 +46,8 @@ namespace {
 // 输入两个操作数类型，返回推导出的输出 shape（动态维用 kDynamicSize
 // 表示，打印成 “?”）。返回 failure 表示结构性非法——正常管线里
 // ODS（Mini_F32Tensor2DPlus）和 Verifier 规则 1/3 先行拦截，
-// 这里只是被直接调用时的兜底，与 Python 版的防御语义一致。
+// 这里只是被直接调用时的兜底；防御面比 Python 版窄（只查秩相等，
+// K 不等等由 Verifier 在管线里先拦，见文件头 R0 注释）。
 FailureOr<SmallVector<int64_t, 4>> inferMatmulShape(RankedTensorType lhs,
                                                     RankedTensorType rhs) {
   // R0：秩必须相等（rank>=2 已由 ODS 保证，这里不再重复查）。
@@ -105,8 +109,10 @@ struct ShapeInferencePass
   void runOnOperation() override {
     func::FuncOp func = getOperation();
 
-    // walk 默认 pre-order：SSA 直线代码里，定义先于使用被访问。
-    // 链式 matmul（%1 = matmul(%0, ...)）一趟就能传播到底——
+    // walk（单参数回调）默认 post-order，但 pre/post 只决定“祖先与
+    // 嵌套后代”之间的回调先后；同一 Block 里的兄弟操作在两种顺序下
+    // 都按程序序访问——直线 SSA 代码里程序序即定义序，链式 matmul
+    // （%1 = matmul(%0, ...)）一趟就能传播到底——
     // 访问第二个 matmul 时，%0 的类型已经细化过了。
     //
     // 注意 ::mini::MatmulOp 的前导 "::"：本文件同时包含 Ops.h（定义

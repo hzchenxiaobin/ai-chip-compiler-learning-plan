@@ -9,6 +9,10 @@
 
 判定都按"数值相等"口径，NaN 只要求结果仍是 NaN（与 Pattern 的假设
 声明一致：不跟踪 payload）。
+
+见证范围：numpy 不提供切换舍入模式的接口，全部结果都在默认舍入
+（round-to-nearest）下算出；roundTowardNegative 下 (+0.0)+(-0.0)=-0.0
+的例外不在本脚本见证范围内（教程 3.3 节有用 C fesetround 的实测）。
 """
 
 import numpy as np

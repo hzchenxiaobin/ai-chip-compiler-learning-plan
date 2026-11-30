@@ -96,9 +96,9 @@ func.func @journey(%a: tensor<2x3xf32>, %b: tensor<3x2xf32>,
 对应到技术上是"三件半事"，今天的三个对照实验各撞一面墙：
 
 1. **use-def 守恒**（第 52 天铁律）：擦除算子的前提是它的结果 use 表为空。`journey_shared` 里加法结果被 return 和 relu 共用——P3 照融 MatMul+Add，但 Relu 吸不走，任何遍历都停在 `fused_matmul_bias + relu` 这个半融合不动点。**匹配成立，use 表不答应**；
-2. **信息前置**（第 46/49 天护栏口径）：`--skip-infer` 时乘积类型还是 `?x2`，P1/P3 直接拒绝——把 `?x2` 顶替进融合产物，使用者类型对不上。这个拒绝**不是 Pattern 胆小**：迭代一万次也放不了行，缺的不是遍数，是类型信息（第 49 天信息关卡在融合场景的再现）；
+2. **信息前置**（第 46/49 天护栏口径）：`--skip-infer` 时乘积类型还是 `?x2`，P1/P3 直接拒绝。拒绝的理由不是"类型系统会炸"（拆掉护栏实测：把 `hasStaticTensorShape` 改成恒真再跑 `--skip-infer`，P3 照样融成结果带 `?x2` 的 `fused_matmul_bias_relu`，verify 复查也通过，使用者看到的仍是 `?x2`，类型一致）——是四站顺序的纪律：推导站排在融合之前，走到融合还是 `?` 说明信息没到位；此刻融了，`?` 就被永久固化进融合产物，之后没人再细化。这个拒绝**不是 Pattern 胆小**：迭代一万次也放不了行，缺的不是遍数，是类型信息（第 49 天信息关卡在融合场景的再现）；
 3. **数值语义**（第 55 天闸门）：`fused_*` 的语义只对 f32 验证过，f64 图在验证站就被拦（`journey_bad`）；即便绕过 Verifier，Pattern 的类型闸门是第二道防线。模式替换对"元素类型"一个字都不用多说，但语义担保必须有人签字；
-4. **（半件）收益判断**：第 74 天的 CostModel 才建账。今天用"整张张量读写遍数"做的记账（融合前后 8→4）只是**玩具账本**，不是实测耗时——布局、流水线、片上容量都还没进模型。所以是"三件半"。
+4. **（半件）收益判断**：这笔账今天不建——第 74 天的决策门（`should_fuse`）才把收益侧与代价侧的账组装起来（公式来自第 72/73 天），第 76 天的 Cost Model 才统一计价。第 55 天 mini-accept 曾用"整张张量读写遍数"记过一笔玩具账（融合前后 8→4），那也只是**玩具账本**、不是实测耗时；今天连这笔账都没有，判据只有"融没融成"。所以是"三件半"。
 
 一句话版本（面试可直接用）：**结构匹配只是入场券；删得掉（use 表）、算得出（信息齐）、算得对（语义担保）、（将来）划得来（CostModel），缺一不可**。第 55 天把这三层画成"三道闸门"，今天把它们放进一条会跑的管道里各撞一次。
 
@@ -110,8 +110,8 @@ func.func @journey(%a: tensor<2x3xf32>, %b: tensor<3x2xf32>,
 
 1. **站 1 验证（8 → 8）**：`parse` 把文本按注册表变成内存 IR，`verify` 逐算子检查——matmul 内维 3==3 ✓、结果 `?x2` 按第 56 天口径放行（操作数静态、期望 `[2,2]`，`?` 视为待推导）✓、两个 add 的 bias 三分类都是 Same ✓。验证通过，**图一个字节都没变**。它的价值在负例上才看得见：`journey_bad.mlir`（f64 版）在这里报 `元素类型必须是 f32`，后面三站根本不执行——**失败即短路**；
 2. **站 2 推导（8 → 8，类型变）**：`inferShapes` 迭代到不动点，做三件事——`%m` 的 `?x2` 细化为 `2x2`（refine：old 是数字保留、是 `?` 才采纳）；`%s`、`%r` 的结果类型**跟随操作数**（第 40 天"结果类型等于 lhs"的规则反过来用：lhs 有数字了，结果跟着长出来）；函数签名的返回类型同步细化（签名也是类型信息，不细化的话 verify 复查会挂）。SSA 的机制在这站最出彩：`Value::setType` 改一个值，**所有使用者立刻看到新类型**；
-3. **站 3 折叠（8 → 6）**：`add(0.5, 0.5)` 的两个操作数都是常量，fold 逐元素算出 `dense<1.0>` 返回；驱动拿着属性调 `materializeConstant` 物化出新的 `mini.constant`，把 `%one` 的使用者改指新常量、擦除 add；两个旧常量失去使用者，被挂进 Pattern 集的 `EraseDeadConstant` 收走（第 25 天 DCE 的常量特例）。**fold 自始至终没碰图**——它只返回值；
-4. **站 4 融合（6 → 3）**：P3 在 `%s` 上匹配 `matmul + add + relu`——先查（bias 三分类 Same、全 f32、乘积类型静态、乘积 use 表为空、`%s` 唯一使用者是 relu），后改（创建 `fused_matmul_bias_relu`、`replaceAllUsesWith`、依次擦除 relu/add/matmul）。P51g 在 `%u` 上匹配 `add + relu` 小融合。决策日志（真实记录）：
+3. **站 3 折叠（8 → 6）**：`add(0.5, 0.5)` 的两个操作数都是常量，fold 逐元素算出 `dense<1.0>` 返回；驱动拿着属性调 `materializeConstant` 物化出新的 `mini.constant`，把 `%one` 的使用者改指新常量、擦除 add；两个旧常量失去使用者，被驱动顺手擦除——MLIR 18 的贪心驱动从工作列表弹出算子时先判 `isOpTriviallyDead`（无使用者＋无内存副作用，`mini.constant` 是 Pure），当场收走。实测把 Pattern 集里的 `EraseDeadConstant` 删掉重跑，四个用例输出逐字节不变——它是冗余保险，不是必需品。**fold 自始至终没碰图**——它只返回值；
+4. **站 4 融合（6 → 3）**：P3 在 `%s` 上匹配 `matmul + add + relu`——先查（bias 三分类 Same、全 f32、乘积类型静态、乘积恰好只被本 add 用一次（use 计数为 1，被匹配的 add 本身就在 use 表里）、`%s` 唯一使用者是 relu），后改（创建 `fused_matmul_bias_relu`、`replaceAllUsesWith`、依次擦除 relu/add/matmul）。P51g 在 `%u` 上匹配 `add + relu` 小融合。决策日志（真实记录节选，完整 5 行见 `outputs/journey-main.err`）：
 
 ```text
 [P51g] 匹配 Add + Relu -> fused_add_relu（Add+Relu 小融合）
@@ -177,7 +177,7 @@ OpFoldResult mini::AddOp::fold(mini::AddOp::FoldAdaptor adaptor) {
     return {};                       // 有一个不是常量：交回驱动
   if (getRes().getType() != getLhs().getType() ||
       getRes().getType() != getRhs().getType())
-    return {};                       // 类型护栏：动态维不折（见 §6 错误 2）
+    return {};                       // 类型护栏：动态维不折（第 49 天第 6 节错误 1 的教训）
   // ……尺寸护栏（kMaxFoldElements = 1024）＋逐元素 APFloat 加法
   return DenseElementsAttr::get(resType, sum);
 }
@@ -226,7 +226,7 @@ if (!hasStaticTensorShape(m)) {
 ./build/mini-journey inputs/journey.mlir --expect=fused
 ```
 
-工具逐站打印 IR、计数和 verify 复查。以下是**真实运行记录**（`outputs/journey-main.out` 的汇总表，2026-11-12，g++ 9.4.0 / LLVM 18.1.8 / aarch64 Linux）：
+工具逐站打印 IR、计数和 verify 复查。以下是**真实运行记录**（`outputs/journey-main.out` 的汇总表，2026-11-30，g++ 9.4.0 / LLVM 18.1.8 / aarch64 Linux）：
 
 ```text
 ===== 汇总：一条 IR 的四站旅程 =====
@@ -238,10 +238,10 @@ if (!hasStaticTensorShape(m)) {
 站 4 融合        3        （mini.constantx1 mini.fused_add_relux1 mini.fused_matmul_bias_relux1）
 ```
 
-站 2 的细化过程在 stderr（真实记录，`outputs/journey-main.err`）：
+站 2 的细化过程在 stderr（真实记录节选，`...` 为省略处，完整记录见 `outputs/journey-main.err`）：
 
 ```text
-[J2] matmul 结果 %3: ? 维细化为 tensor<2x2xf32>
+[J2] matmul 结果 %3 = "mini.matmul"(%arg0, %arg1) : (tensor<2x3xf32>, tensor<3x2xf32>) -> tensor<2x2xf32>: ? 维细化为 tensor<2x2xf32>
 [J2] mini.add 结果类型跟随操作数: -> tensor<2x2xf32>
 [J2] mini.relu 结果类型跟随操作数: -> tensor<2x2xf32>
 [J2] 函数签名返回类型细化: ... -> (tensor<?x2xf32>, tensor<2x2xf32>)
@@ -272,7 +272,7 @@ if (!hasStaticTensorShape(m)) {
 **对照 2：`journey_shared`——use-def 守恒**。加法结果被 return 和 relu 共用。真实记录（`outputs/journey-shared.err`）：
 
 ```text
-[P3] 匹配 MatMul + Add -> fused_matmul_bias（%s 还有别的使用者时不吸收 Relu）
+[P3] 匹配 MatMul + Add -> fused_matmul_bias（加法结果还有别的使用者时不吸收 Relu）
 [P2] 融合结果有 2 个使用者 -> 不能吸收 Relu（Day 53 场景 E 的规则）
 ```
 
@@ -285,11 +285,11 @@ loc("inputs/journey_bad.mlir":9:8): error: 'mini.matmul' op 元素类型必须�
 [J1] parse + verify: 拒绝（verifier_reject，报错见 stderr；后续三站短路）
 ```
 
-三个对照合起来，正好回答复盘二问：**匹配成立（对照 2、3 里都成立或可成立）≠ 可以动手**——use 表、信息、语义三道边界各挡下一次。
+三个对照合起来，正好回答复盘二问：**匹配成立（对照 2 里成立；对照 3 连"匹配"都没发生——bad 图里没有 add/relu，任何融合 Pattern 都无可匹配结构，验证站在最前面就把路断了）≠ 可以动手**——use 表、信息、语义三道边界各挡下一次。
 
-![融合为什么不仅是图模式替换：左侧是「只是模式替换」的世界观（三个小盒重写为一个 fused 大盒，只做图同构匹配）；右侧四张卡是模式替换不管的四件事——use-def 守恒、信息前置、数值语义、收益判断，各配今天的真实负例与日志；底部四个用例各自撞在哪面墙](images/03-fusion-three-duties.svg)
+![融合为什么不仅是图模式替换：左侧是「只是模式替换」的世界观（三个小盒重写为一个 fused 大盒，只做图同构匹配）；右侧四张卡是模式替换不管的四件事——use-def 守恒、信息前置、数值语义、收益判断，前三件配今天的真实负例与日志、第 4 件是收益预告；底部四个用例各自撞在哪面墙](images/03-fusion-three-duties.svg)
 
-**图 3**：读这张图先看左边——"只是模式替换"的世界观没有错，只是**远远不够**：图同构匹配只回答"长什么样"，右边四个问题（删得掉吗、信息齐吗、数值对吗、真的快吗）它一个都不用回答。右侧四张卡各配今天的真实负例和日志原文；第 4 张卡（收益判断）故意用了灰色——那是第 74 天的账，今天只画线不判账。底部一行把四个用例各归各位：`main` 四关全过，其余三个各撞一面墙。
+**图 3**：读这张图先看左边——"只是模式替换"的世界观没有错，只是**远远不够**：图同构匹配只回答"长什么样"，右边四个问题（删得掉吗、信息齐吗、数值对吗、真的快吗）它一个都不用回答。右侧前三张卡各配今天的真实负例和日志原文；第 4 张卡（收益判断）故意用了灰色、标成"预告"——那笔账第 74 天的决策门才组装、第 76 天的 Cost Model 才统一计价，今天只画线不判账。底部一行把四个用例各归各位：`main` 四关全过，其余三个各撞一面墙。
 
 ![真实结果对照：左侧主线四站计数表 8/8/8/6/3 与类型演化；中间三个对照实验的判决与真实日志（skip-infer 8→5、shared 3→2 半融合、bad 站 1 拦截）；右侧 14/14 断言 + 22/22 测试与复跑命令](images/04-results.svg)
 
@@ -311,26 +311,26 @@ loc("inputs/journey_bad.mlir":9:8): error: 'mini.matmul' op 元素类型必须�
 - **定位**：verify 的报错位置指向 func.return；对照站 2 的日志看有没有"函数签名返回类型细化"那一行。
 - **修复**：`inferShapes` 的第 (d) 步：收集 return 操作数类型，用 `refineType` 合并进签名结果类型，`fn.setType` 更新。复盘启示：补信息的 Pass 要把**图内**和**图的边界**（签名）一起补，否则自己制造非法 IR。
 
-### 错误 3：fold 之后旧常量赖着不走——计数停在 8
+### 错误 3：以为旧常量要自己写 DCE 收尸——驱动早就顺手擦了
 
-- **现象**：折叠站跑完，`add` 变成了新 constant，但两个旧的 `dense<0.5>` 常量还留在图里（计数停在 8 而不是降到 6——add 换成 constant 是一换一，真正减计数的两笔账是死常量被收走）。
-- **原因**：fold 的契约是"只返回值"——物化新常量、改使用者、擦除 add 都是驱动的活；但驱动**不会**顺手擦除"失去使用者的旧常量"。死代码消除是第 25 天就学过的独立职责。
-- **定位**：看站 3 的 dump IR——新 constant 在、旧 constant 也在、add 没了，就是收尸环节缺席。
-- **修复**：fold 站的 Pattern 集挂一个 `EraseDeadConstant`（`use_empty()` 就 `eraseOp`），驱动迭代到不动点时会把死常量收走。复盘启示：**fold 造新、DCE 收旧**是两个职责，接管道时要各就各位。
+- **现象**：站 3 跑完计数降到 6，两个旧 `dense<0.5>` 常量消失；去 Pattern 集里找"谁干的"，只找到一个 `EraseDeadConstant`——把它删掉重跑，输出一个字节都没变，这个 Pattern 看起来是多余的。
+- **原因**：MLIR 18 的贪心驱动在 `processWorklist` 里弹出每个算子时先判 `isOpTriviallyDead`（无使用者且无内存副作用；`mini.constant` 声明为 `Pure`），当场擦除，还会把使用计数下降的操作数定义者重新入列。失去全部使用者的旧常量根本轮不到自定义 Pattern 动手。（先前版本在这里写过"驱动不会顺手擦除旧常量、要靠第 25 天的 DCE 收尸"——对照实验证明该说法与 MLIR 18 的实际行为相反。）
+- **定位**：删掉 `EraseDeadConstantPattern`（进一步可连 region simplification 一起关掉）重新构建，对比四个用例输出；逐字节相同即证明它冗余。
+- **修复**：代码不用修——保留 `EraseDeadConstant` 作为显式的冗余保险（将来换驱动配置时兜底），把分工写对：fold 只算值，物化与收尸都是驱动的活。复盘启示：**对驱动默认行为的断言要靠源码＋对照实验，不能靠"职责该分开"的直觉**——这条修正本身就是复盘日把全部实验重做一遍的产出。
 
 ### 错误 4：验证站放行了 ?，就以为 Pattern 也能融
 
-- **现象**：把 `MiniRules.h` 的 `?` 保守放行理解为"动态维到处都行"，直接跑融合，结果融合产物类型带 `?`，下游使用者类型对不上（或更糟：悄悄融了，verify 复查才炸）。
-- **原因**：`?` 的合法性是**全局判断**（图合法，待推导），"此刻能不能动手"是**局部判断**（信息齐不齐）——两个判断住在不同层。验证站放行只是说"这张图没病"，不是"任何重写都安全"。
+- **现象**：把 `MiniRules.h` 的 `?` 保守放行理解为"动态维到处都行"，拆掉 `hasStaticTensorShape` 护栏跑 `--skip-infer`：大融合真的会融——`fused_matmul_bias_relu` 结果带 `?x2`，verify 复查也通过（使用者看到的仍是 `?x2`，类型一致），全程不报错。真正的代价是隐性的：`?` 被永久固化进融合产物，之后没人再细化，下游拿到的信息永远缺一格。
+- **原因**：`?` 的合法性是**全局判断**（图合法，待推导），"此刻能不能动手"是**局部判断**（信息齐不齐）——两个判断住在不同层。验证站放行只是说"这张图没病"，不是"任何重写都安全"；护栏挡的不是类型错误，是"信息不齐就重写"。
 - **定位**：对照 1（`--skip-infer`）的日志——P1/P3 的"乘积类型含动态维（?）-> 拒绝"就是这道护栏在工作。
 - **修复**：所有融合 Pattern 在"先查后改"的查里加 `hasStaticTensorShape`。复盘启示：第 55 天"同一类负例拆给两道闸门"（f64 的 matmul 在 Verifier、f64 的 add 在 Pattern 类型闸门）的结构，在 `?` 上原样重演。
 
-### 错误 5：用全文 grep 断言"终点无 ?x2"，被输入段误报
+### 错误 5：断言恒真——「阶段 4 之后无 ?x2」其实什么都没检验
 
-- **现象**：`run_all.sh` 里写 `! grep -q "?x2" outputs/journey-main.out` 想断言终点无动态维，结果断言失败——但终点明明全是 `2x2`。
-- **原因**：`.out` 文件**包含所有阶段的 dump**，输入和站 1、站 2 的 IR 里本来就有 `?x2`；另外 `!` 是 bash 保留字，不能当参数传给断言函数（会被当作不存在的命令）。
-- **定位**：`grep -n "?x2" outputs/journey-main.out` 看行号——命中的全在阶段 0/1/2 段。
-- **修复**：先用 `sed -n '/^===== 阶段 4/,$p'` 截取"阶段 4 之后"再做 grep；否定断言单独写 `check_no`（命令成功＝断言失败）。复盘启示：**断言的作用域要和断言的意图一致**——这和 Pass 测试里"检查最终 IR 而不是中间 IR"是同一个道理。
+- **现象**：篡改测试：往 `journey-main.out` 副本的阶段 4 段落里塞一行 `?x2` 再复跑，`run_all.sh` 照样报 14/14 全绿——这条断言不检验任何东西。
+- **原因**：断言把脚本内的 shell 函数 `tail_after_fuse` 传给了 `bash -c` 子进程——函数没有 `export -f`，子进程解析不到（command not found），管道退出码取 `grep` 的 1（空输入无匹配），`!` 取反后恒为 0，断言无条件 PASS。同脚本对照 1 的「终点仍含 ?x2」也是全文 grep：阶段 0～2 的 dump 里本来就有 `?x2`，终点即使没有它也会通过——两处都是断言的作用域与意图不一致。
+- **定位**：做「突变测试」：故意篡改被断言的输出再跑一遍；断言不会变红，就等于不存在。
+- **修复**：删掉传不出去的 helper 函数，截取范围直接写进 `bash -c`：`sed -n '/^===== 阶段 4/,/^\[J4\]/p' | grep -q '?x2'`——从阶段 4 标题截到 `[J4]` 复查行为止（其后的汇总表也提到 `?x2`，不能含进来）；否定断言用 `check_no`（命令成功＝断言失败），对照 1 的肯定断言同样按这个段落截取。复盘启示：**断言的作用域要和意图一致，而且必须真的能变红**——这和 Pass 测试里"检查最终 IR 而不是中间 IR"是同一个道理。
 
 ## 7. 今日练习
 
@@ -350,7 +350,7 @@ loc("inputs/journey_bad.mlir":9:8): error: 'mini.matmul' op 元素类型必须�
 - [ ] 跑通一键复跑：`bash run_all.sh`，14/14 断言通过（真实记录见 `outputs/journey-summary.txt`）
 - [ ] 跑通验收测试：`cd code && python3 test_journey.py`，22/22 通过（真实记录见 `outputs/test-journey.txt`）
 - [ ] 不看资料说出四站职责与口诀：验证"守合法性只裁决"、推导"补信息不动图"、折叠"只算值不碰图"、融合"改结构先查后改"——以及四站的失败语义有什么共同点（都不中断编译、交回驱动；站 1 例外——它就是用来中断的）
-- [ ] 分四层回答"融合为什么不仅是图模式替换"：use-def 守恒、信息前置、数值语义、收益判断（半件）——并各举今天的对照实验（shared / skip-infer / bad / 第 74 天预告）
+- [ ] 分四层回答"融合为什么不仅是图模式替换"：use-def 守恒、信息前置、数值语义、收益判断（半件）——并各举今天的对照实验（shared / skip-infer / bad / 第 74～76 天预告）
 - [ ] 解释两个接缝处的坑：为什么 `?` 在验证站放行、在 Pattern 被拦（全局判断 vs 局部判断）；为什么签名必须跟着细化（`Value::setType` 不自动更新 FuncOp）
 - [ ] 我保存了今天的全部产出：`mini-journey` 工具、三个对照输入、`run_all.sh`、`test_journey.py`、`outputs/` 全部记录和 4 张插图（`make_images.py` 可确定性重生成）
 
@@ -361,3 +361,4 @@ loc("inputs/journey_bad.mlir":9:8): error: 'mini.matmul' op 元素类型必须�
 明天（第 57 天）进入第三阶段：**逻辑 Shape 与物理布局**——同一个 Tensor，Shape 相同但内存布局可以不同（Stride、Storage Offset、Contiguous）。今天四站管的全是**逻辑语义**；从明天起，图结构之外多了一个维度：数据在内存里**怎么躺**。第 60 天还会回来放行第 40/55 天拦下的「需广播」负例——到时候欢迎回来验收它们。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

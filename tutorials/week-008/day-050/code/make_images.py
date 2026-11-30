@@ -407,19 +407,21 @@ def img_rule_union():
         ("规则 1~4", "秩相等 / batch 对齐 / 内维匹配 / 结果 [M,N]", "＝ mini.matmul 全部，一行转发："),
         ("", "verifyMatmulShapes()（MatmulRules.h，今天新提取）", "MatmulVerifier.cpp 从此只是它的调用者"),
     ]
-    s.rrect(608, 146, 532, 66, fill="#ffffff", stroke=ORANGE, sw=1.8, r=8)
+    s.rrect(608, 146, 532, 84, fill="#ffffff", stroke=ORANGE, sw=1.8, r=8)
     s.text(628, 168, "规则 1~4  ＝ mini.matmul 的全部", size=9.8, fill=ORANGE, bold=True, anchor="start")
     s.text(628, 186, "秩相等 / batch 对齐 / 内维匹配 / 结果 [M,N]", size=9, fill=INK, anchor="start")
-    s.text(628, 204, "一行转发 verifyMatmulShapes()——共享头文件 MatmulRules.h 今天刚从", size=8.4, fill=GRAY, anchor="start")
+    s.text(628, 204, "一行转发 verifyMatmulShapes()——共享头文件 MatmulRules.h（今天", size=8.4, fill=GRAY, anchor="start")
+    s.text(628, 222, "刚从 MatmulVerifier.cpp 提取），规则本体一行未改。", size=8.4, fill=GRAY, anchor="start")
 
-    s.rrect(608, 224, 532, 82, fill="#ffffff", stroke=ORANGE, sw=1.8, r=8)
-    s.text(628, 246, "规则 5（自己的增量）：bias shape ＝ 结果 shape", size=9.8, fill=ORANGE, bold=True, anchor="start")
-    s.text(628, 264, "为什么不直接比 [M,N]？规则 4 刚查过 res = [M,N]，bias 对上 res", size=8.4, fill=GRAY, anchor="start")
-    s.text(628, 280, "就等价于对上 [M,N]；顺序也自然：res 写错先报规则 4，res 对了才轮到", size=8.4, fill=GRAY, anchor="start")
-    s.text(628, 296, "规则 5——每个坏 IR 只收到一条最有用的诊断。", size=8.4, fill=GRAY, anchor="start")
+    s.rrect(608, 242, 532, 94, fill="#ffffff", stroke=ORANGE, sw=1.8, r=8)
+    s.text(628, 266, "规则 5（自己的增量）：bias shape ＝ 结果 shape", size=9.8, fill=ORANGE, bold=True, anchor="start")
+    s.text(628, 284, "为什么不直接比 [M,N]？res 与 M/N 双方静态时规则 4 才钉死 res=[M,N]，", size=8.4, fill=GRAY, anchor="start")
+    s.text(628, 300, "bias 对上 res 才等价于对上 [M,N]；res 带 ? 时对 res 比更宽松——? 无法", size=8.4, fill=GRAY, anchor="start")
+    s.text(628, 316, "反驳、保守放行（与动态维口径一致）。res 写错先报规则 4，res 对了才", size=8.4, fill=GRAY, anchor="start")
+    s.text(628, 332, "轮到规则 5——每个坏 IR 只收到一条最有用的诊断。", size=8.4, fill=GRAY, anchor="start")
 
-    s.text(874, 330, "口诀：成员规则的并集，叠加自己的增量；共享实现，不抄两份。", size=9.6, fill=INK, bold=True)
-    s.text(874, 356, "将来 Day 60 支持广播、Day 61 改动态维：规则改一处，两个算子同步生效。",
+    s.text(874, 352, "口诀：成员规则的并集，叠加自己的增量；共享实现，不抄两份。", size=9.6, fill=INK, bold=True)
+    s.text(874, 374, "将来 Day 60 支持广播、Day 61 改动态维：规则改一处，两个算子同步生效。",
            size=8.4, fill=GRAY)
 
     # ---------- 下：bias 三分类 ----------
@@ -533,7 +535,7 @@ def img_tests():
     s.text(96, 430, "未融合（target_graph_unfused）", size=9.6, bold=True, anchor="start")
     s.text(96, 450, "6 ops = func.func 1 + func.return 1", size=8.6, fill=INK, anchor="start")
     s.text(96, 466, "         + matmul 1 + constant 1 + add 1 + relu 1", size=8.6, fill=INK, anchor="start")
-    s.text(96, 488, "数据算子 4 个；中间结果 %mm（2x2）与 %s（2x2）都是 SSA 值", size=8.2, fill=GRAY, anchor="start")
+    s.text(96, 488, "数据算子 4 个；中间结果 %m（2x2）与 %s（2x2）都是 SSA 值", size=8.2, fill=GRAY, anchor="start")
     s.text(96, 508, "round-trip rc=0：今天没有 Pattern，图原样通过（回归测试）", size=8.2, fill=GRAY, anchor="start")
 
     s.arrow(596, 465, 626, 465, stroke=GREEN, sw=2.4, ah=10)
@@ -585,7 +587,7 @@ def img_tests():
     s.rrect(56, 756, 1168, 92, fill=CARD, stroke=LINE, sw=2.2)
     s.star(86, 800, 13, GREEN)
     for i, ln in enumerate([
-            "验收口径：7 正例 + 8 负例 + 1 张老图回归 = 15/15 全通过（bash run_tests.sh 一键复跑）；",
+            "验收口径：7 正例（含 1 张老图回归）+ 8 负例 = 15/15 全通过（bash run_tests.sh 一键复跑）；",
             "每个负例的报错都能指出违反的规则编号——Verifier 的价值不在“拦住了”，而在“告诉你错在哪、该怎么办”；",
             "错误 3 的教训是今天的主线：融合算子可以比成员算子多查规则（bias），但绝不能少查规则。"]):
         s.text(112, 780 + i * 20, ln, size=9.8, fill=INK, anchor="start", bold=(i == 2))

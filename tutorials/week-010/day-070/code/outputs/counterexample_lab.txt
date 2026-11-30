@@ -131,7 +131,7 @@ def @r3
   消除 copy：traffic=48B  中间分配=0  输出=(2, 3)(3, 1) × (2, 3)(3, 1)  输入被写=[-1]
 [PASS] R3a 值世界看不见差别（纯函数 eval 逐位相等）
 [PASS] R3b 内存世界第一个输出被污染（x ≠ 原 x）
-[PASS] R3c 写集合漂移：写 buf1 → 写 buf0（外部输入）（[] -> [-1]）
+[PASS] R3c 写集合漂移：写 buf0 → 写 buf-1（外部输入）（[] -> [-1]）
 [PASS] R3d 污染可观测：消除后 return 的 x 变成了 relu(x)
 守卫清单：copy 消除需要别名分析——「源缓冲此后只读」或「所有消费者都不原地写」才允许删；这正是 MLIR bufferization 里 bufferizesToMemoryWrite 分析做的事。
 
@@ -232,7 +232,7 @@ def @r7naive
   return %3
 原式 shape (3, 1) vs 传播后 shape (1, 2)
 axis 换成 1 之后：shape (3, 1)，与原式逐位相等 True
-[PASS] R7a 照抄传播后 shape 改变（(3,1) → (1,2)），Verifier 拦截
+[PASS] R7a 照抄传播后 shape 改变（(3,1) → (1,2)）；改写图自身合法、mini Verifier 不拦（与原式对拍才发现）
 [PASS] R7b 照抄传播数值不相等（即使形状碰巧兼容也不等）
 [PASS] R7c axis 跟着 perm 换之后才等价
 [PASS] R7d Day 68 白名单不含 reduce_sum（C1 守卫）
@@ -264,7 +264,7 @@ mlir-opt: /usr/lib/llvm-18/bin/mlir-opt
 --------------------------------------------------------------------------------------------------------------
 R1  Cast f32→f16→f32  类型一进一出「对消」                f16 只有 10 位尾数，roundtrip 丢位      实测 6/6 元素变值
 R2  双层同目标 Reshape     外层目标==当前 shape，看似透明       Reshape(Reshape(x,t),t)=Reshape(x,t)≠xV1 拦截 + shape (2,3)→(6,)
-R3  copy(x) 消除        值上恒等映射                    消除后下游原地写污染源缓冲                   写集合 buf1→buf0，return 的 x 变 relu(x)
+R3  copy(x) 消除        值上恒等映射                    消除后下游原地写污染源缓冲                   写集合 buf0→buf-1，return 的 x 变 relu(x)
 R4  无使用者的 store       DCE 的标准猎物                 副作用对外部世界可观察                     naive DCE 删掉后 G 变空
 R5  恒等排列物理转置          perm=(0,1) 值上照抄           它是 strided→连续 的物化点，摊销布局转换       双消费者下消除让 traffic 48B→96B 翻倍
 R6  多使用者传播            和 T(relu(x)) 同构           传播复制逐元素工作、转置一个没少                op 2→3，元素计算 6→12

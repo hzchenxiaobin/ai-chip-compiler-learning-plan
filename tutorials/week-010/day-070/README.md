@@ -1,6 +1,6 @@
 # 第 70 天：第 10 周复盘——图结构相同，不代表内存语义相同
 
-> **今日目标**：完成本教程后，你能把第 10 周六天（Day 64–69：Transpose 语义、转置消除、Reshape 合并、Cast 消除、Layout 传播、组合测试）收拢成一句话——**图结构相同不代表内存语义相同**——并用机器可检的形式证明它：同一个 `state_hash`（结构账本）的图，在「视图世界」（框架前端，transpose/reshape 是 0 字节的记账戏法）和「物理世界」（降级后端，每个算子都真搬字节）跑出**两种内存轨迹**（同一条 4-op 链实测：48B/1 次分配 vs 144B/3 次分配，输出值逐位相等）。然后整理出 **7 个「看似能消除但实际不能消除」的反例**（计划要求 ≥5）：精度 Cast 往返（f32→f16→f32 实测 6/6 元素变值）、双层同目标 Reshape（Day 69 真实 bug 复现：透传错版被 Verifier 拦截）、Copy 消除（消除后下游原地写污染输入，写集合从 buf1 变 buf0）、无使用者的 Store（naive DCE 误删、带副作用模型的 DCE 保留）、恒等排列的物理转置（值上照抄、内存上是从 strided 到连续的物化点，双消费者下删掉它 traffic 48B→96B 翻倍）、多使用者传播（转置一个没少、逐元素计算翻倍）、非逐元素传播（`T(reduce(x,axis=0))` 推过去 shape 从 (3,1) 变 (1,2)，轴必须跟着 perm 换）。每个反例都配「图结构视角为什么诱人 → 内存/数值语义为什么不行 → 守卫怎么写」三段，再用 5 个 MLIR 探针对照 stock 编译器的答案（truncf/extf 不折叠、memref.copy 不删、死 addf 删 / memref.store 留、恒等排列 linalg.transpose 不删、reshape 链 stock 不并）。
+> **今日目标**：完成本教程后，你能把第 10 周六天（Day 64–69：Transpose 语义、转置消除、Reshape 合并、Cast 消除、Layout 传播、组合测试）收拢成一句话——**图结构相同不代表内存语义相同**——并用机器可检的形式证明它：同一个 `state_hash`（结构账本）的图，在「视图世界」（框架前端，transpose 恒为 0 字节视图；reshape 在输入连续时为视图、不连续时是拷贝）和「物理世界」（降级后端，每个算子都真搬字节）跑出**两种内存轨迹**（同一条 4-op 链实测：48B/1 次分配 vs 144B/3 次分配，输出值逐位相等）。然后整理出 **7 个「看似能消除但实际不能消除」的反例**（计划要求 ≥5）：精度 Cast 往返（f32→f16→f32 实测 6/6 元素变值）、双层同目标 Reshape（Day 69 真实 bug 复现：透传错版被 Verifier 拦截）、Copy 消除（消除后下游原地写污染输入，写集合从 buf0 变 buf-1）、无使用者的 Store（naive DCE 误删、带副作用模型的 DCE 保留）、恒等排列的物理转置（值上照抄、内存上是从 strided 到连续的物化点，双消费者下删掉它 traffic 48B→96B 翻倍）、多使用者传播（转置一个没少、逐元素计算翻倍）、非逐元素传播（`T(reduce(x,axis=0))` 推过去 shape 从 (3,1) 变 (1,2)，轴必须跟着 perm 换）。每个反例都配「图结构视角为什么诱人 → 内存/数值语义为什么不行 → 守卫怎么写」三段，再用 5 个 MLIR 探针对照 stock 编译器的答案（truncf/extf 不折叠、memref.copy 不删、死 addf 删 / memref.store 留、恒等排列 linalg.transpose 不删、reshape 链 stock 不并）。
 > **预计时间**：学习 40 分钟＋实践 45 分钟
 > **前置准备**：本周六天的内容今天只取不改：Day 64 的转置三态（维度排列 / 视图 / 物理移动）、Day 65 的 Permutation 合并律 `r[i]=p1[p2[i]]`、Day 66 的 Reshape 合并（numel 守恒 + 只并一层）与透传判据（目标 == 输入 shape）、Day 67 的无操作 Cast 限定（src==dst）、Day 68 的传播双门 C1（逐元素白名单）C2（唯一使用者）、Day 69 的组合管道与「守卫是语义边界」。第 9 周的偏移公式 `物理偏移 = offset + Σ idx×stride`（Day 57）是今天的内存账本底座。工具：Python 3.10+ 与 numpy（本机 3.11.4 / 1.26.4）、`mlir-opt`（本机 Ubuntu LLVM 18.1.8，`/usr/lib/llvm-18/bin/mlir-opt`）。不需要 NPU。
 > **今日产出**：一个主实验（`code/counterexample_lab.py`：两本账本对照 + 7 个反例逐个复现 + 守卫清单，全部真实运行）、**反例集**（`code/counterexamples.md`，7 条，每条含结构视角/语义视角/证据/守卫）、独立验收测试（`code/test_counterexamples.py`）、本周全部测试一键复跑（`code/run_week_tests.sh`，Day 64–69 六套 + 今天一套）、一页复盘（`code/review-onepage.md`）以及 5 张示意图。
@@ -40,12 +40,12 @@
 
 1. **本周六天的分工**：Day 64 立案「转置 = 维度排列 / 视图 / 物理移动三件事」；Day 65/66/67 各拿一种冗余开刀（转置链、Reshape 链、无操作 Cast）；Day 68 让转置穿过逐元素算子（C1/C2 双门）；Day 69 把所有 Pattern 装进同一根管道，发现「守卫是语义边界」。
 2. **今天是收口**：把六天的守卫倒过来看——每条守卫都对应一个「不守就会翻车」的反例；把「图 vs 内存」形式化成两本账本，命题从口号变成可以跑出来的数字（48B vs 144B）。
-3. **本周位置**：第 10 周是「图优化」的中段——第 9 周铺了 Shape/Stride/Layout 地基，本周在地基上做消除与传播，第 11 周要做的常量折叠、死代码消除、Cost Model 全都要先过今天这一关：**判断一次改写动没动存储、有没有观察者，依据是内存账本，不是图长相**。
+3. **本周位置**：第 10 周是「图优化」的中段——第 9 周铺了 Shape/Stride/Layout 地基，本周在地基上做消除与传播，第 11 周要做的融合收益与代价模型（FLOPs／字节、Cost Model）全都要先过今天这一关：**判断一次改写动没动存储、有没有观察者，依据是内存账本，不是图长相**。
 4. **明天的衔接**：Day 71 讲计算量与访存量（FLOPs / 字节 / 算术强度）——今天的 traffic 计量正是它的直接前站。
 
 ## 3. 核心概念：先用直觉，再给准确定义
 
-先给一个贯穿全文的类比：**同一份乐谱，两种排练**。结构账本是乐谱（哪些音符、什么顺序——`state_hash`）；内存账本是排练记录（谁搬了几次谱架、动了谁的乐器）。同一份乐谱，室内乐版（视图世界：transpose 是翻页，0 字节）和搬运工版（物理世界：每个音符都要从旧谱架搬到新谱架）是两场完全不同的体力活，但**听众听到的音乐一模一样**。对应到技术上是：结构哈希相同的图，可以在「视图模式」（transpose/reshape 按记账处理，0 字节）和「物理模式」（每个算子分配新 buffer 并逐元素搬运，Day 68 的 linalg 世界）下执行，输出值逐位相等、内存轨迹完全不同。这个类比到两处就失效：现实中没有「负步长谱架」也没有「步长为 0 的谱架」（第 9 周已经见过，strides 是数学参数）；更重要的是乐谱的「演奏方式」只有一种，而 IR 的执行世界**至少有两种**（前端视图 / 后端物化），改写规则在两个世界的收益甚至合法性都可以不同——这正是今天反例 R5 的主题。
+先给一个贯穿全文的类比：**同一份乐谱，两种排练**。结构账本是乐谱（哪些音符、什么顺序——`state_hash`）；内存账本是排练记录（谁搬了几次谱架、动了谁的乐器）。同一份乐谱，室内乐版（视图世界：transpose 是翻页，0 字节）和搬运工版（物理世界：每个音符都要从旧谱架搬到新谱架）是两场完全不同的体力活，但**听众听到的音乐一模一样**。对应到技术上是：结构哈希相同的图，可以在「视图模式」（transpose 恒按记账处理 0 字节；reshape 在输入连续时记账 0 字节、否则退化为拷贝）和「物理模式」（每个算子分配新 buffer 并逐元素搬运，Day 68 的 linalg 世界）下执行，输出值逐位相等、内存轨迹完全不同。这个类比到两处就失效：现实中没有「负步长谱架」也没有「步长为 0 的谱架」（第 9 周已经见过，strides 是数学参数）；更重要的是乐谱的「演奏方式」只有一种，而 IR 的执行世界**至少有两种**（前端视图 / 后端物化），改写规则在两个世界的收益甚至合法性都可以不同——这正是今天反例 R5 的主题。
 
 ### 3.1 结构账本与内存账本
 
@@ -126,7 +126,7 @@ bash run_all.sh        # 主实验 → 验收测试 → 5 个探针 → 本周 7
 
 ### 5.2 编写代码
 
-主实验约 1100 行，最见「复盘功力」的是两处。第一处——**内存账本的本体**：每个值一条 `MemRec`，每个 op 一条物理动作（`run_trace` 的 transpose 分支）：
+主实验约 1400 行，最见「复盘功力」的是两处。第一处——**内存账本的本体**：每个值一条 `MemRec`，每个 op 一条物理动作（`run_trace` 的 transpose 分支）：
 
 ```python
 @dataclass
@@ -162,15 +162,15 @@ keep = run_trace(g.clone(), seed=7, mode="view", inplace_elementwise=True)
 g2 = g.clone(); eliminate_copy_naive(g2)  # 诱人改写：copy 值上恒等 → 删
 gone = run_trace(g2.clone(), seed=7, mode="view", inplace_elementwise=True)
 check("R3a 值世界看不见差别", all(np.array_equal(a, b) for ...))   # PASS
-check("R3c 写集合漂移：buf1 → buf0（外部输入）",
+check("R3c 写集合漂移：写 buf0 → 写 buf-1（外部输入）",
       keep.input_bufs_written == set() and gone.input_bufs_written == {-1})
 ```
 
-`inplace_elementwise=True` 模拟「后端把逐元素算子编成原地 kernel」——这正是 bufferization 之后的世界，也是 copy 在值世界无害、在缓冲世界要命的原因。七条反例都是这个骨架，差别只在「诱人处」和「翻车证据」：R1 用 `array_equal` 抓 6/6 变值，R2 用 Verifier 抓 `[V1]`，R4 用外部全局 `G` 的内容，R5 用 2×2 的 traffic，R6/R7 用 op 计数与 shape。
+`inplace_elementwise=True` 模拟「后端把逐元素算子编成原地 kernel」——bufferization 之后，in-place 与否要靠别名分析决定（本机实测：`--one-shot-bufferize` 默认给元素级 `linalg.generic` 新分配输出缓冲、out-of-place 写；R3 守卫清单里 `bufferizesToMemoryWrite` 做的就是这个别名判断），而一旦后端把算子编成原地 kernel，copy 在值世界无害、在缓冲世界就要命。七条反例都是这个骨架，差别只在「诱人处」和「翻车证据」：R1 用 `array_equal` 抓 6/6 变值，R2 用 Verifier 抓 `[V1]`，R4 用外部全局 `G` 的内容，R5 用 2×2 的 traffic，R6/R7 用 op 计数与 shape。
 
 ### 5.3 运行与观察
 
-以下均为**本机真实执行结果**（2026-11-12，Python 3.11.4 / numpy 1.26.4 / Ubuntu LLVM 18.1.8 / aarch64，完整输出存 `code/outputs/counterexample_lab.txt`）。先看命题的主现场（第 1 节）：
+以下均为**本机真实执行结果**（2026-11-30，Python 3.11.4 / numpy 1.26.4 / Ubuntu LLVM 18.1.8 / aarch64，完整输出存 `code/outputs/counterexample_lab.txt`）。先看命题的主现场（第 1 节）：
 
 ```text
 $ python3 counterexample_lab.py
@@ -221,6 +221,7 @@ R7 轴语义 原式 shape (3,1) vs 照抄传播后 (1,2)；axis 换成 1 后逐�
           3D 一般 perm 实测：新 axis = inv_perm[旧 axis]（inv=(1,2,0)，axis=2）
 ```
 
+读 R1 那行要留个心眼：`0/6` 是随机输入（`standard_normal×3`）的实测事实，**丢位是值相关的**——恰能被 f16 精确表示的值（0.5、1.0、2 的幂、小整数）往返不丢位（验收测试 B1 换独立种子测得 12/12 变值，同样是随机输入的实测）。守卫 `src==dst` 防的是「**可能**丢位」，不是「**必然**丢位」。
 七条反例的结构视角、语义视角与证据对照如图 3：
 
 ![反例集：图结构说能删，内存语义说不许动](images/03-counterexamples.svg)
@@ -311,7 +312,7 @@ R5 的 2×2 账单与单消费者变体如图 5：
 **错误 4：照抄「T 挂在算子上面就推过去」的传播模式**
 - **现象**：把传播 Pattern 用到 reduce 上，输出的 shape 直接从 (3,1) 变 (1,2)（R7）；或者中间结果另有使用者时 op 数不降反升（R6：2→3，元素计算翻倍）。
 - **原因**：传播的合法性依赖算子的**逐位置不变性**（C1 白名单）和唯一使用者（C2）——reduce 带轴语义（新 axis = `inv_perm[旧 axis]`，R7e 实测），多使用者会让传播变成复制。
-- **定位**：先跑 Verifier（shape 对不上当场报错）；再数改写前后的 op 数和元素计算量。
+- **定位**：R2 型错误（perm 对 rank 不合法）Verifier 当场拦（`[V1]`）；R7 型不一样——改写图 `arg(2,3)→T(1,0)→reduce_sum(axis=0)` 自身完全合法、mini Verifier 零报错，要**和原函数签名／原式输出 shape 对拍**才发现 (1,2)≠(3,1)（真实 MLIR 的函数签名带返回类型，这类错会被 verifier 以类型不匹配拦下，本机实测）；再数改写前后的 op 数和元素计算量。
 - **修复**：白名单只放逐元素算子；带轴算子要另写「axis 跟着 perm 换」的 Pattern；传播前查 `users(E) == [T]`。
 
 ## 7. 今日练习
@@ -322,7 +323,7 @@ R5 的 2×2 账单与单消费者变体如图 5：
 
 1. **笔算 R5 的第四格**：R5 的 2×2 实验里还有一格没单独验收——「物化世界 + 单消费者」。把图改成只有一个 reshape 消费者（删掉 `s2 = g.reshape(p, (3,2))` 和对应 return），先笔算保留/消除的 traffic（提示：保留 = 转置物化 48B + reshape 视图 0B；消除 = reshape 拷贝 48B），再改代码跑 `run_trace` 核对。预期：两格都是 48B（traffic 中性），消除版少一个 op。
 2. **笔算 R7 的转置不变量**：给定 `x:(4,2,6)`、`perm=(2,0,1)`、`reduce_sum(axis=1)`，写出 `T(reduce(x, axis=1))` 的 shape，和 `reduce(T(x), axis=?)` 等价时 `?` 的值（提示：新 axis = `inv_perm[旧 axis]`——旧轴被 perm 挪到了哪一位；注意在对换 perm 如 `(1,0)` 上它与 `perm[旧 axis]` 碰巧相等，一般 perm 不等）。预期：原式 `(6,4,1)`；`? = 2`（主实验 R7e 已实测，先笔算再对照）。用 `python3 -c` 构造 numpy 数组核对。
-3. **构造第 8 条反例**：类别「负 stride / 翻转视图」——`A[:, ::-1]` 在图上是 `transpose` 吗？不是——它是第 57 周公式里 strides 取负值的视图。问：`flip(flip(x))` 能消除吗？`reshape(flip(x), (6,))` 是视图还是拷贝（提示：负 stride 的读序物理倒退）？把结论写成 R8 的三段式（图结构视角 / 内存语义 / 证据），跑 numpy 验证。预期：flip 链可消除（两次翻转 = 恒等，但中间结果另有使用者时同样受 R6 约束）；reshape 是拷贝。
+3. **构造第 8 条反例**：类别「负 stride / 翻转视图」——`A[:, ::-1]` 在图上是 `transpose` 吗？不是——它是第 9 周（Day 57）偏移公式里 strides 取负值的视图。问：`flip(flip(x))` 能消除吗？`reshape(flip(x), (6,))` 是视图还是拷贝（提示：负 stride 的读序物理倒退）？把结论写成 R8 的三段式（图结构视角 / 内存语义 / 证据），跑 numpy 验证。预期：flip 链可消除（两次翻转 = 恒等，但中间结果另有使用者时同样受 R6 约束）；reshape 是拷贝。
 4. **复跑全周回归**：跑 `bash run_all.sh`，把 `outputs/week_tests_run.txt` 的 7 行数字与图 4 对照；再抽查 `outputs/week_tests/day-068.txt` 里任意 3 个 `[PASS]`，回到第 68 天的教程确认你能说清它测的是 C1 还是 C2。
 
 ### 选做挑战
@@ -345,3 +346,5 @@ R5 的 2×2 账单与单消费者变体如图 5：
 明天（Day 71）讲**计算量与访存量**：FLOPs、字节数、算术强度和中间 Tensor 流量——今天内存账本里的 traffic 计量，正是明天整套「 roofline 之前先会数数」的直接前站。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

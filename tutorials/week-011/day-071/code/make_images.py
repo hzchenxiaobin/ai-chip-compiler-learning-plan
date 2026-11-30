@@ -232,7 +232,7 @@ def fig1() -> None:
             b.append(txt(colx[3], ry, r[3], 11.5, INK))
             ry += 22
     b.append(txt(40, 530, "逐元素算子 AI 与 shape 无关：Add 恒 1/12、Relu 恒 1/8"
-                " —— 永远访存受限（融合动机的定量来源）", 11, MUTED))
+                " —— 公开峰值口径下总是访存受限（融合动机）", 11, MUTED))
     b.append(txt(612, 530, "阈值 = A100 SXM 40GB FP32 datasheet：19.5 TFLOPS"
                 " ÷ 1555 GB/s = 12.54 FLOP/B（峰值口径，非实测）", 11, MUTED))
 
@@ -492,7 +492,8 @@ def fig3() -> None:
     b.append(txt(560, 108, "MatMul：AI = 2n³ / 12n² = n/6（对数-对数坐标上"
                 "是斜率 1 的直线）", 11, BLUE, bold=True))
     # 图内左上角注解（避开 x 轴标题）
-    b.append(txt(150, 152, "逐元素算子永远在访存区：", 11, MUTED, bold=True))
+    b.append(txt(150, 152, "逐元素算子总在访存区（公开峰值口径）：", 11,
+                 MUTED, bold=True))
     b.append(txt(150, 170, "不管外层 MatMul 多大，它们按带宽结算", 11,
                  MUTED))
 
@@ -649,7 +650,7 @@ def fig4() -> None:
         b.append(sketch_rect(660, y + 16, bw2, 22, fill=TINT["blue"],
                              stroke=BLUE, sw=2.0))
         b.append(txt(660 + bw2 + 10, y + 32, note, 10.5, BLUE))
-    b.append(txt(660, 552, "两遍税占比不变（64/144 = 32/72 = 8/36"
+    b.append(txt(660, 552, "两遍税占比不变（64/144 = 32/72 = 16/36"
                 " = 44.4%）：所有项同比缩放", 10.5, MUTED))
     b.append(txt(660, 574, "低精度让每字节承载的运算翻倍 → 量化收益的账面"
                 "来源（数值语义第 78 天起管）", 10.5, MUTED))

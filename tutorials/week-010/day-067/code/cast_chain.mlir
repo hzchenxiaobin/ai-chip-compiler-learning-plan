@@ -1,6 +1,7 @@
 // cast_chain.mlir —— 第 67 天静态 IR：cast 家族交给 --canonicalize 的真实裁决。
-// 六个函数全部合法（@extf_same 的「同型扩展」与 @bitcast_ui8 的 ui8 类型
-// 会被 Verifier 直接拒绝，放在主实验 cast_elim_lab.py 里单独探针）。
+// 六个函数全部合法（@extf_same 的「同型扩展」与 bitcast 到 ui8——arith 算子
+// 只收 signless 整数——会被 Verifier 直接拒绝，放在主实验 cast_elim_lab.py
+// 里单独探针）。
 //
 // 预期（本机 LLVM 18.1.8 实测）：
 //   @bitcast_same    f32→f32            消除为 return %arg0

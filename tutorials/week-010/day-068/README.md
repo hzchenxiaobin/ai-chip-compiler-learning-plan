@@ -2,7 +2,7 @@
 
 > **今日目标**：完成本教程后，你能**手工推导** Transpose 穿过逐元素算子的等价形式——`T_p(Relu(x)) ≡ Relu(T_p(x))`，并把整条合法性压缩成一句话：**逐位置不变性** `E(A)[idx] = e(A[idx])`（每个输出位置的值只由同位置的输入值决定）；能说清**传播与消除的分工**——Day 65 的合并/相消只对「贴在一起」的转置生效，今天让转换**动起来**：向生产者方向推，穿过逐元素算子去和另一侧的转换会合（三明治 `T_p(Relu(T_q(x)))` → 传播 → 合并 → `Relu(T_r(x))`，`r[i] = q[p[i]]`，互逆时整体相消，转置 2 → 0）；能实现**受限 Pattern** 并守住三道门——**C1 语义门**（白名单 relu/neg，reduce/reshape/add/conv 一律拦下，各有实测反例）、**C2 唯一使用者门**（无视它强推，数值不会错但算子增殖：实测 op 3 → 4、转置 1 → 1，白干一场）、**C3 方向门**（只向生产者推；双向规则同时在场会互相 undo，实测 2 轮即检测到振荡——Day 69 的正题）；并能分清**收益的三个来源**——会合相消（纯搬运 24 → 0 次元素移动）、会合合并（2 → 1 个转置）、推到常量边上折叠成编译期值（1 → 0）；最后在本机 LLVM 18.1.8 上复现一组真实裁决——**`--canonicalize` 不把 `linalg.transpose` 穿过逐元素 `linalg.generic`、互逆三明治原样保留 3 个 op、降循环后每个元素被搬 3 遍（6 层 for / 3 行 load / 3 行 store，相消后 2/1/1）、而 `--tosa-layerwise-constant-fold` 会把 `tosa.transpose(常量)` 折成转置后的 `tosa.const`**——「推到常量边上」这条收益路径在真实编译器里真实存在。
 > **预计时间**：学习 40 分钟＋实践 45 分钟
-> **前置准备**：第 64 天的转置约定（`out_shape[i] = in_shape[perm[i]]`，与 `np.transpose` 一致）和第 65 天的排列组合（`T_q(T_p(x))` 合并为 `r[i] = p[q[i]]`，互逆消除是一般合并的特例）今天全部复用；第 52 天的「多使用者限制」今天第二次正式上岗（Day 65 用过一次）。工具：Python 3.10+ 与 numpy（本机 3.11.4 / 1.26.4）、`mlir-opt`（本机 Ubuntu LLVM 18.1.8，`/usr/lib/llvm-18/bin/mlir-opt`）。不需要 NPU。
+> **前置准备**：第 64 天的转置约定（`out_shape[i] = in_shape[perm[i]]`，与 `np.transpose` 一致）和第 65 天的排列组合（`T_q(T_p(x))` 合并为 `r[i] = p[q[i]]`，互逆消除是一般合并的特例）今天全部复用；第 52 天的「多使用者限制」今天第三次正式上岗（Day 65 转置消除、Day 66 reshape 链合并各用过一次）。工具：Python 3.10+ 与 numpy（本机 3.11.4 / 1.26.4）、`mlir-opt`（本机 Ubuntu LLVM 18.1.8，`/usr/lib/llvm-18/bin/mlir-opt`）。不需要 NPU。
 > **今日产出**：Layout 传播 Pattern（`push_transpose_through_elementwise`，白名单 + 唯一使用者 + 单方向）、语义约束说明（逐位置不变性判据 + 能穿/不能穿裁决表 + 三道门 + reduce 重映射公式与 reshape 反例）、三明治收益链路（相消 2 → 0 / 合并 2 → 1 / 常量折叠 1 → 0）、300 组随机图压力对拍（数值等价 300/300，转置 912 → 165，消掉 81.9%）、独立验收测试（`code/test_layout_prop.py`，37/37 通过）、5 个可复跑的 MLIR 探针（实测 stock 管道的真实裁决）、`outputs/` 全部真实输出，以及 4 张示意图。
 
 ## 1. 今天解决什么问题？
@@ -44,7 +44,7 @@
       （这正是 Day 69「意外无限变换」要正面处理的问题）
 ```
 
-现场一说明**「让隔开的转换相遇」这件事 stock 管道不做，要自己写**（linalg 没有注册任何 transpose 传播规则——这是实测结论，不是猜测）；现场二说明**写它的坑不在数学在边界**——传播的合法性一行就能证完，翻车全在唯一使用者和方向选择上。今天的解法：先把「穿过」的数学钉死成逐位置不变性这一条判据（第 3 节），再实现只向生产者方向推的受限 Pattern（第 5 节），让 Day 65 的合并规则在会合点自动接手，最后数值对拍加 MLIR 实测双重验收。
+现场一说明**「让隔开的转换相遇」这件事 stock 管道不做，要自己写**（linalg 没有注册任何 transpose 传播规则——这是实测结论，不是猜测：`mlir-opt --help` 里名字最接近的 `--test-linalg-data-layout-propagation` 是 test-only 通道，LLVM 18 源码里它只注册 `tensor.pack`/`tensor.unpack` 的传播模式，对本日两个探针实测都原样返回，LLVM 19/20 同一文件也没有 transpose 传播）；现场二说明**写它的坑不在数学在边界**——传播的合法性一行就能证完，翻车全在唯一使用者和方向选择上。今天的解法：先把「穿过」的数学钉死成逐位置不变性这一条判据（第 3 节），再实现只向生产者方向推的受限 Pattern（第 5 节），让 Day 65 的合并规则在会合点自动接手，最后数值对拍加 MLIR 实测双重验收。
 
 贯穿例子（延续本周的 B 家族，值肉眼可核对）：
 
@@ -67,7 +67,7 @@ B(2,3) = [[-1.5, 0.5, 2.0], [3.5, -0.5, -2.5]]（f32）
 
 用 4 步把全局串起来：
 
-1. **前四天给的零件**：Day 64 的转置语义（排列属性、`out_shape[i] = in_shape[perm[i]]`）、Day 65 的合并/互逆消除（`r[i] = p[q[i]]`）、Day 66/67 的「找到链 → 判合法性 → 替换/删除 → 迭代到不动点」骨架——今天全部变成传播的零件；合并规则不改一行，只是**终于够得着它的输入了**。
+1. **前四天给的零件**：Day 64 的转置语义（排列属性、`out_shape[i] = in_shape[perm[i]]`）、Day 65 的合并/互逆消除（`r[i] = p[q[i]]`）、Day 66/67 的「找到链 → 判合法性 → 替换/删除 → 迭代到不动点」骨架——今天全部变成传播的零件；合并规则原样沿用（公式与方向不变，实现重写在今天的 `Graph` 上），只是**终于够得着它的输入了**。
 2. **今天在链路里的位置**：图优化阶段「冗余算子消除」家族的第五刀，也是视角升级的一刀：前四刀都是**局部匹配**（相邻、同位置），今天引入**移动**——把转换向生产者方向推，穿过逐元素区域，在另一侧与别的转换会合。生产编译器里 TF Grappler 的 layout optimizer、TVM 的 layout rewrite 都在做同构的事。
 3. **今天的产品**：一个 RewritePattern（`push_transpose_through_elementwise`）＋一份语义约束说明（逐位置不变性判据、能穿/不能穿裁决表、三道门）＋三明治收益链路；MLIR 侧一组实测证据划清「stock 不做」与「tosa 做了常量那一支」的边界。
 4. **明天的衔接**：Day 69 图优化组合测试——今天的「双向振荡」现场正是组合行为的预告：Pattern 组合后的不动点、意外无限变换和优化顺序，明天正面处理。
@@ -191,6 +191,7 @@ tutorials/week-010/day-068/
     ├── sandwich_after.mlir       探针 3b：相消后（只剩 ReLU）的循环面貌
     ├── tosa_const_probe.mlir     探针 4：tosa 会不会折 transpose(常量)
     ├── run_all.sh                一键复跑
+    ├── make_images.py            生成 images/ 下 4 张 SVG 的脚本
     └── outputs/                  全部真实输出
 ```
 
@@ -235,12 +236,12 @@ def push_transpose_through_elementwise(g, whitelist=ELEMENTWISE_WHITELIST,
     return False
 ```
 
-`_splice` 把 `t` 的位置替换为 `(t2, e2)` 并全图改名——改写后 `E` 的旧结点因唯一使用者已换成 `t` 而被 DCE 回收，**转置移动、算子不增殖**。`respect_unique=False` 的版本是反面教材（第 6 节的翻车现场之一）。
+`_splice` 把 `t` 的位置替换为 `(t2, e2)` 并全图改名——旧 `E` 的唯一使用者 `t` 已被替换删除，`E` 从 return 不可达而被 `g.dce()` 回收，**转置移动、算子不增殖**。`respect_unique=False` 的版本是反面教材（第 6 节的翻车现场之一）。
 
-**会合点的两个既有规则**——Day 65 的合并（`r[i] = p_inner[p_outer[i]]`，恒等时透传）一字不改地复用；新增一个常量折叠（`T(Const) → Const'`，对应 tosa 的 layerwise-constant-fold）：
+**会合点的两个既有规则**——Day 65 的合并规则（`r[i] = p_inner[p_outer[i]]`，恒等时透传）原样复用：公式与方向不变，但实现搬进今天的 `Graph`/`Op`（约 25 行重写，配套 `_splice`/`dce`，与 Day 65 的 `MiniGraph` 代码不共用一行）；另新增一个常量折叠（`T(Const) → Const'`，对应 tosa 的 layerwise-constant-fold）：
 
 ```python
-def merge_adjacent_transposes(g) -> bool:          # Day 65 原样复用
+def merge_adjacent_transposes(g) -> bool:          # Day 65 规则原样复用（今日 Graph 上重实现）
     ...
     r = tuple(t1.perm[t2.perm[i]] for i in range(len(t2.perm)))
     ...
@@ -392,3 +393,4 @@ mlir-opt tosa_const_probe.mlir --tosa-layerwise-constant-fold → 折掉：trans
 **问题**：被逐元素算子隔开的转换（三明治）白搬数据，而只认相邻冗余的消除规则够不着它们。**机制**：逐位置不变性给「穿过」一行证的合法性；传播把转换向生产者推，在会合点由 Day 65 的合并规则兑现收益——相消（2 → 0）、合并（2 → 1）、折常量（1 → 0）。**实践**：受限 Pattern（白名单 + 唯一使用者 + 单方向）＋三道门，mini 侧 300 组随机图数值全对、转置消掉 81.9%；MLIR 侧 5 个探针实测 stock 不推也不消、降循环每元素搬 3 遍 vs 1 遍、tosa 折常量真实存在。**验证**：39+37 项检查全过，收益记账与 loops 计数互相印证。明天（Day 69 图优化组合测试）把本周的 Transpose、Reshape、Cast 和融合 Pass 组合到一张图上——今天方向门里那只「双向振荡」的虫子，明天要在完整管道里正面处理：不动点、意外无限变换和 Pass 顺序。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

@@ -82,8 +82,8 @@ T12 先切片再转置             (3, 2)     (1, 0)     (2, 3)/(1, 4)         (
 
 搬家代价（2048x2048 f32 = 16 MiB，best-of-20 真实计时）：
   big.T                     （视图，改账本）:      0.22 µs/次
-  ascontiguousarray(big.T)  （搬家，重排字节）:    42.293 ms/次
-  差距约 190806 倍——同一个『转置』需求，视图是 O(1) 元信息操作，搬家是 O(numel) 数据搬运
+  ascontiguousarray(big.T)  （搬家，重排字节）:    42.257 ms/次
+  差距约 192258 倍——同一个『转置』需求，视图是 O(1) 元信息操作，搬家是 O(numel) 数据搬运
 [PASS] 视图与搬家差 3 个数量级以上且语义各自正确
 
 == 5. 排列的性质：恒等 / 对合 / 循环（Day 65 的原料） ==
@@ -114,7 +114,7 @@ T12 先切片再转置             (3, 2)     (1, 0)     (2, 3)/(1, 4)         (
   M5 E3 双射       memref<2x3xf32>    → memref<3x3xf32>    perm [1, 1]      exit=1（预期 1，符合预期）
         报错: 'linalg.transpose' op permutation is not valid
   M6 E2 值域       memref<2x3xf32>    → memref<3x2xf32>    perm [2, 0]      exit=1（预期 1，符合预期）
-        报错: 'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187651183044
+        报错: 'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187651138363
   M7 E4 形状       memref<2x3xf32>    → memref<2x3xf32>    perm [1, 0]      exit=1（预期 1，符合预期）
         报错: 'linalg.transpose' op dim(result, 0) = 2 doesn't match dim(input, permutation[0]) = 3
   M8 恒等合法        memref<2x3xf32>    → memref<2x3xf32>    perm [0, 1]      exit=0（预期 0，符合预期）
@@ -128,15 +128,15 @@ T12 先切片再转置             (3, 2)     (1, 0)     (2, 3)/(1, 4)         (
 
 报错质量现场（M6 越界排列，连跑两次观察乱码是否稳定）：
   第一次: exit=1
-    'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187651783086528
+    'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187650921797168
   第二次: exit=1
-    'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187652031675040
+    'linalg.transpose' op dim(result, 0) = 3 doesn't match dim(input, permutation[0]) = 187651114174000
   两次的『维度』数字不同——排列里的 2 越界后，诊断路径先拿它去查
   shape，读到未定义值再打印。操作仍被拒绝（exit=1），但报错信息
   失去了诊断价值。mini 的 E2 关就是为此而生：先查值域，再允许索引。
 [PASS] 越界排列被拒绝且两次报错读到不同的乱码值（值域检查缺失的证据）
 
-命运③的代码形态（linalg.transpose --convert-linalg-to-loops）：
+降级循环（linalg.transpose --convert-linalg-to-loops）——load 行是命运③读法的代码形态，循环整体仍是落地拷贝：
     scf.for %arg2 = %c0 to %c3 step %c1 {
     scf.for %arg3 = %c0 to %c2 step %c1 {
     %0 = memref.load %arg0[%arg3, %arg2] : memref<2x3xf32>

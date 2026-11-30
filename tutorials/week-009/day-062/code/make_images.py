@@ -7,14 +7,14 @@
   - 线条带轻微抖动（L 段折线），圆头笔触，线宽 2 左右
   - 手写感字体栈：Comic Sans MS / Comic Neue / Kaiti SC / 楷体 / cursive
 
-图中全部数字来自 2026-11-12 的真实运行（outputs/ 目录）：
+图中全部数字来自 outputs/ 目录的真实冻结输出（编译耗时为其中一次运行的实测值，逐次运行有毫秒级抖动）：
   specialize：a=2x3,b=3x2 → 4 处替换，mlir-opt exit=0；
   指标对照：memref.dim 1→0；affine+三次 full-unroll 后 affine.for 1→0、
   load 18→36、行数 55→94、字节 2453→4273；
   k_blind：动态 exit=0 放行，特化后 exit=1（operand #1 ... 4, but found 3）；
   产物：12 次调用轨迹 [2,2,4,2,8,2,4,16,2,4,2,32] → 5 个不同 M，
-  编译 18.0/18.5/18.8/18.6/18.8 ms（中位数×3），通用版 18.9 ms，
-  特化总 92.7 ms；策略 A 1 次 18.9ms / B、C 6 次 111.7ms；
+  编译 18.7/18.8/18.7/18.8/18.9 ms（中位数×3），通用版 19.0 ms，
+  特化总 93.9 ms；策略 A 1 次 19.0ms / B、C 6 次 112.9ms；
   dispatch：场景 1 hit=1,M=2 → 220/280/490/640；场景 2 hit=0,M=4 →
   220/280/490/640/760/1000/1030/1360；场景 3 hit=1,M=4 → 同八值；
   test_specialize 28/28，products_lab 8/8。
@@ -394,8 +394,8 @@ def img3():
     p.append(txt(56, 564, "特化前（M=?）——放行", 12, RED, bold=True))
     p.append(txt(56, 588, "$ mlir-opt k_blind.mlir", 10.5, INK))
     p.append(txt(56, 606, "exit=0（无任何诊断）", 11, RED, bold=True))
-    p.append(txt(56, 628, "第 61 天的结论重演：类型里混进一个 ?，", 10.5, INK))
-    p.append(txt(56, 646, "整套静态推断退化为「什么都推不出」", 10.5, INK))
+    p.append(txt(56, 628, "第 61 天的结论重演：M 的 ? 喂给循环上界", 10.5, INK))
+    p.append(txt(56, 646, "整段逐维检查被跳过——K 失配溜过去", 10.5, INK))
     p.append(txt(56, 664, "错误去哪了？运行期：越界或垃圾值", 10, MUTED))
     p.append(sketch_rect(640, 542, 568, 130, TINT["green"], GREEN, 2.2))
     p.append(txt(656, 564, "特化后（M 钉成 2）——拦截", 12, GREEN, bold=True))
@@ -442,12 +442,12 @@ def img4():
     # 产物库
     p.append(txt(40, 202, "产物库 = 5 份特化 + 1 份通用回退 = 6 个产物（编译耗时：--convert-linalg-to-loops，中位数×3，实测）：", 13.5, INK, bold=True))
     prods = [
-        ("spec_M2", "18.0 ms", "1275 B"),
-        ("spec_M4", "18.5 ms", "1275 B"),
-        ("spec_M8", "18.8 ms", "1275 B"),
-        ("spec_M16", "18.6 ms", "1279 B"),
-        ("spec_M32", "18.8 ms", "1279 B"),
-        ("generic", "18.9 ms", "1275 B"),
+        ("spec_M2", "18.7 ms", "1275 B"),
+        ("spec_M4", "18.8 ms", "1275 B"),
+        ("spec_M8", "18.7 ms", "1275 B"),
+        ("spec_M16", "18.8 ms", "1279 B"),
+        ("spec_M32", "18.9 ms", "1279 B"),
+        ("generic", "19.0 ms", "1275 B"),
     ]
     bw = 186
     for i, (name, ms, size) in enumerate(prods):
@@ -461,7 +461,7 @@ def img4():
         p.append(txt(x + bw / 2, 254, f"编译 {ms}", 10.5, INK, "middle"))
         p.append(txt(x + bw / 2, 270, f"{size} · verify exit=0 · dim="
                      + ("1" if generic else "0"), 9.5, MUTED, "middle"))
-    p.append(txt(40, 298, "特化编译总耗时 92.7 ms + 通用 18.9 ms ≈ 111.7 ms；全部通过验证；特化产物 memref.dim=0，通用版=1", 10.5, MUTED))
+    p.append(txt(40, 298, "特化编译总耗时 93.9 ms + 通用 19.0 ms = 112.9 ms；全部通过验证；特化产物 memref.dim=0，通用版=1", 10.5, MUTED))
 
     # ---- 中：三策略 ----
     p.append(txt(40, 330, "三种分发策略（编译耗时为实测值，命中/回退次数由轨迹推演）：", 13.5, INK, bold=True))
@@ -473,11 +473,11 @@ def img4():
     p.append(txt(540, 366, "服务期行为", 11.5, INK, bold=True))
     p.append(sketch_line(56, 376, 1192, 376, stroke=TINT["gray"], sw=1.5))
     rows = [
-        ("A 全通用（不特化）", "1", "18.9 ms",
+        ("A 全通用（不特化）", "1", "19.0 ms",
          "12 次调用都带 memref.dim + 运行期 K 检查；零编译延迟，每次都付运行期开销", TINT["gray"]),
-        ("B miss 时 JIT 特化", "6", "111.7 ms",
+        ("B miss 时 JIT 特化", "6", "112.9 ms",
          "5 次首见触发编译（约 19 ms 延迟尖峰）+ 7 次命中；用一次编译换后续全部命中", TINT["orange"]),
-        ("C 预编译出现过的 Shape", "6", "111.7 ms",
+        ("C 预编译出现过的 Shape", "6", "112.9 ms",
          "编译全在启动前完成，服务期 12 次全命中；但「预编译所有 Shape」不可能——M 无上界", TINT["blue"]),
     ]
     for i, (name, n, ms, note, tint) in enumerate(rows):

@@ -45,7 +45,7 @@ Day 46 结尾留了一个悬念。当时为了证明"Pass 顺序重要"，我们
 
 ### 3.1 Pass 管道：把"正确顺序"从命令行搬进注册表
 
-**Pass 管道**（pass pipeline）就是一组按固定顺序执行的 Pass，注册后拥有一个命令行名字。类比餐厅的"套餐"：你当然可以单点（`-mini-infer-shape -canonicalize`），但招牌组合（`-mini-combined`）把后厨验证过的上菜顺序写进了菜单——点套餐的人想排错都难。对应到技术上是：`PassPipelineRegistration<>` 向全局 PassRegistry 注册一个"管道构造器"函数，它拿到 `OpPassManager`（管理一段 IR 上要跑哪些 Pass 的容器）后按顺序 `addPass`；命令行解析器查表时**不区分**"单个 Pass 的构造函数"和"往管理器里装一串 Pass 的函数"——上游 `mlir-opt` 的 `-O2` 这类总开关也是同样的机制。
+**Pass 管道**（pass pipeline）就是一组按固定顺序执行的 Pass，注册后拥有一个命令行名字。类比餐厅的"套餐"：你当然可以单点（`-mini-infer-shape -canonicalize`），但招牌组合（`-mini-combined`）把后厨验证过的上菜顺序写进了菜单——点套餐的人想排错都难。对应到技术上是：`PassPipelineRegistration<>` 向全局 PassRegistry 注册一个"管道构造器"函数，它拿到 `OpPassManager`（管理一段 IR 上要跑哪些 Pass 的容器）后按顺序 `addPass`；命令行解析器查表时**不区分**"单个 Pass 的构造函数"和"往管理器里装一串 Pass 的函数"——上游 `mlir-opt` 里也挂满了同一机制注册出来的命名管道，`--help` 中"Passes"与"Pass Pipelines"两节并列可查（如 `--sparsifier`、`--buffer-deallocation-pipeline`）。注意它并没有 `-O2` 这类总开关：`mlir-opt-18 -O2` 实测被当成未知命令行参数拒收（帮助文本里的 `-O <uint>` 只是 `--nvvm-attach-target` 等 GPU 目标 Pass 自己的子选项）。
 
 今天注册的管道本体只有四行（`lib/CombinedPipeline.cpp`）：
 
@@ -72,7 +72,7 @@ PassPipelineRegistration<>(
 2. **试火**：逐个取出，先试 fold（常量碰常量直接算）、再按收益顺序试 Pattern；任一重写成功，就把**操作数被改动的使用者**重新放回表里——因为它们面对的输入变了，可能又匹配上了；
 3. **停表**：表空即"没有任何节点再需要看一眼"，这一轮不动点到达。
 
-§5 的级联实验 `cascade_chain.mlir` 是这条循环的实测见证：`((((1+2)+3)+4)+1)` 四层 add，外层要等内层折叠成常量后才具备折叠条件；一趟 `-canonicalize` 全部塌缩成单个常量 `11.0`——每层 add 点火时把外层 add 送回工作表，链条靠回表接力到底。`max-iterations` 选项（默认 10）是这条循环的**轮数预算**：§5.4 实测 `max-iterations=0` 时一个字节都不动（零轮＝零工作），`=1` 时已与默认输出逐字节相同——因为"删节点、换边"这类不新增操作的重写，一轮工作表排空就能到底；预算真正防的是**越改越大**的病态 Pattern（每次重写都生成新的可匹配操作），今天的 Pattern 都不做这种事。
+§5 的级联实验 `cascade_chain.mlir` 是这条循环的实测见证：`((((1+2)+3)+4)+1)` 四层 add，外层要等内层折叠成常量后才具备折叠条件；一趟 `-canonicalize` 全部塌缩成单个常量 `11.0`——每层 add 点火时把外层 add 送回工作表，链条靠回表接力到底。`max-iterations` 选项（默认 10）是这条循环的**轮数预算**：§5.4 实测 `max-iterations=0` 时一个字节都不动（零轮＝零工作），`=1` 时已与默认输出逐字节相同——每层折叠虽然会物化一个新常量节点（删旧节点、造新节点、净减少），但新建操作经 rewriter 的插入通知**自动进表**、当轮就会被处理，所以一轮工作表排空就能到底；预算数的是"完整轮"（进表扫描＋工作表处理＋区域化简）的重复次数，只在两轮之间检查——防的是跨轮才显形的不收敛，超限按 best-effort 停止且不报错（§5.4 有完整的预算账）。
 
 ### 3.3 Pattern 冲突：两条生产线抢同一个节点
 
@@ -81,7 +81,7 @@ PassPipelineRegistration<>(
 - Pattern 说：右侧是 -0.0，把 add 换成左侧那个现成的 `5.0` 常量；
 - fold 说：两个操作数都是常量，我直接算 `5.0 + (-0.0) = 5.0`，物化一个新常量。
 
-两条路算出的**最终值相同**（IEEE 754：`x + (-0.0) = x` 对一切 x 成立），加上驱动的常量去重（uniquing，物化重复常量时优先复用已有节点），所以无论谁先动手，输出都收敛到同一个 IR：一个值 5.0 的常量。§5 的 `conflict_regimes.mlir` 把三种局面排在一起实测：**两者都能动**（splat 常量对 splat 常量）、**只有 fold 能动**（非 splat 常量没有单一恒等值，`isSplat()` 不过，但逐元素照算不误）、**只有 Pattern 能动**（入口参数不是常量，fold 无从下手；代数化简只要求"被加的那一侧是常量"）。真正的工程红线是：竞争的 Pattern 必须都正确——收益排序（`OpRewritePattern` 构造的第二个参数，默认 1，高分先试）只决定谁先上，不豁免谁做数学题。
+两条路算出的**最终值相同**（IEEE 754：`x + (-0.0) = x` 对一切 x 成立），所以无论谁先动手，输出都收敛到同一个 IR：一个值 5.0 的常量。收敛靠的不是"物化时复用已有节点"——本版 MLIR（18.1.8）里 fold 物化时直接新建常量，不复用任何人；输掉一方留下的旧常量失去使用者后被当死代码收走，若旧常量另有使用者、图中一度并存两个 5.0，去重要等**下一轮迭代开头的进表阶段**才由 `OperationFolder` 的 uniquing 完成。这个时机可以实测：让 5.0 常量再喂一个别的算子（比如 relu），`canonicalize{max-iterations=1}` 的输出里就留着**两个** 5.0 常量，预算足够（`=2` 起）时下一轮进表把它们合成一个——多出来的那一轮恰好就是去重发生的时机。§5 的 `conflict_regimes.mlir` 把三种局面排在一起实测：**两者都能动**（splat 常量对 splat 常量）、**只有 fold 能动**（非 splat 常量没有单一恒等值，`isSplat()` 不过，但逐元素照算不误）、**只有 Pattern 能动**（入口参数不是常量，fold 无从下手；代数化简只要求"被加的那一侧是常量"）。真正的工程红线是：竞争的 Pattern 必须都正确——收益排序（`OpRewritePattern` 构造的第二个参数，默认 1，高分先试）只决定谁先上，不豁免谁做数学题。
 
 ![Pattern 冲突判定图：左右两侧分别是 fold 与 SimplifyAddNegZero 两条生产线的上岗条件清单，中间是 conflict_regimes.mlir 三个 add 的适用矩阵——(1) 两个 splat 常量相加两者都适用、(2) 非 splat 常量只有 fold 逐元素照算、(3) 入口参数只有 Pattern 能换边，均标 ✓/✗ 与实测结局；底部是 -canonicalize 的真实输出](images/04-pattern-conflict.svg)
 
@@ -156,7 +156,7 @@ void mlir::mini::registerShapeInferencePass() {
 }
 ```
 
-配套改动二：`MiniOpt.cpp` 在既有注册后面加一行 `mlir::mini::registerCombinedOptPipeline();`。配套改动三：`lib/CMakeLists.txt` 的源文件列表加一行 `CombinedPipeline.cpp`。头文件 `Passes.h` 里两个新声明需要 `#include <memory>` 和 `class Pass;` 前置声明——这不是小事，§6 错误 1 记录了今天真实踩到的编译错误。其余文件一行未动；`diff -rq` 实测相对 Day 47 只有上述 5 处功能改动＋两处注释标点差异。
+配套改动二：`MiniOpt.cpp` 在既有注册后面加一行 `mlir::mini::registerCombinedOptPipeline();`。配套改动三：`lib/CMakeLists.txt` 的源文件列表加一行 `CombinedPipeline.cpp`。头文件 `Passes.h` 里两个新声明需要 `#include <memory>` 和 `class Pass;` 前置声明——这不是小事，§6 错误 1 记录了今天真实踩到的编译错误。其余文件一行未动；`diff -rq` 实测相对 Day 47 只有上述 5 处功能改动＋两处注释级差异——`MiniDialect.td` 一处是引号样式（半角引号改全角），`AddFold.cpp` 一处是删去"（见教程 4.3 节）"交叉引用，属内容删减而非标点（注：Day 47 的 `AddFold.cpp` 注释后来在第 47 天自己的技术校对中又改过两段，今天再直接 diff 该文件会连那两段一起看到，那不算今天的改动）。
 
 ### 5.3 运行与观察：同一文件，四种顺序
 
@@ -235,7 +235,7 @@ $B --pass-pipeline='builtin.module(canonicalize{max-iterations=1})' cascade_chai
 - `max-iterations=0`：**一个字节都不动**。四个 add、一个 mul、五层结构原样——零轮预算＝零工作，连第一层 `1+2` 都不折；
 - `max-iterations=1`：与默认的 10 轮**逐字节相同**——四层 add 级联塌缩成单个常量 `1.100000e+01`（= 1+2+3+4+1），`mul(x, 1.0)` 消失，双 relu 塌成单层，最后只剩 `mini.constant dense<1.100000e+01> ＋ mini.relu`。
 
-这张对照表说明"轮数预算"花在哪：删减型重写（只删节点、只换边）的级联靠工作表回表机制在一轮内到底，预算从 1 提到 10 没有额外收益；但预算砍到 0，连第一枪都不响。真正吃多轮预算的是"会生成新操作的 Pattern"——那类重写每轮都可能制造新的匹配机会，需要上限防住病态循环，这也是选项默认给 10 而不是无限的原因。
+这张对照表划清"轮数预算"的边界。预算数的是**完整轮**（进表扫描＋工作表处理＋区域化简）的重复次数，检查只发生在两轮之间：级联每层折叠都会物化一个新常量（删旧造新、净减少），一轮到底靠的不是"不新增操作"，而是新建操作经插入通知**自动进表**、当轮就会被处理——预算从 1 提到 10 自然没有额外收益，砍到 0 则连第一枪都不响。真正吃多轮的是**对回表不可见**的改动：每轮末尾才跑的区域/CFG 化简（`simplifyRegions`）之后才出现的匹配、对容器算子的匹配——每轮结束都有改动、表内却已排空，只能靠下一轮的重新进表捡回来。至于"每次重写都生成新的可匹配操作"的病态 Pattern，预算恰恰防不住——新操作自动进表、工作表永远排不空，卡死在第 1 轮**内部**，轮数检查根本轮不到执行（在临时目录挂一个每次重写造两个新 `mini.add` 的病态 Pattern 实测：`max-iterations=1` 与默认 10 都在 10 秒超时内跑不完；轮内失控的保险是另一个选项 `max-num-rewrites`——单轮内 Pattern 重写次数上限，同一副本设成 100 即 0.02 秒停住）。选项默认给 10 而不是无限，是给"跨轮才显形"的不收敛设编译时间上限；超限时 Canonicalizer 按 best-effort 静默停止、不报错——上游 `Canonicalizer.cpp` 注释原话："Non-convergence is not a pass failure"。
 
 ## 6. 常见错误与排查
 
@@ -275,7 +275,7 @@ $B --pass-pipeline='builtin.module(canonicalize{max-iterations=1})' cascade_chai
 
 ### 选做挑战
 
-给 `mini-combined` 尾部再接一段 `mini-infer-shape`，构成"推导→规范化→再推导"三段管道。预测：第三段会细化几个结果？（提示：规范化只会**删**节点，不会把已细化的 `2x2` 变回 `?`，也不会造出新的 `?`。）用 `--mlir-print-ir-after-all` 验证第三段前后 IR 是否逐字节相同——如果是，这就解释了为什么真实编译器的管道宁可精心调顺序，也不无脑循环到固定点：稳定之后的每一轮都是纯开销。
+给 `mini-combined` 尾部再接一段 `mini-infer-shape`，构成"推导→规范化→再推导"三段管道。预测：第三段会细化几个结果？（提示：盯住形状不变式——规范化并不只删节点：fold 会物化新常量，但物化类型跟随被折算子的结果类型，Pattern 换边也要求替换值与结果同型，所以静态维 `2x2` 不会被改回 `?`、也不会造出新的 `?`；推导本身只做信息增量、绝不改写已有数字。）用 `--mlir-print-ir-after-all` 验证第三段前后 IR 是否逐字节相同——如果是，这就解释了为什么真实编译器的管道宁可精心调顺序，也不无脑循环到固定点：稳定之后的每一轮都是纯开销。
 
 ## 8. 今日验收
 
@@ -292,3 +292,4 @@ $B --pass-pipeline='builtin.module(canonicalize{max-iterations=1})' cascade_chai
 明天是第 7 周复盘（Day 49）：站在今天"错序窗口"的实验结果上，回答计划里的复盘问题——"Shape Inference、Fold 和 RewritePattern 的职责有什么不同""为什么一次 Pattern 遍历不一定得到最简 IR"，并构造一个必须连续执行两种 Pattern 才能完全优化的用例。今天的 §5.3 (c) 和 (d) 已经把答案预演了一半。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

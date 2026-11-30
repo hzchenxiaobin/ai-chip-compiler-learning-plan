@@ -198,7 +198,7 @@ def fig1() -> None:
         if i < len(days) - 1:
             b.append(sketch_line(x + bw + 1, by + bh / 2, x + bw + gap - 1,
                                  by + bh / 2, arrow=True, sw=1.8))
-    b.append(txt(bx + 4, by - 8,
+    b.append(txt(196, by - 8,
                  "前五天：每条 Pattern 自己的单测里都收敛", 11.5, MUTED))
     b.append(txt(bx + 5 * (bw + gap) + 2, by - 8,
                  "今天：组合之后的三类新行为", 11.5, ORANGE, bold=True))
@@ -426,7 +426,7 @@ def fig2() -> None:
         ("3", "起点 floor→relu→transpose", 520),
         ("2", "换 (F,R) → (R,F)：总逆序 3→2", 556),
         ("1", "换 (F,T) → (T,F)：总逆序 2→1", 592),
-        ("0", "规范形 transpose→relu→floor", 628),
+        ("0", "换 (R,T) → (T,R)：1→0，规范形 transpose→relu→floor", 628),
     ]
     lx = 644
     prev_y = None
@@ -625,7 +625,7 @@ def fig4() -> None:
                  "每张图断言五条：数值逐位相等 / fixpoint / 二次运行零轮（幂等）/ op 数不增 / 无振荡",
                  11, INK))
     b.append(txt(56, 284,
-                 "30% 的图以 add(x,y) 起头（融合机会）、15% const 起头（折叠机会）；cast 全部 f32→f32",
+                 "30% 阈值 add(x,y) 起头、未中者再按 15% 阈值 const 起头（本批 64/29 组）；cast 全部 f32→f32",
                  10.5, MUTED))
 
     # ---- 左下：MLIR 探针 ----

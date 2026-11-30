@@ -17,7 +17,10 @@
 //      拦下）。把正确顺序固化成管道名，使用者想排错都难。
 //   2. 管道是一等公民。PassPipelineRegistration 与单个 Pass 的
 //      PassRegistration 写进同一张全局注册表，命令行解析器
-//      不区分"一个 Pass"和"一条管道"——上游 -O2 就是这么拼的。
+//      不区分"一个 Pass"和"一条管道"——上游 mlir-opt 的
+//      --sparsifier 等命名管道就是这么拼的（mlir-opt --help 的
+//      "Pass Pipelines"一节可查；mlir-opt 并没有 -O2 这类
+//      总开关，-O2 会被当成未知参数拒收）。
 //   3. 管道是复盘的锚点。Day 49 复盘要回答"两种 Pattern 为什么
 //      要连续执行"，答案的实验载体就是这条管道。
 //

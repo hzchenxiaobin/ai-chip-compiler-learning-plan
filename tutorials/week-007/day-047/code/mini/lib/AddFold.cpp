@@ -24,8 +24,8 @@
 // 一个节点（OperationFolder 的 uniquing），不重复往图里塞。
 //
 // 两道护栏（对应计划里"限制过大 Tensor 的编译期展开"）：
-//   类型护栏：结果类型 == 两个操作数类型，才保证物化出的常量能
-//             无缝顶替 add 的结果（Day 46 的教训原样搬来）；
+//   类型护栏：结果类型 == 两个操作数类型——一删，动态维 ? 闯进
+//             元素个数计算，Release 下静默产出空常量（第 6 节错误 2）；
 //   尺寸护栏：元素个数 > kMaxFoldElements 就拒绝——每折叠一次是
 //             O(N) 次 APFloat 加法，还要物化一个 N 元素的新属性；
 //             大常量在编译期展开的开销可能超过它省下的运行期开销。
@@ -81,10 +81,10 @@ OpFoldResult mini::AddOp::fold(mini::AddOp::FoldAdaptor adaptor) {
     return {}; // 有一个不是常量：无活可干，交回驱动
 
   // 类型护栏：add 的结果类型必须和两个操作数类型完全一致。
-  // Verifier 对动态维保守放行（?x3 与 2x3 记 Same），但物化出的常量
-  // 类型跟着属性走（静态 2x3），顶替一个 ?x3 的结果会让使用者类型
-  // 对不上——canonicalize 之后 IR 过不了验证（第 6 节错误 1）。
-  // 顺带排除了 rank 或维数不一致的非法输入在 fold 里被误算。
+  // Verifier 对动态维保守放行（?x3 与 2x3 记 Same），但护栏一删，
+  // resType 的动态维 ? 会闯进元素个数计算：Release 构建编译掉
+  // assert，哨兵值算出负数骗过尺寸护栏，静默产出 0 元素空常量
+  // （第 6 节错误 2 的四步连锁）；顺带排除 rank/维数不一致被误算。
   if (getRes().getType() != getLhs().getType() ||
       getRes().getType() != getRhs().getType())
     return {};

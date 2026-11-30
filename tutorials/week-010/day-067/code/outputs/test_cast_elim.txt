@@ -50,7 +50,7 @@
 [PASS] G5 trunci∘extsi（i8→i32→i8，恒等）：消除为 return %arg0——整数回环有折叠
 [PASS] G6 extsi∘trunci（i32→i8→i32，有损）：原样保留 2 op（正确拒绝）
 [PASS] G7 bitcast 链 f32→i32→f32：消除为 return %arg0（双射重解释）
-[PASS] G8 bitcast i8→ui8：ui8 类型不存在——MLIR 整数 signless，符号在 op 不在类型
+[PASS] G8 bitcast i8→ui8：Verifier 拒绝——ui8 类型本身合法，但 arith 算子只收 signless 整数，符号在 op 不在类型
 
 ==================================================================
 汇总：PASS 39 / FAIL 0 / SKIP 0

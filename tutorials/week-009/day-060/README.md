@@ -7,11 +7,10 @@
 
 ## 1. 今天解决什么问题？
 
-从一个每个推理框架都要回答的问题开始：全连接层前面有一步 bias 相加，`logits (8, 1000, 256) + bias (256,)`。两个形状完全不同的张量相加，框架**既没报错也没复制 256 份 bias**——输出形状 `(8, 1000, 256)` 是推导出来的。但你把 bias 写成 `(256, 1)`（同样有 256！），同一行加法立刻爆炸（本机 numpy 1.26.4 实测）：
+从一个每个推理框架都要回答的问题开始：全连接层前面有一步 bias 相加，`logits (8, 1000, 256) + bias (256,)`。两个形状完全不同的张量相加，框架**既没报错也没复制 256 份 bias**——输出形状 `(8, 1000, 256)` 是推导出来的。但你把 bias 写成 `(256, 1)`（同样有 256！），同一行加法立刻爆炸（本机 numpy 1.26.4 实测，这是 `+` 运算符的执行口径报错）：
 
 ```text
-ValueError: shape mismatch: objects cannot be broadcast to a single shape.
- Mismatch is between arg 0 with shape (8, 1000, 256) and arg 1 with shape (256, 1).
+ValueError: operands could not be broadcast together with shapes (8,1000,256) (256,1)
 ```
 
 为什么 `(256,)` 行而 `(256, 1)` 不行？因为 Broadcast 比较形状的方式**不是「两边都有 256 就能配」，而是从最右维对齐、逐位比较**：`(256,)` 右对齐后是 `(1, 1, 256)`，三个位置分别是 `1 vs 8`、`1 vs 1000`、`256 vs 256`，全部相容；`(256, 1)` 右对齐后是 `(1, 256, 1)`，第 1 维 `256 vs 1000` 既不相等也没有 1——失配。
@@ -308,6 +307,9 @@ stride-0 视图与未知维度两段（真实输出节选）：
       %9 = arith.addf %7, %8 : f32
       ...
       %8 = memref.load %2[%arg0, %c0] : memref<2x1xf32>        // c：d1 钉死 0
+  // 注：b 与 c 的两行 load 分别取自第一、第二段 scf.for 嵌套（两段循环各取
+  // 一行拼在这里）；两个 %8 是不同循环体里的不同 SSA 值，完整输出见
+  // code/outputs/broadcast_add_loops.mlir
 
 == 6. mlir-cpu-runner 真实执行 ==
   33     // o1[0,2] = 3 + 30   （b 沿行广播）
@@ -330,7 +332,7 @@ stride-0 视图与未知维度两段（真实输出节选）：
 四个层次的结论：
 
 1. **形状推导在编译期一次做完**。`shape.broadcast` 吃到两个 `const_shape`，`--canonicalize` 直接折成结果常数 `[2, 3]`、`[8, 1000, 256]`——与 mini 手推逐位一致。这就是 Shape 推导 Pass 的样子：纯元数据运算，不碰数据。
-2. **失配的形状却静态不报错（缺口）**。`(2,3)` 与 `(4,)` 的 `shape.broadcast` 在 canonicalize 后**原样保留**、exit=0——错误要等运行期才暴露。numpy 和 mini.broadcast 都是静态拦的（`ValueError` / `BroadcastError`），这个缺口和昨天 `memref.reshape` 放行元素数违规是同一类问题：**静态可见的失配，就该在 Verifier 静态拦住**。
+2. **失配的形状却静态不报错（缺口）**。`(2,3)` 与 `(4,)` 的 `shape.broadcast` 在 canonicalize 后**原样保留**、exit=0。错误去哪了？按 shape 方言规范（LLVM 18 的 `ShapeOps.td`），失配时它的求值结果不是异常而是一个**错误形状值**——`!shape.shape` 类型能承载这个值，让它随数据流传播（结果类型若是 extent tensor `tensor<?xindex>`、装不下错误值，规范写明行为可能未定义），何时变成可见错误取决于消费方。numpy 和 mini.broadcast 都是静态拦的（`ValueError` / `BroadcastError`），这个缺口和昨天 `memref.reshape` 放行元素数违规是同一类问题：**静态可见的失配，就该在 Verifier 静态拦住**。shape 方言自己也备了两个 op 补这个缺口：`shape.cstr_broadcastable`（返回 witness，规范写明「cstr 系 op 表示运行期断言」，配 `shape.assuming` 用）和 `shape.is_broadcastable`（返回 i1 谓词，判定逻辑与 `shape.broadcast` 同一规范）；本机实测 18.1.8 的 `--canonicalize` 不把后者的常量情形折成常数——它们提供的是运行期断言，替代不了静态 Verifier，但正是 Day 61 动态 Shape 约束会遇到的 op。
 3. **广播在后端就是「少一个下标」**。`--convert-linalg-to-loops` 降出的循环里，`a` 用 `[%arg0, %arg1]` 寻址，`b` 只用 `[%arg1]`，`c` 用 `[%arg0, %c0]`——indexing map 丢掉/钉死的下标，就是 mini 说的 stride 0。**两套说法，一个事实**。`cpu-runner` 打出的 33/25/101/206 与 5.3 节 Python 侧数值逐位对上。
 4. **Verifier 拦对了什么**。`bad_broadcast.mlir` 两间房都被静态拒绝：`(2,3)+(4,)` 报 `inferred ... dimension #0 to be 3, but found 4`；`(3,1)+(2,3)` 报 `inferred ... to be 2, but found 3`——报错文本说的正是三态判定的第三态，和 mini 的 `BroadcastError` 同口径。
 
@@ -346,9 +348,9 @@ stride-0 视图与未知维度两段（真实输出节选）：
 **错误 2：把广播当复制——往广播视图里写数据**
 
 - **现象**：想就地更新 `v = np.broadcast_to(b, (100000, 3))`，报 `ValueError: assignment destination is read-only`；改用增强赋值 `x = np.zeros(3); x += np.ones((4, 1))`，又报 `ValueError: non-broadcastable output operand with shape (3,) doesn't match the broadcast shape (4,3)`（均为本机实测原文）。
-- **原因**：广播维 stride 0——10 万个逻辑行指着同一排 3 个格子，写哪个都说不清，所以 numpy 把广播视图设成只读；增强赋值要求输出形状**不小于**广播形状，`(3,)` 装不下 `(4,3)`。
+- **原因**：广播维 stride 0——10 万个逻辑行指着同一排 3 个格子，写哪个都说不清，所以 numpy 把广播视图设成只读；增强赋值的判据是「输出形状必须恰为全体操作数（**含输出自身**）广播后的形状」——输出也参与广播：比输入的广播形状大且可达是合法的（本机实测 `np.add(np.ones(3), np.ones(3), out=np.full((2,3), -1.))` 成功，输入被广播放大），不可达才报错（实测 `np.add(np.ones((4,3)), np.ones((4,3)), out=np.zeros((5,4)))` 报 `operands could not be broadcast together with shapes (4,3) (4,3) (5,4)`——报错文本把 out 当第三个广播操作数列出）；`(3,)` 装不下 `(4,3)`。
 - **定位**：`v.flags.writeable` 一眼看出只读；增强赋值的报错会直接给出「广播形状 (4,3)」——那就是结果本该有的形状。
-- **修复**：要真的落盘就显式物化 `np.broadcast_to(...).copy()`（此时才付出内存），或用 `np.add(a, b, out=形状匹配的缓冲)`；写编译器时把「广播视图只读」「输出形状 = 广播形状」当成 mini.broadcast Verifier 的两条硬规则。
+- **修复**：要真的落盘就显式物化 `np.broadcast_to(...).copy()`（此时才付出内存），或用 `np.add(a, b, out=形状匹配的缓冲)`；写编译器时把「广播视图只读」「输出形状 = 含输出在内的广播形状」当成 mini.broadcast Verifier 的两条硬规则。
 
 **错误 3：拿 `-1` 当广播的未知维度**
 
@@ -399,3 +401,5 @@ stride-0 视图与未知维度两段（真实输出节选）：
 明天（Day 61）把今天的 `None` 正规化：动态 Shape 表示——动态维度、符号维度和运行期 Shape 参数，重点区分「未知」（编译期还不知道，但取值受约束）与「任意」（任何取值都合法）。今天 meet 规则里那句「运行期必须是 d 或 1」的口头约束，明天会变成 IR 里可检查的类型。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

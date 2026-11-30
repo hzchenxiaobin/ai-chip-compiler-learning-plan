@@ -12,7 +12,7 @@ D75 的重算账（R3）、D75 的舒适区（R4）、外加合法性的 L 规�
            ＋ 理由（合法性 / 评分 / 门槛，三类可归因）
            ＋ 融合前后的 mini-IR 对照
     模式  = force 强制融合（合法即融，评分照记——A/B 校准的测量工具）
-           ＋ auto 自动决策（评分 > 0 且过三个硬门槛）
+            ＋ auto 自动决策（三道硬门槛：评分 > 0 / 零 spill / 寄存器并发 ≥ 3）
 
 统一计价的纪律（沿用 D75 的「不编数字」）：
   - 只对「有账」的项计价：ΔB（D72）、重算罚（D75 扩展②）、spill 两趟税（D73）；
@@ -112,7 +112,11 @@ ASSUMPTIONS: list[str] = [
 
 @dataclass(frozen=True)
 class Op:
-    """融合组里的一个算子。静态维度用非负整数，未知维度用 -1（D61 口径）。"""
+    """融合组里的一个算子。静态维度用非负整数，未知维度用 -1。
+
+    -1 是本系列 Python 候选结构自带的未知记号（D75 起沿用）；D61 的 shape
+    语义里 -1 就是负数维度、直接非法——这里沿用的只是它的纪律：未知 ≠ 任意。
+    """
 
     kind: str                                        # "matmul" | "add" | "relu"
     in_shapes: tuple[tuple[int, ...], ...]
@@ -483,9 +487,10 @@ class CostModel:
                 rep.reasons = fails
             else:
                 rep.action = "fuse"
-                rep.reasons = [f"评分 {declared.score:,} B > 0 且三门槛全过"
-                               f"（零 spill / staging ok / 寄存器并发 "
-                               f"{declared.reg_tiles} ≥ {self.min_concurrency}）"]
+                rep.reasons = [f"评分 {declared.score:,} B > 0、零 spill、"
+                               f"寄存器并发 {declared.reg_tiles} ≥ "
+                               f"{self.min_concurrency}"
+                               "——三道硬门槛全过（E5）"]
 
         # ---- 形式排序提示（E6：只提示，不改写决策）----
         for fname, fs in rep.forms.items():
@@ -879,7 +884,8 @@ def main() -> None:
     check("2a keep 形式评分 = 64 B（与 D72 的 ΔB 逐位一致；活集 272 B 零 spill）",
           fs.score == 64 and fs.delta_b == 64 and fs.spill_bytes == 0
           and fs.live_bytes == 272)
-    check("2b auto 判 fuse：三门槛全过（零 spill / staging ok / 寄存器并发 240）",
+    check("2b auto 判 fuse：三道硬门槛全过（评分 64 B > 0 / 零 spill / "
+          "寄存器并发 240）；staging ok 是报告量不是门槛（E5）",
           rep.action == "fuse" and fs.reg_tiles == 240 and fs.staging_ok)
     rep_f = model.evaluate(cand_full(2, 3, 2), mode="force")
     check("2c force 也判 fuse，但理由不同（只看合法性，评分照记）",
@@ -1024,7 +1030,9 @@ def main() -> None:
           and skinny_rep.forms["keep"].concurrent_tiles == 1
           and skinny_rep.forms["keep"].reg_tiles == 3
           and any("staging" in u for u in skinny_rep.unpriced)
-          and skinny_rep.action == "fuse")
+          and skinny_rep.action == "fuse"
+          and "三道硬门槛全过" in skinny_rep.reasons[0]
+          and all("staging" not in r for r in skinny_rep.reasons))
 
     # ---- 6. IR 对照：R1 双形式与 R3 双形式 ----
     print("\n== 6. IR 对照（第二份产出）：同一张图、两种形式的融合后 IR ==")
@@ -1100,7 +1108,8 @@ def main() -> None:
     refuse_rows = [results[e.name] for e in all_cases
                    if results[e.name].action == "refuse"]
     check("7d 理由可归因：auto 拒绝行的首条理由 ∈ {合法性：/ 评分 / 一票否决：spill"
-          " / 并行度门槛：}（cost model 把 D75 的四层判据归成三类）",
+          " / 并行度门槛：}（cost model 把 D75 的四层判据归成三类归属、"
+          "四个理由前缀）",
           all(r.reasons[0].startswith(prefixes) for r in refuse_rows))
     check("7e 形式提示出现在该出现的地方：R1（keep 拒、recompute 分高）与 "
           "R3recompute（recompute 拒、keep 分高）都有提示",

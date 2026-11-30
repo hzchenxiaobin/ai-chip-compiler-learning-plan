@@ -2,7 +2,7 @@
 
 > **今日目标**：完成本教程后，你能把 Day 43 的 R0～R4 规则表翻译成 C++（`lib/ShapeInferencePass.cpp`），构建出带 `-mini-infer-shape` 的 mini-opt；能用 8 个探针区分"推导补 `?`"、"推导保留 `?`"和"冲突报错"三种行为；能解释结果类型更新为什么只细化 `?`、绝不改写已有数字。
 > **预计时间**：学习 30 分钟＋实践 45 分钟
-> **前置准备**：Day 41～43 的 mini 方言工程与 Python 规则表（`tutorials/week-007/day-043/code/`）、LLVM/MLIR 18.1.8（含 `MLIRConfig.cmake`）、CMake 与 Ninja。实测环境：Ubuntu 20.04.5 LTS（aarch64）、gcc 9.4.0、cmake 3.20.5、ninja 1.10.0。
+> **前置准备**：Day 41～43 的 mini 方言工程（基线最新在 `tutorials/week-006/day-042/code/mini`，本日 `code/mini` 自带完整基线、可独立构建）与 Day 43 的 Python 规则表（`tutorials/week-007/day-043/code/matmul_infer.py`）、LLVM/MLIR 18.1.8（含 `MLIRConfig.cmake`）、CMake 与 Ninja。实测环境：Ubuntu 20.04.5 LTS（aarch64）、gcc 9.4.0、cmake 3.20.5、ninja 1.10.0。
 > **今日产出**：`code/mini/lib/ShapeInferencePass.cpp`（约 160 行的推导 Pass）、mini 工程的 4 处接缝改动、8 个探针（`code/probe_*.mlir`）和一键重放脚本（`code/run_all.sh`）——以下全部命令与输出都是真实运行记录。
 
 ## 1. 今天解决什么问题？
@@ -30,7 +30,7 @@ Day 43 交付了一张 Python 规则表 `matmul_infer.py`：15 行测试全绿�
 
 三步翻译，每步只做一件事：
 
-1. **纯函数** `inferMatmulShape(lhs, rhs)`：R0～R4 的 C++ 直译。只看两个操作数类型，算出"输出 shape 应该是什么"——不碰 IR、不诊断，可以直接单元测试。
+1. **纯函数** `inferMatmulShape(lhs, rhs)`：R0～R4 的 C++ 直译（R0 的防御面比 Python 版窄，只保留"秩相等"检查，5.2 节有对照）。只看两个操作数类型，算出"输出 shape 应该是什么"——不碰 IR、不诊断，可以直接单元测试。
 2. **合并规则** `refineShape(old, inferred)`：推导值与结果类型里已有信息逐维合并——`?` 补、数字留、冲突报错（3.3 节）。
 3. **Pass 壳**：遍历函数里的 `mini.matmul`，把前两步串起来，用 `setType` 写回，再注册进 mini-opt。
 
@@ -50,7 +50,7 @@ Day 43 交付了一张 Python 规则表 `matmul_infer.py`：15 行测试全绿�
 
 - 一句通俗解释：**更新结果类型不是给每个读者发通知，而是直接改那张贴在值上的便签**——所有读者下次来读，看到的就是新的。
 - 工程类比：办公室白板上贴着一张便签"`%0 : tensor<?x?xf32>`"。谁引用 `%0`，看的就是这张便签。你把便签改成 `2x2`，后面所有引用者（下一个 matmul、func.return）不需要任何操作，自动看到新类型。
-- 对应到技术上是……`op.getRes()` 返回的是 `Value`（准确说是 `OpResult`），类型存在 **Value 本身**上，而不是存在每个使用点。调用 `Value::setType(RankedTensorType::get(shape, elemType))` 换掉值本身的类型，IR 里所有使用者即刻生效。这也是链式 matmul 能**一趟遍历传播到底**的根基：`walk` 按定义序先访问 `%0 = matmul(...)` 并细化它，等访问 `%1 = matmul(%0, ...)` 时，读到的 lhs 类型已经是细化后的（5.3 节探针 4 实测）。
+- 对应到技术上是……`op.getRes()` 返回的是 `Value`（准确说是 `OpResult`），类型存在 **Value 本身**上，而不是存在每个使用点。调用 `Value::setType(RankedTensorType::get(shape, elemType))` 换掉值本身的类型，IR 里所有使用者即刻生效。这也是链式 matmul 能**一趟遍历传播到底**的根基：`walk` 在同一 Block 里按程序序先访问 `%0 = matmul(...)` 并细化它（直线 SSA 代码里程序序即定义序），等访问 `%1 = matmul(%0, ...)` 时，读到的 lhs 类型已经是细化后的（5.3 节探针 4 实测）。
 - 类比边界（重要，探针 7 实测）：**函数签名不是"使用者"**。`func.return` 的操作数类型要求与函数签名一致，而签名是函数的 `function_type` **属性**，不随 `setType` 自动更新。Pass 把 `%0` 细化成 `2x2` 之后，`return %0` 与签名里的 `?x?` 对不上，Pass 之后的重新验证（mlir-opt 默认 `--verify-each`）当场报错。今天的探针因此都让细化结果"就地观察、不外传"。
 
 ### 3.3 合并规则：已有数字是承诺，`?` 才是空位
@@ -71,16 +71,16 @@ Day 43 交付了一张 Python 规则表 `matmul_infer.py`：15 行测试全绿�
 
 ## 4. 图解核心机制：三层结构的推导 Pass
 
-![ShapeInferencePass 内部机制：lhs/rhs 类型经纯函数 inferMatmulShape（R1～R4）得出 inferred shape，再经 refineShape 与已有结果类型逐维合并，相同则不碰 IR，不同则 setType 写回，全体使用者可见；底部是 walk 按定义序一趟传播链式 matmul](images/02-mechanism.svg)
+![ShapeInferencePass 内部机制：lhs/rhs 类型经纯函数 inferMatmulShape（R1～R4）得出 inferred shape，再经 refineShape 与已有结果类型逐维合并，相同则不碰 IR，不同则 setType 写回，全体使用者可见；底部是 walk 在同一 Block 里按程序序访问、链式 matmul 一趟传播到底](images/02-mechanism.svg)
 
-**图 2**：左上是两个输入（`tensor<2x?xf32>` 和 `tensor<?x2xf32>`，主角还是 `2x? · ?x2`）；中间橙色卡片是纯函数 `inferMatmulShape`——R1～R4 每条都在回答"输出的一类维度从哪来"，产物是 inferred shape `[2, 2]`；往下是 `refineShape` 合并表，`old` 是 `?` 的维采纳推导值、是数字的维保留；右侧绿色卡片是 `setType` 写回后的结果 `tensor<2x2xf32>`，以及"所有使用者一起看到"的注记。底部蓝条是 `walk` 的定义序保证：链式 matmul 一趟传播到底。
+**图 2**：左上是两个输入（`tensor<2x?xf32>` 和 `tensor<?x2xf32>`，主角还是 `2x? · ?x2`）；中间橙色卡片是纯函数 `inferMatmulShape`——R1～R4 每条都在回答"输出的一类维度从哪来"，产物是 inferred shape `[2, 2]`；往下是 `refineShape` 合并表，`old` 是 `?` 的维采纳推导值、是数字的维保留；右侧绿色卡片是 `setType` 写回后的结果 `tensor<2x2xf32>`，以及"所有使用者一起看到"的注记。底部蓝条是 `walk` 的访问顺序保证：同一 Block 里的兄弟操作按程序序访问（直线 SSA 代码里程序序即定义序），链式 matmul 一趟传播到底。
 
 按图中编号逐步过一遍 `runOnOperation` 里发生的事：
 
 1. **取操作数类型**：`op.getLhs().getType()` 等，`llvm::cast<RankedTensorType>` 是安全的——ODS 的 `Mini_F32Tensor2DPlus` 已保证每个操作数都是 ranked f32 tensor。
 2. **纯函数推导**：`inferMatmulShape(lhs, rhs)` 跑 R0～R4，返回 `[2, 2]`。它**不碰 IR、不诊断**，失败只返回 `failure()`（R0 兜底：正常管线里 Verifier 已拦过结构性非法）。
 3. **合并**：`refineShape(res.getShape(), *inferred)` 逐维三分支（3.3 节的表）。冲突时 `emitOpError` 打印"inferred X but result type is Y"，再 `signalPassFailure()`——把矛盾摆上桌面。
-4. **短路**：合并结果与原 shape 完全相同（全静态输入、或一个 `?` 都推不出来）就 `return`，**不碰 IR**——避免"Pass 动过 IR"的假象，也让增量编译、Pass 失效管理少背锅。
+4. **短路**：合并结果与原 shape 完全相同（全静态输入、或一个 `?` 都推不出来）就 `return`，**不碰 IR**——收益是给人看的 IR 对比：diff 前后打印的 IR，或用 `--mlir-print-ir-after-all --mlir-print-ir-after-change`（只在 IR 变化时才打印）确认这个 Pass 动没动过 IR，一眼见分晓（实测：`probe_static.mlir` 走短路、什么也不打印，`probe_refine_k.mlir` 才打印 dump）。别指望它给"Pass 失效管理"省事——MLIR 的分析失效由 Pass 自己声明的 `PreservedAnalyses` 驱动（`Pass.h` 的 `markAllAnalysesPreserved` / `preserve<...>` 一族），PassManager 按声明失效，并不检测"IR 是否真的被改"，mlir-opt 也没有增量编译机制。
 5. **写回**：`op.getRes().setType(RankedTensorType::get(*refined, res.getElementType()))`——shape 用新的，元素类型恒为 f32 原样带过来。
 
 第 5 步之后控制权回到 `walk`，继续访问下一个操作——因为类型存在 Value 上，下一个 matmul 读 `%0` 时拿到的已经是 `2x3`。这就是底部蓝条说的"一趟到底"，不需要迭代到不动点。
@@ -111,7 +111,7 @@ tutorials/week-007/day-044/code/
 
 ### 5.2 编写代码
 
-**第一层：纯函数，R0～R4 的 C++ 直译**（`lib/ShapeInferencePass.cpp`，与 Day 43 的 Python 逐条对应）：
+**第一层：纯函数，R0～R4 的 C++ 直译**（`lib/ShapeInferencePass.cpp`。R1～R4 的取维规则与 Day 43 的 Python 逐条对应；失败兜底比 Python 版窄——只查"秩相等"一条：unranked、rank<2 在 C++ 里由参数类型和 ODS 约束挡住，K 不等则由 Verifier 规则 3 在管线里先拦，实测 `2x3 · 2x2` 解析期就报错、根本到不了 Pass。注意单独单元测试这个函数时，它对 `2x3 · 2x2` 会照常返回 `[2, 2]` 而不是失败——这一点与 Python 版的防御语义不同，别拿 Python 的 FAIL 当它的预期）：
 
 ```cpp
 FailureOr<SmallVector<int64_t, 4>> inferMatmulShape(RankedTensorType lhs,
@@ -168,8 +168,9 @@ struct ShapeInferencePass
   void runOnOperation() override {
     func::FuncOp func = getOperation();
 
-    // walk 默认 pre-order：SSA 直线代码里定义先于使用被访问，
-    // 链式 matmul 一趟就能传播到底。
+    // walk 默认 post-order，但 pre/post 只决定“祖先与嵌套后代”之间的
+    // 回调先后；同一 Block 里的兄弟操作在两种顺序下都按程序序访问——
+    // 直线 SSA 代码里程序序即定义序，链式 matmul 一趟就能传播到底。
     func->walk([&](::mini::MatmulOp op) {
       auto lhs = llvm::cast<RankedTensorType>(op.getLhs().getType());
       auto rhs = llvm::cast<RankedTensorType>(op.getRhs().getType());
@@ -223,10 +224,10 @@ mlir::mini::registerShapeInferencePass();  // 注册之后 -mini-infer-shape 才
 ```bash
 cmake -G Ninja -B /tmp/day044/build -S mini -DCMAKE_BUILD_TYPE=Release \
       -DMLIR_DIR=/usr/lib/llvm-18/lib/cmake/mlir
-cmake --build /tmp/day044/build
+cmake --build /tmp/day044/build && echo BUILD_OK
 ```
 
-本环境实测输出 `BUILD_OK`，产物 `/tmp/day044/build/bin/mini-opt`。（`run_all.sh` 会自动完成这一步，构建目录可用 `BUILD_DIR` 环境变量覆盖。）
+本环境实测：ninja 依次完成 16 个编译目标（进度行从 `[1/16]` 到 `[16/16] Linking CXX executable bin/mini-opt`），成功后 `&&` 打印标记 `BUILD_OK`（构造期间的全部告警都来自 MLIR 18 系统头文件的模板实例化，本工程源码无告警）。产物 `/tmp/day044/build/bin/mini-opt`。（`run_all.sh` 会自动完成这一步，构建目录可用 `BUILD_DIR` 环境变量覆盖。）
 
 ### 5.3 运行与观察：五个成功探针
 
@@ -263,7 +264,7 @@ rc=0
 - **chain**：`%0` 从 `?x?` 细化成 `2x3`；`%1` 的 lhs 显示的正是细化后的 `2x3`（一趟 `walk` 传播到底），而它的结果只细化为 `2x?`——N 的来源（`%c` 的最后一维）是 `?`，诚实保留。**一趟、部分细化、绝不发明**，三个性质在两行输出里全齐了。
 - **res_spellings**：三种写法都合法、都停在 `2x2`——区别在"哪几维是推导补的"，5.4 节专门看它。
 
-一个如实的注记：Pass 里挂着 `refined-results` 的 `Pass::Statistic` 计数器，但在本环境（MLIR 18.1.8 的 mini-opt）实测 `--mlir-pass-statistics` 打印的是空报告——所以今天的验收**不依赖统计表**，以打印出来的 IR 为准。
+一个如实的注记：Pass 里挂着 `refined-results` 的 `Pass::Statistic` 计数器，但在本环境（MLIR 18.1.8 的 mini-opt）实测 `--mlir-pass-statistics` 打印的是空报告——所以今天的验收**不依赖统计表**，以打印出来的 IR 为准。空报告不是这个 Pass 写错了：拿上游 `mlir-opt 18.1.8` 跑 `-cse --mlir-pass-statistics`，CSE 明明删掉了重复算子，报告同样只有表头（实测）；根因是发行版 MLIR 构建时未启用 `LLVM_ENABLE_STATS`——上游 `mlir/lib/Pass/PassStatistics.cpp` 里统计打印的逻辑整体包在 `#if LLVM_ENABLE_STATS` 里，只有报告表头无条件输出。统计表能不能用取决于工具链的构建配置，不是 Pass 代码的问题。
 
 ![实测对照：同一输入 2x? · ?x2 下结果类型三种写法的输出对照，加上 Verifier 拦截与 Pass 冲突两种失败路径的真实报错信息](images/03-results.svg)
 
@@ -313,7 +314,7 @@ rc=1
 - **现象**：对 `probe_return_mismatch.mlir` 跑 Pass，报 `error: type of return operand 0 ('tensor<2x2xf32>') doesn't match function result type ('tensor<?x?xf32>') in function @returns_refined`，rc=1。解析阶段它是完全合法的（`?x?` 对 `?x?`）。
 - **原因**：`setType` 改的是 **Value 本身**，所有使用者自动可见；但函数签名是函数的 `function_type` **属性**，不在"使用者"之列，不会自动更新。mlir-opt 默认 `--verify-each` 在 Pass 之后重新验证，`func.return` 的操作数类型（2x2）与签名（`?x?`）对不上，当场抓住。
 - **定位**：错误精确挂在 `func.return` 那一行，且消息把两个类型都打出来了。
-- **修复**：今天范围内最简单的做法是**让细化结果就地观察、不外传**（8 个探针里 7 个都这么写）；正解是让 Pass 同步更新函数签名——留给选做挑战。
+- **修复**：今天范围内最简单的做法是**让细化结果就地观察、不外传**（8 个探针里 7 个都这么写）；正解是让 Pass 同步更新函数签名——留给选做挑战。同一机制还有一个现场：细化结果喂给**下游算子**，见 6.5。
 
 ![细化结果 return 出函数的失败机制：左卡是存在 Value 上的类型便签（setType 后从 ?x? 变 2x2），右卡是函数 function_type 属性里的签名（仍是 ?x?），func.return 的操作数从 Value 读到 2x2，--verify-each 在 Pass 之后重新验证时与签名对不上而报错](images/04-value-type-vs-signature.svg)
 
@@ -325,6 +326,29 @@ rc=1
 - **原因**：lhs batch 是 `?`、rhs batch 是 4，R1 推出 batch=4；结果类型却承诺 batch=2。Verifier 拦不住（lhs 一侧是 `?`，两两比较都"无法反驳"），推导一算数字就撞车。
 - **定位**：错误消息自带对照——`inferred 4, 2, 2` vs `result type tensor<2x2x2xf32>`，逐维一眼看出是第 0 维（batch）冲突。
 - **修复**：**改 IR，不改 Pass**。结果类型要么写 `?x2x2`（如实说"batch 未知"），要么 `4x2x2`（接受推导），要么 `?x?x?`（全交给推导）。Pass 报错是设计行为：已有静态维是写 IR 的人的承诺，推翻承诺的活儿它不干。
+
+### 6.5 细化结果喂给下游算子：`?` 掩盖的冲突会在 Pass 之后翻出来
+
+- **现象**：把 matmul 的 `?x?` 结果直接喂给 `mini.add`，另一个操作数写 `?x3`（存成 `probe_downstream_add.mlir`，自己动手的最小现场）：
+
+```mlir
+func.func @downstream_add(%a: tensor<2x?xf32>, %b: tensor<?x2xf32>, %c: tensor<?x3xf32>) -> tensor<?x?xf32> {
+  %0 = mini.matmul %a, %b : tensor<2x?xf32>, tensor<?x2xf32> -> tensor<?x?xf32>
+  %1 = mini.add %0, %c : tensor<?x?xf32>, tensor<?x3xf32> -> tensor<?x?xf32>
+  func.return %1 : tensor<?x?xf32>
+}
+```
+
+不加 Pass 跑，完全合法、rc=0——操作数 `?x?` 对 `?x3`，`mini.add` 的 Verifier 对动态维保守放行。一加 `-mini-infer-shape`，rc=1，报错却挂在**下游的 add** 上（实测）：
+
+```text
+probe_downstream_add.mlir:3:8: error: 'mini.add' op requires identical operand shapes, but got 'tensor<2x2xf32>' and 'tensor<?x3xf32>', which do not match dimension by dimension and are not broadcast-compatible either
+rc=1
+```
+
+- **原因**：与 6.3 同根——`setType` 改的是 Value，Pass 之后的 `--verify-each` 重新验证时，`mini.add` 的 Verifier 读到的 lhs 是细化后的 `2x2`。解析期 `?x?` 对 `?x3` "无法反驳"只能放行；细化之后变成静态对静态，冲突当场暴露。这不是 Pass 改错了什么——被 `?` 掩盖的矛盾只是提前见了光。
+- **定位**：报错算子是**下游**的 `mini.add` 而不是 matmul，且消息把两个类型都打出来了——这是"细化翻出旧账"的标志性形状。
+- **修复**：今天范围内仍是**让细化结果就地观察、不外传**；往后把多个 Pass 组合起来时，要么让下游 IR 的 `?` 如实反映已知信息，要么接受"早失败"——带着 `?` 混到后端才炸，比这更难查。
 
 ## 7. 今日练习
 
@@ -344,7 +368,7 @@ func.func @batch_both_unknown(%a: tensor<?x?x3xf32>, %b: tensor<?x3x2xf32>) {
 }
 ```
 
-先把两个函数的结果类型**按你的预测**写好（各写一个你认为 Pass 处理后最终打印的 shape），再跑 `mini-opt probe_xxx.mlir -mini-infer-shape` 对答案。验收标准：①两个探针都 rc=0；②你的预测与打印出的 matmul 行完全一致；③你能对着输出说出每一维是"推导补的"还是"本来就有/保留 ?"。提示：第一个探针里 M、N、batch 全都无来源；第二个探针里 batch 两侧都是 `?`，但 M、N 有来源。
+先把两个函数的结果类型**按你的预测**写好（各写一个你认为 Pass 处理后最终打印的 shape），再跑 `mini-opt probe_xxx.mlir -mini-infer-shape` 对答案。验收标准：①两个探针都 rc=0；②你的预测与打印出的 matmul 行完全一致；③你能对着输出说出每一维是"推导补的"还是"本来就有/保留 ?"。提示：第一个探针是 2 维输入，没有 batch 维，M、N 都无来源；第二个探针里 batch 两侧都是 `?`，M 的来源（lhs 倒数第 2 维，即第 1 维）也是 `?`——只有 N 有来源（rhs 倒数第 1 维 = 2）。无来源的维只能诚实保留 `?`，别指望推导发明数字。
 
 ### 选做挑战：让 Pass 同步更新函数签名
 
@@ -365,3 +389,5 @@ func.func @batch_both_unknown(%a: tensor<?x?x3xf32>, %b: tensor<?x3x2xf32>) {
 明天（Day 45）从"改类型"升级到"改图"：第一个 RewritePattern——实现 `Relu(Relu(x)) → Relu(x)` 的模式重写，学习 Pattern 匹配、Rewriter 替换与擦除 Operation。今天 `setType` 只动了一个 Value 的类型；明天要动的，是图本身的拓扑。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

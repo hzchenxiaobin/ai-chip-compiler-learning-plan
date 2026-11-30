@@ -18,7 +18,8 @@
 [PASS] C1 R1ctl：评分 +6,291,456 B > 0 仍拒——首条理由是 spill 一票否决
 [PASS] C2 R4：评分正、零 spill，首条理由是并行度门槛（寄存器并发 1 < 3）
 [PASS] C3 R2ctl：三门槛全过才融（评分 / 零 spill / 并发 4 ≥ 3）
-[PASS] C4 全部 13 个拒绝行（翼 A 8 ＋ 翼 B 5）的首条理由都可归因到四类前缀之一
+[PASS] C4 全部 13 个拒绝行（翼 A 8 ＋ 翼 B 5）的首条理由都可归因到四个前缀之一（三类归属：合法性 / 评分 / 门槛）
+[PASS] C5 fuse 理由只列三道硬门槛：R3keep（staging 失败仍融）的理由不含 staging 字样，staging 警告只出现在未计价清单（理由与警告分工，E5）
 
 == D. 模式差异（force vs auto）==
 [PASS] D1 force 对翼 B 全部 8 例（含 5 个 auto 拒绝的）都 fuse
@@ -47,4 +48,4 @@
 [PASS] H3 形式提示：R1（keep 拒）提示 recompute 评分更高；R3recompute（recompute 拒）提示 keep 评分更高
 [PASS] H4 动态 Shape 的报告说人话：评分未知 + 「特化」出口
 
-== 结果：33/33 项检查通过 ==
+== 结果：34/34 项检查通过 ==

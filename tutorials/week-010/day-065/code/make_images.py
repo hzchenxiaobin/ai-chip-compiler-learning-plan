@@ -12,7 +12,7 @@
   transpose_elim_lab 16/16；test_transpose_elim 33/33；
   linalg 互逆链 --canonicalize 原样保留（2 个 transpose）；
   链降级 6 层 scf.for、2 行 load、2 行 store（48+48 次访存）；
-  单转置降级 3 层循环；随机对拍 300/300（900 op → 254，28.2%）；
+  单转置降级 3 层循环；随机对拍 300/300（914 op → 254，27.8%）；
   方向反了的错误合并：正确 (1,0,2) vs 错误 (2,1,0)，链终点 (3,2,4)。
 
 运行：python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
@@ -214,7 +214,7 @@ def fig1() -> None:
                  "三连链 T T T（3-循环，阶 3）→ 第 1 轮合并成 T T → 第 2 轮合成恒等消除 → return %in（2 次应用、3 轮收敛）",
                  11.5, INK))
     b.append(txt(60, my + 72,
-                 "长链先合并哪一对都不影响终点——排列组合满足结合律（A5：729 组三元组验证）",
+                 "长链先合并哪一对都不影响终点——排列组合满足结合律（A5：216 组三元组验证）",
                  10.5, MUTED))
 
     # 底部：MLIR 实测对照
@@ -222,8 +222,8 @@ def fig1() -> None:
     b.append(txt(40, by, "MLIR 侧真实事实（本机 LLVM 18.1.8 实测）：", 12,
                  INK, bold=True))
     facts = [
-        ("① --canonicalize", "互逆转置对原样保留（2 个 linalg.transpose 都在）",
-         "stock 管道里没有这条规则", "red"),
+        ("① --canonicalize", "互逆转置对原样保留（2 个 linalg.transpose）",
+         "LLVM 18 stock 管道没有这条规则", "red"),
         ("② --convert-linalg-to-loops", "6 层 scf.for、2 行 load、2 行 store",
          "24 元素 × 2 遍 = 96 次访存", "orange"),
         ("③ 单个转置对照", "3 层 scf.for、1 行 load（24 次访存）",
@@ -245,9 +245,9 @@ def fig1() -> None:
                  bold=True))
     lines = [
         "主实验 16/16 · 验收测试 33/33（A–G 七段）",
-        "组合对拍：36 对全排列 + 结合律 729 组",
+        "组合对拍：36 对全排列 + 结合律 216 组",
         "判定表 12/12 · 随机链 300/300",
-        "300 组随机链：900 个转置 op → 254 个（28.2%）",
+        "300 组随机链：914 个转置 op → 254 个（27.8%）",
         "mlir-opt 实测：canonicalize 不动 / loops 6 层循环",
     ]
     for k, ln in enumerate(lines):
@@ -359,7 +359,7 @@ def fig2() -> None:
     b.append(sketch_rect(40, by2, 980, 56, fill=TINT["gray"], sw=2.0))
     b.append(txt(60, by2 + 24, "结合律 (p∘q)∘s == p∘(q∘s)：", 12, INK, bold=True))
     b.append(txt(280, by2 + 24,
-                 "729 组 3 元三元组验证——PassManager 长链先合并哪一对，终点都一样（E 节 8 连链 4 轮收敛）",
+                 "216 组 3 元三元组验证——PassManager 长链先合并哪一对，终点都一样（E 节 8 连链 4 轮收敛）",
                  11.5, INK))
     b.append(txt(60, by2 + 44,
                  "Pattern 只减 op 数（2→1 或 →0），不会振荡——迭代必然终止；max_rounds 只是防御上限",
@@ -444,7 +444,8 @@ def fig4() -> None:
 
     # 左上：canonicalize 现场
     lx, ly = 40, 92
-    b.append(txt(lx, ly + 6, "现场一：stock 管道不动这条链", 13, INK, bold=True))
+    b.append(txt(lx, ly + 6, "现场一：LLVM 18 stock 管道不动这条链", 13, INK,
+                 bold=True))
     b.append(sketch_rect(lx, ly + 16, 470, 150, fill=TINT["red"], sw=2.4,
                          stroke=RED))
     b.append(txt(lx + 16, ly + 42, "互逆转置对（合计零语义）：", 11.5, INK))
@@ -524,7 +525,7 @@ def fig4() -> None:
                  "随机链（秩 1..5、链长 1..5）优化后数值不变、Verifier 通过、op 数不增",
                  10, INK))
     b.append(txt(rx + 14, sy + 64,
-                 "900 个初始转置 op → 254 个（28.2%）——消除与合并都在干活", 10,
+                 "914 个初始转置 op → 254 个（27.8%）——消除与合并都在干活", 10,
                  INK, bold=True))
     b.append(txt(rx + 14, sy + 84,
                  "256 组合并后剩单转置的用例：排列恰好等价整条链（F3）", 9.5,
@@ -535,7 +536,7 @@ def fig4() -> None:
     b.append(sketch_rect(40, by, 980, 62, fill=TINT["gray"], sw=2.2))
     b.append(txt(60, by + 25, "今日验收（全部真实运行）：", 12, GREEN, bold=True))
     b.append(txt(240, by + 25,
-                 "主实验 16/16 · 验收测试 33/33 · 判定表 12/12 · 随机 300/300 · 结合律 729 组 · mlir-opt 实测 5 项",
+                 "主实验 16/16 · 验收测试 33/33 · 判定表 12/12 · 随机 300/300 · 结合律 216 组 · mlir-opt 实测 5 项",
                  11.5, INK))
     b.append(txt(60, by + 48,
                  "产出：P1 互逆消除 + P2 一般合并（transpose_elim_lab.py）· PassManager 不动点 · 静态 IR transpose_chain.mlir · outputs/ 全部留档",

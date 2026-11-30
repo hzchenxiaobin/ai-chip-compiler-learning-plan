@@ -8,7 +8,10 @@
 //   verifyMatmul2D    rank-2 静态 matmul 的三条规则
 //   verifyBias        融合算子的 bias 规则（基于三分类）
 //
-// 口径与第 40/50 天的 mini 工程完全一致；本壳限定 rank-2 静态 f32。
+// 三分类框架与第 40/50 天的 mini 工程同源，但 BroadcastOnly 收窄成
+// [N] 行广播一种：第 40/50 天的 NumPy 式分类器（classifyShapePair）把
+// [1,2] 对 [2,2] 也判为 BroadcastOnly，这里判 Mismatch；本壳限定
+// rank-2 静态 f32。
 
 #include "llvm/ADT/ArrayRef.h"
 #include "mlir/IR/BuiltinTypes.h"
@@ -72,7 +75,8 @@ inline mlir::LogicalResult verifyBias(mlir::Operation *op, mlir::Type biasT,
   if (kind == BiasKind::BroadcastOnly)
     return op->emitOpError("bias 需要广播到结果形状（第 40 天起故意不支持，"
                            "第 60 天放行）");
-  return op->emitOpError("bias shape 与结果 shape 连广播都对不上");
+  return op->emitOpError("bias shape 与结果 shape 对不上"
+                         "（既非同形、也非 [N] 行广播）");
 }
 
 } // namespace mini

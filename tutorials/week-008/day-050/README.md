@@ -49,7 +49,7 @@
 
 一句通俗解释：融合算子就是"把流水线上的几道工序合并成一道工序"——原来"先算和、再过 ReLU"两道工序，现在一道工序直接出结果。
 
-类比：厨房里"焯水→过凉水"两道工序合并成"焯水后直接在同一锅里冲凉水"。对应到技术上是：**中间结果不再是 SSA 值**。未融合时 `add` 的结果 `%s` 是图里的一个节点，有名字、有使用者，将来 Lowering 到循环时它要先写回内存、再被 `relu` 读出来；融合后 `a+b` 这个中间和只存在于算子的数学公式里，没有任何 SSA 值能引用它，Lowering 可以让它只活在寄存器或片上缓冲中。类比的边界：合并工序省的是"中间搬运"，但**不减少任何数学计算**——`relu(a+b)` 一个乘加都不能少（第 72 天算的正是省掉的搬运字节，不是算力）。
+类比：厨房里"焯水→过凉水"两道工序合并成"焯水后直接在同一锅里冲凉水"。对应到技术上是：**中间结果不再是 SSA 值**。未融合时 `add` 的结果 `%s` 是图里的一个节点，有名字、有使用者——在逐算子独立生成 kernel、kernel 之间无缓存复用的朴素 Lowering 下，它要先写回内存、再被 `relu` 读出来（第 72 天量化融合收益用的正是这个"无缓存复用"的理想化口径；真实后端若带跨 kernel 缓存复用，未融合的中间结果也未必每次都落 DRAM）；融合后 `a+b` 这个中间和只存在于算子的数学公式里，没有任何 SSA 值能引用它，Lowering 可以让它只活在寄存器或片上缓冲中。类比的边界：合并工序省的是"中间搬运"，但**不减少任何数学计算**——`relu(a+b)` 一个乘加都不能少（第 72 天算的正是省掉的搬运字节，不是算力）。
 
 准确定义（今天两个算子的语义公式）：
 
@@ -94,7 +94,7 @@ fused_matmul_bias_relu:  res[m,n] = relu( Σ_k lhs[m,k]·rhs[k,n] + bias[m,n] )
 按图中标注逐步讲：
 
 1. **规则 1～4 的转发**：`FusedMatmulBiasReluVerifier.cpp` 里只有一行 `verifyMatmulShapes(getOperation(), lhs, rhs, res)`。注意报错会自动带 `'mini.fused_matmul_bias_relu' op` 前缀——错误消息的"姓氏"跟着调用者走，规则本体不分家。这就是"物理共享"的具体形态。
-2. **规则 5 为什么对 res 比、不直接对 [M,N] 比**：因为规则 4 刚刚查过 `res = [M,N]`（静态维铁证），bias 与 res 一致就等价于与 [M,N] 一致。少抄一遍 M、N 取数逻辑，报错顺序也自然成立——res 写错先报规则 4，res 对了才轮到规则 5，每个坏 IR 只收到一条最有用的诊断。
+2. **规则 5 为什么对 res 比、不直接对 [M,N] 比**：少抄一遍 M、N 取数逻辑，报错顺序也自然成立——res 写错先报规则 4，res 对了才轮到规则 5，每个坏 IR 只收到一条最有用的诊断。但"对 res 比"并不无条件等价于"对 [M,N] 比"：规则 4 的裁判是 `staticallyCompatible`，res 的最后两维与 lhs 的 M、rhs 的 N**双方都静态**时它才真正把 res 钉死成 [M,N]，此时两种比法等价。res 带 `?` 时对 res 比更**宽松**——实测：`2x3 · 3x2 → ?x2` 配 `bias 4x2`，规则 1～5 全过、rc=0 放行（res 的 `?` 无法反驳 bias 的 4，尽管 lhs 静态给出的 M=2 本可证明 bias 非法）。这与 3.3 节"任一方动态 → 放行"的保守口径一致，代价是把这类可证明的非法推迟给 shape 推导或运行期；反过来 M 带 `?` 而 res 静态时，对 res 比不放松——bias 对静态 res 的不匹配照拦（`?x3 · 3x2 → 2x2` 配 `bias 4x2` 仍 rc=1）。
 3. **bias 三分类**：`classifyShapePair(bias, res)`（第 40 天的 `ShapeRelation.h` 原件）把结果分成 Same / BroadcastOnly / Mismatch 三类。`tensor<2x2>` 放行；`tensor<2xf32>` 是 [N] 风格 bias，报"would broadcast, see Day 60"；`tensor<3x2>` 谁也救不了，直接拦。三分类就是 Day 60 广播支持的接缝：到那天只需把验收政策从"只收 Same"放宽为"收 Same 和 BroadcastOnly"。
 4. **为什么不开 `SameOperandsAndResultType` trait**：第 40 天的结论原样适用——trait 只认字面类型相等，分不清"shape 永久不匹配"和"只差 broadcast"，还会误拒合法的动态细化 IR（`?x3 + 2x3 → 2x3`）。手写 Verifier 才能给三类情况各配一句"说人话"的报错。
 
@@ -157,11 +157,11 @@ def Mini_FusedAddReluOp : Mini_Op<"fused_add_relu", [Pure]> {
 }
 ````
 
-（节选自仓库 `MiniOps.td`：省略了中文注释和 shape 规则的后半段描述；description 逐字保留——公式写在这里，`mini-opt` 的文档和代码评审都以它为准绳。）
+（节选自仓库 `MiniOps.td`，所引字段逐字复制；省略了仓库文件里的中文注释，`description` 也只引了前半段——完整 description 还有 shape 规则与 Example 两段——公式写在这里，`mini-opt` 的文档和代码评审都以它为准绳。）
 
 注意三处细节：`[Pure]` 声明无副作用（与全部成员算子一致）；`hasVerifier = 1` 打开手写验证开关；**没有** `hasCanonicalizer` / `hasFolder`——改写 Pattern 是 Day 51 的事，今天不碰任何 Pattern 开关。`Mini_FusedMatmulBiasReluOp`（同文件后半段）唯一的结构性差异是三个操作数：lhs/rhs 用 `Mini_F32Tensor2DPlus`，bias 用宽约束 `Mini_F32Tensor`（原因见 3.3 节）。
 
-**融合算子的 Verifier**（`FusedAddReluVerifier.cpp` 全文——短到可以整体贴出）：
+**融合算子的 Verifier**（`FusedAddReluVerifier.cpp` 节选——可执行语句与报错文案逐字；仓库文件还含头注释、include 和更长的行内注释）：
 
 ```cpp
 LogicalResult mini::FusedAddReluOp::verify() {
@@ -212,7 +212,7 @@ case ShapeRelation::Mismatch:  /* 同样报错，完整文案见 5.3 节倒数�
 bash run_tests.sh build/bin/mini-opt
 ```
 
-以下输出是**本机真实运行结果**（MLIR 18.1.8 / GCC 9.4 / aarch64 Linux；完整记录在 `code/outputs/test-summary.txt`）。正例以旗舰例子 `fused_matmul_bias_relu_ok.mlir` 为代表，round-trip 原样通过（注意浮点打印被规范化成科学计数法，类型原样保留）：
+以下输出是**本机真实运行结果**（MLIR 18.1.8 / GCC 9.4 / aarch64 Linux；完整记录在 `code/outputs/test-summary.txt`。该文件是当天冻结的运行记录：诊断行里的路径前缀是 `tutorials/day-050/code/...`、首行 mini-opt 指向 `/tmp/opencode/day050-build/bin/mini-opt`——那是记录时的目录布局与临时构建目录，教程后来才归入 `week-008/`；报错文案本身与布局无关，你在本仓库按当前路径复跑时会看到自己的路径）。正例以旗舰例子 `fused_matmul_bias_relu_ok.mlir` 为代表，round-trip 原样通过（注意浮点打印被规范化成科学计数法，类型原样保留）：
 
 ```text
 PASS  rc=0  fused_add_relu_ok
@@ -366,3 +366,4 @@ remark: 4 ops in @fused_matmul_bias_relu_ok (func.func=1, func.return=1,
 今天回答的问题是"融合成什么"：不做换名字的假融合，而是定义语义完整、零属性的独立算子——公式进 description，中间结果退出 SSA 世界。机制上只做了一件事：**Verifier 规则求并集**（add 两条、matmul 四条，全部物理共享），`fused_matmul_bias_relu` 只新增一条 bias 规则。实践上 15 个测试全过、老图回归无损，还实测了"漏一条规则，坏 IR 立刻 rc=0 溜进来"的反面教材。明天（第 51 天）开始写第一个 RewritePattern：`Add + Relu → FusedAddRelu`——今天定义的算子从"被验证的公民"变成"被生成的目标"，Pattern 的右半边已经就位。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

@@ -41,7 +41,7 @@ mlir-opt /usr/lib/llvm-18/bin/mlir-opt（Ubuntu LLVM version 18.1.8）
     非连续输入 B.T --reshape--> (6,4)：shares_memory = False（被迫拷贝一次）
     二跳 (6,4) --reshape--> (24,)：shares_memory = True（视图）
     合并一步 B.T --reshape--> (24,)：也是一次拷贝，值与两跳相等 = True
-[PASS] C 序链的物理代价：连续输入全视图；非连续输入至多第一跳拷贝一次，合并一步拷贝次数相同
+[PASS] C 序链的物理代价（B.T 实测）：连续输入全视图；B.T 第一跳被迫拷贝、二跳视图，合并一步同为一次拷贝且值相等
 
 == 3. mini 侧：P1 恒等消除 + P2 链合并的现场 ==
 Pattern 1（恒等消除）：Reshape(x, shape(x)) → x——不需要唯一使用者检查

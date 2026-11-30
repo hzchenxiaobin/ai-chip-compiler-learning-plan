@@ -1123,12 +1123,14 @@ def main() -> int:
     hr("== 5. 压力对拍：200 组随机混合图 ==")
     print("""
 随机图：rank 2~3 起点，链长 4~9，算子从 {transpose, relu, neg, floor,
-cast(f32->f32), reshape} 随机抽；30% 的图以 add(x, y) 起头（融合机会），
-15% 带 const 起点（常量折叠机会）。每张图断言五条：
+cast(f32->f32), reshape} 随机抽；按 30% 阈值以 add(x, y) 起头（融合机会），
+未以 add 起头的图再按 15% 阈值抽 const 起点（常量折叠机会，
+这是条件阈值——无条件概率为 0.7x0.15=10.5%）。每张图断言五条：
 数值逐位相等 / fixpoint / 二次运行零轮（幂等）/ op 数不增 / 无振荡。""")
 
     rng = random.Random(6900)
     N = 200
+    add_start = const_start = 0
 
     def all_shapes(num, rank):
         if num < 1 or rank < 1:
@@ -1160,9 +1162,11 @@ cast(f32->f32), reshape} 随机抽；30% 的图以 add(x, y) 起头（融合机�
         g = Graph(f"rand{gi}")
         cur = g.arg(base_shape)
         if rng.random() < 0.30:
+            add_start += 1
             other = g.arg(base_shape)
             cur = g.add(cur, other)
         elif rng.random() < 0.15:
+            const_start += 1
             cval = np.arange(numel(base_shape), dtype=np.float32).reshape(
                 base_shape) - numel(base_shape) / 2
             cur = g.const(cval)
@@ -1212,7 +1216,8 @@ cast(f32->f32), reshape} 随机抽；30% 的图以 add(x, y) 起头（融合机�
         stats["fused"] += sa["fused"]
 
     rs = stats["rounds"]
-    print(f"\n  数值等价 + fixpoint + 幂等 + op 不增："
+    print(f"\n  起头统计：add 起头 {add_start} 组、const 起头 {const_start} 组")
+    print(f"  数值等价 + fixpoint + 幂等 + op 不增："
           f"{'200/200' if all_ok else '存在失败'}")
     print(f"  轮次分布：min={min(rs)} 中位={sorted(rs)[len(rs)//2]} "
           f"max={max(rs)}")

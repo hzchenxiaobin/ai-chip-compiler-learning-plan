@@ -178,8 +178,9 @@ def classify_bias_shape(bias_type, out_type):
 class Pattern:
     """一个 RewritePattern 的最小形态：root（匹配哪种算子）＋ benefit（优先级）。
 
-    benefit 与 MLIR 的 PatternBenefit 同族：无量纲，0~65535，越大越先被
-    尝试；官方建议的量纲是「一次匹配吃掉的算子数」。
+    benefit 与 MLIR 的 PatternBenefit 同族：无量纲，0~65534（65535 保留给
+    「不可能匹配」哨兵值），越大越先被尝试；官方建议的量纲是
+    「一次匹配吃掉的算子数」。
     """
 
     def __init__(self, name, root, benefit=1):

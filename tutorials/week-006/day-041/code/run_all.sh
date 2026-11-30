@@ -83,4 +83,4 @@ echo "--- B3: -mini-count-ops 也一样 ---"
 echo "--- B4: --help 里干脆没有 Passes: 小节 ---"
 "$NOREG_OPT" --help 2>&1 | grep -c "^    Passes:" || echo "0（没有这一节）"
 
-banner "完成：9 组结果全部留档，与 tutorials/week-006/day-041/README.md 5.x 节一一对应"
+banner "完成：10 组实验结果全部留档（9 个编号步骤），与 tutorials/week-006/day-041/README.md 5.x 节一一对应"

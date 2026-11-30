@@ -298,3 +298,5 @@ canonicalize 一步到位后，`--cse` 无事可做。对比第一阶段：同�
 今天的问题是"第二阶段开工前，工作台必须先能用"；机制上要记住的是 `mlir-opt` 的四站流水线、工具各认各的方言注册表、以及"所有工具同一 LLVM 版本"这条环境铁律；实践上装好了 18.1.8 全家桶，用 `checkin.mlir` 跑通了 canonicalize（8 条 op → 2 条 op）、FileCheck 判卷和 JIT（终端打印 `16`）的完整闭环，并用 `env_check.sh` 把环境固化成可复查的记录；验证方式就是那三个真实的绿色结果和 42→48 的对照——**你第一天写下的规则，今天在工业级基础设施上原样复现了**。明天（Day 30）我们把这 2 条 op 拆开看：Operation、Operand、Result、SSA Value 和类型系统——`%arg0`、`%c6_i32` 这些名字背后的精确含义。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

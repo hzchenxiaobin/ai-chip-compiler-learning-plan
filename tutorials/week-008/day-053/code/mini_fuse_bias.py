@@ -10,7 +10,8 @@
 今天的三个新问题，Pattern 必须一一回答：
 
   1. Bias Shape：add 有两个操作数，谁是 bias？bias 形状对不上怎么办？
-     —— 三分类 Same / BroadcastOnly / Mismatch（口径同第 40/50 天），
+     —— 三分类 Same / BroadcastOnly / Mismatch（框架同第 40/50 天，但
+        BroadcastOnly 只认 [N] 行广播——比第 40 天的 NumPy 式广播收窄），
         今天只有 Same（与乘积同形）能融合；[N] 向量要等第 60 天的 broadcast。
   2. 输出类型：融合算子的结果类型听谁的？
      —— 听 matmul 的（乘积的形状 [M,N]），不跟 bias 走，更不跟「第一个
@@ -154,12 +155,15 @@ class Rewriter:
 def classify_bias_shape(bias_type, out_type):
     """三分类：Same / BroadcastOnly / Mismatch。
 
-    口径与第 40/50 天完全一致：
+    框架与第 40/50 天同源，但 BroadcastOnly 收窄成 [N] 行广播一种
+    （第 40/50 天的 NumPy 式分类器把 [1,2] 对 [2,2] 也判为
+    BroadcastOnly，这里判 Mismatch）：
       Same          bias 与输出逐维相同 —— 今天唯一能融合的形状
       BroadcastOnly bias 是 [N]、输出末维是 N —— 语义上就是经典 bias
                     （torch.nn.Linear 就用 [N]），但 mini 第 40 天起故意
                     不支持，第 60 天放行；Pattern 今天不碰它
-      Mismatch      连广播都对不上 —— 永久不合法
+      Mismatch      其余全部：[3,2] 连 NumPy 广播都对不上（语义无定义）；
+                    [1,2] 在 NumPy 里能广播、但不是 [N] 行广播 —— 今天不认
     """
     bs, os_ = shape_of(bias_type), shape_of(out_type)
     if bs == os_:
@@ -193,7 +197,7 @@ def fuse_matmul_bias_pattern(add, rw, policy="reject"):
     kind = classify_bias_shape(bias.type, m.type)
     if kind != "Same":
         why = ("需要广播——第 40 天起故意不支持，第 60 天放行"
-               if kind == "BroadcastOnly" else "shape 连广播都对不上")
+               if kind == "BroadcastOnly" else "shape 既非同形、也非 [N] 行广播")
         print(f"  [reject] bias {bias.type} 对乘积 {m.type}：{why}")
         return False
 
@@ -318,7 +322,7 @@ FEED = {
     "%a": np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]]),   # 2x3
     "%b": np.array([[1.0, 0.0], [-1.0, 2.0], [3.0, -3.0]]),  # 3x2
     "%bias": np.array([[10.0, -10.0], [20.0, -20.0]]),       # 2x2
-    "%v1": np.array([[10.0, -10.0]]),                        # 1x2（错秩）
+    "%v1": np.array([[10.0, -10.0]]),  # 1x2：numpy 能广播但不是 [N] 行广播 → Mismatch
     "%v2": np.array([10.0, -10.0]),                          # 2（[N] 向量）
 }
 
@@ -391,7 +395,8 @@ def build_shared_result_graph():
 
 
 def build_bad_bias_graph(kind="mismatch"):
-    """非法 bias 形状：Mismatch（连广播都对不上）或 BroadcastOnly（[N] 向量）。
+    """非法 bias 形状：Mismatch（1x2 —— numpy 能广播但不是 [N] 行广播）或
+    BroadcastOnly（[N] 向量）。
 
     注意：这样的图在真实 mini Dialect 里过不了 mini.add 的 Verifier（第 40 天），
     这里没有 Verifier，所以 Pattern 自己的三分类是唯一闸门——正好用它演示

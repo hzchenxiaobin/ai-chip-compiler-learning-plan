@@ -3,7 +3,7 @@
 覆盖：
   融合正例（带/不带 Relu）、bias 左右位置、输出类型来源、
   乘积多使用者（reject / keep）、%s 共用时 Relu 不吸收、
-  [N] 向量与错形 bias 的三分类拒绝、双侧都是 matmul 的拒绝、
+  [N] 向量与不支持形状 bias 的三分类拒绝、双侧都是 matmul 的拒绝、
   以及「拒绝必须无副作用」（恒等变换）。
 
 运行: python3 test_matmul_bias.py
@@ -141,16 +141,16 @@ def test_rank1_bias_rejected():
     print("通过：bias tensor<2xf32> 分类为 BroadcastOnly，Pattern 今天不碰（第 60 天放行）")
 
 
-# ---------- 9. 错形 bias：Mismatch，Pattern 拒绝 ----------
+# ---------- 9. 不支持形状 bias（1x2）：Mismatch，Pattern 拒绝 ----------
 
 def test_mismatch_bias_rejected():
     check(classify_bias_shape(tt(1, 2), tt(2, 2)) == "Mismatch",
-          "bias [1,2] 对输出 [2,2] 应分类为 Mismatch")
+          "bias [1,2] 对输出 [2,2] 应分类为 Mismatch（numpy 能广播但不是 [N] 行广播）")
     g = build_bad_bias_graph("mismatch")
     before = g.op_names()
     run_fusion(g)
     check(g.op_names() == before, "Mismatch 应拒绝且无副作用")
-    print("通过：bias tensor<1x2xf32> 分类为 Mismatch，拒绝融合")
+    print("通过：bias tensor<1x2xf32> 分类为 Mismatch（numpy 能广播但不是 [N] 行广播），拒绝融合")
 
 
 # ---------- 10. 双侧都是 matmul：分不清谁是 bias，拒绝 ----------

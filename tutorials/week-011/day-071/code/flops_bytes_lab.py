@@ -256,7 +256,7 @@ def main() -> int:
         verdict = "算力受限" if a >= BALANCE_A100_FP32 else "访存受限"
         print(f"  {n:<6} {fl:>12,}   {r + w:>10,}   {a:>9.2f}   {verdict}")
     print("  （Add 恒为 1/12 ≈ 0.083，Relu 恒为 1/8 = 0.125，"
-          "与 n 无关——逐元素算子永远访存受限）")
+          "与 n 无关——公开峰值口径下逐元素算子总是访存受限）")
     n_crit = math.ceil(6 * BALANCE_A100_FP32)
     print(f"  临界规模：AI = n/6 ≥ {BALANCE_A100_FP32:.2f} 需要 n ≥ "
           f"6×{BALANCE_A100_FP32:.2f} = {6 * BALANCE_A100_FP32:.2f}，"

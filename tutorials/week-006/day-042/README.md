@@ -3,7 +3,7 @@
 > **今日目标**：完成本教程后，你能不翻前几天的教程，独立为一个新算子完成 ODS 定义、手写 Verifier、CMake 登记和正反例测试；能用四个问题判断一条约束该放 ODS 还是 Verifier，并用真实对照实验解释两种选择的诊断差异。
 > **预计时间**：学习 30 分钟＋实践 50 分钟
 > **前置准备**：Day 41 的 mini 方言工程（`tutorials/week-006/day-041/code/mini`，含 matmul/add/relu/constant 四算子和 mini-opt）、LLVM/MLIR 18.1.8 工具链（本教程环境为 Ubuntu 20.04 + `mlir-18-tools`）、Ninja 与 CMake
-> **今日产出**：第五个算子 `mini.mul`（`code/mini`，3 个文件改动共约 89 行）、11 个正反例测试、一键重放脚本 `code/run_all.sh`，以及一份 trait 版 vs Verifier 版的真实对照记录
+> **今日产出**：第五个算子 `mini.mul`（`code/mini`，3 个文件改动共约 100 行）、11 个正反例测试、一键重放脚本 `code/run_all.sh`，以及一份 trait 版 vs Verifier 版的真实对照记录
 
 ## 1. 今天解决什么问题？
 
@@ -39,7 +39,7 @@ gate = [[1.0,0.5],[2.0,1.0]]（今天新增） → 上式 * gate = [[-42,32],[27
 2. **验证**：先跑 tblgen 生成的 ODS 约束（操作数/结果各自的类型），全过之后再调手写 `verify()`（跨操作数的关系）；
 3. **Pass**：`-cse`、`-mini-count-ops` 看到的也是一个普通 Operation，该合并合并、该计数计数。
 
-今天交付后的真实改动半径（`diff -rq` 实测，见 5.3 节）：**改 2 个文件 + 新建 1 个文件**——`MiniOps.td`（+38 行）、`lib/MulVerifier.cpp`（新建 50 行）、`lib/CMakeLists.txt`（+1 行）。`MiniOpt.cpp`、`MiniDialect.cpp`、`Ops.h`、`Dialect.h`、`Passes.h`、`CountOpsPass.cpp` 全部原样。Day 41 在 `MiniOpt.cpp` 里留的那句注释——"第 42 天复盘新增 mini.mul 时也不会再碰这个文件"——今天兑现了。
+今天交付后的真实改动半径（`diff -rq` 实测，见 5.3 节）：**改 2 个文件 + 新建 1 个文件**——`MiniOps.td`（+49 行：`mini.mul` 定义段 39 行＋"第 42 天"文件头注释 9 行＋1 行段间空行）、`lib/MulVerifier.cpp`（新建 50 行）、`lib/CMakeLists.txt`（+1 行），三个文件合计约 100 行。`MiniOpt.cpp`、`MiniDialect.cpp`、`Ops.h`、`Dialect.h`、`Passes.h`、`CountOpsPass.cpp` 全部原样。Day 41 在 `MiniOpt.cpp` 里留的那句注释——"第 42 天复盘新增 mini.mul 时也不会再碰这个文件"——今天兑现了。
 
 ## 3. 核心概念：先用直觉，再给准确定义
 
@@ -49,15 +49,15 @@ gate = [[1.0,0.5],[2.0,1.0]]（今天新增） → 上式 * gate = [[-42,32],[27
 - 工程类比：连锁餐厅上新菜：研发部填一张标准化的菜品卡（ODS），中央厨房按卡片自动产出标准做法（生成代码：解析、打印、基础检查），个别门店按本地口味加一步（手写 Verifier），而门店的收银系统、后厨动线（mini-opt 的解析器和 Pass 调度）对新品无感知。
 - 对应到技术上是……`MiniOps.td` 里的一条 `def Mini_MulOp : Mini_Op<"mul", ...>` 声明了算子名、操作数、结果、trait 和汇编格式；`mlir-tblgen` 据此生成 `mini::MulOp` 类的完整骨架（`MiniOps.h.inc` 里是声明，`MiniOps.cpp.inc` 里是 `parse`/`print`/`verifyInvariants` 的定义）；需要定制的部分（shape 关系检查）由我们用 `let hasVerifier = 1` 预约一个 `verify()` 钩子，本体写在 `MulVerifier.cpp`；`mini-opt` 的 `main` 只持有注册表（DialectRegistry + PassRegistry），它通过表间接认识所有算子。**算子是注册表里的数据，不是工具代码里的分支**——这就是"新增不算子不用改工具"的机制。
 - 最小例子：本周五个算子里，`mini.add` 和 `mini.mul` 的 ODS 声明只差名字和描述文本，其余（操作数类型、trait、格式）逐字相同——同族算子的"新增成本"趋近于复制粘贴加改名。
-- 类比边界：餐厅类比解释不了**Pass 为什么也不用作改动**——技术上 Pass（如 CSE）判断"能不能合并"靠的是 op 的 `Pure` trait（无副作用标记），而不是维护一张算子白名单；trait 是挂在 Operation 上、随时可查询的**元数据**，这是 3.2 节的关键角色。
+- 类比边界：餐厅类比解释不了**Pass 为什么也不用作改动**——技术上 Pass（如 CSE）判断"能不能合并"靠的是 op 的 `Pure` trait（无副作用标记），而不是维护一张算子白名单。再追问一层：`Pure` 只是 ODS 侧的打包名（18.1.8 里它是 `[AlwaysSpeculatable, NoMemoryEffect]`），落到 C++ 是 `MemoryEffectOpInterface` 等接口实现，CSE 实际调用的是 `isMemoryEffectFree` 这类接口查询，并不存在对"Pure"这个名字的查询。trait 是挂在 Operation 上、随时可查询的**元数据**，这是 3.2 节的关键角色。
 
 ### 3.2 哪些约束放 ODS，哪些放 Verifier——四个问题定分晓
 
 - 一句通俗解释：**只描述"一个值自己长什么样"的约束放 ODS；需要"把几个值放在一起比"的约束放 Verifier**。
 - 工程类比：机场安检分两道——第一道每人单独过仪器（ODS：你的证件和随身物品合规吗），第二道登机口核对团队名单（Verifier：你们仨的登机牌能凑成同一个联程吗）。
-- 对应到技术上是……四个问题依次过：①这条约束只看单个操作数/结果自身？（秩、元素类型、属性类型 → ODS）②需要同时看多个操作数/结果的关系？（内维匹配、shape 一致 → Verifier）③报错要区分"永久非法"和"暂不支持"？（广播拒绝 vs 不匹配 → Verifier 定制诊断）④动态维 `?` 需要"无法判定就放行"？（trait 只认字面相等 → Verifier 逐维保守判定）。还有一个反向问题：⑤这条约束想让 Pass **运行时查询**？（`Pure` → CSE 敢合并 → ODS trait）。trait 的双重角色值得单独记住：它既是一条**检查**（生成代码会查），又是一份**可供 Pass 查询的声明**——手写 Verifier 只能做到前者。
+- 对应到技术上是……四个问题依次过：①这条约束只看单个操作数/结果自身？（秩、元素类型、属性类型 → ODS）②需要同时看多个操作数/结果的关系？（内维匹配、shape 一致 → Verifier）③报错要区分"永久非法"和"暂不支持"？（广播拒绝 vs 不匹配 → Verifier 定制诊断）④动态维 `?` 需要"无法判定就放行"？（trait 附带的结果类型推断按字面比对，`?x3` 对不上 `2x3` → Verifier 逐维保守判定）。还有一个反向问题：⑤这条约束想让 Pass **运行时查询**？（`Pure` → CSE 敢合并 → ODS trait）。trait 的双重角色值得单独记住，但要分类型：**约束型** trait（如 `SameOperandsAndResultType`）既是一条**检查**（生成代码会查），又是一份**可供查询的声明**；**接口型** trait（如 `Pure`）只有后一半——它不生成任何验证代码，Pass 查询的是它在 C++ 侧展开出的接口。手写 Verifier 只能做到"检查"这一半。
 - 最小例子（今天的主角）：`mini.mul` 的约束分家——"是 ranked f32 tensor"（每个值自己）＋"无副作用"（给 Pass 看）放 ODS；"两个操作数 shape 一致、结果 shape 一致"（跨值关系，还要给 `?` 和广播留口子）放 Verifier。
-- 类比边界：安检类比解释不了**执行顺序的含义**——技术上两层不是平行关卡而是串联接力（生成代码里 `verifyInvariantsImpl() && verify()`），ODS 全过才轮到 `verify()`；这让 `verify()` 里可以放心 `cast<RankedTensorType>`，也意味着"该放 ODS 的约束写成 Verifier"只是浪费一层检查，反过来"该放 Verifier 的写成 ODS"则根本表达不出来。
+- 类比边界：安检类比解释不了**执行顺序的含义**——技术上两层不是平行关卡而是串联接力（生成代码里 `verifyInvariantsImpl() && verify()`），ODS 全过才轮到 `verify()`；这让 `verify()` 里可以放心 `cast<RankedTensorType>`，也意味着"该放 ODS 的约束写成 Verifier"只是浪费一层检查，反过来"该放 Verifier 的写成 ODS"则要打折——shape 一致这类约束本身可以用 `SameOperandsAndResultType` 一类的 trait 表达（5.4 节的对照实验用的正是它），真正写不进 ODS 的是分档诊断和 `?` 的逐维政策。
 
 ## 4. 图解核心机制
 
@@ -263,9 +263,9 @@ rc=1
 
 三个观察，对应 3.2 节的四个问题：
 
-- **误拒**：trait 只认三个类型**字面**相等，合法的细化 IR（`?x3 * 2x3 → 2x3`）被拒；verifier 版逐维保守判定，M 一边 `?` 一边 2 视为"无法反驳"，放行。
+- **误拒**：拦下这条 IR 的不是"三个类型字面相等"——`SameOperandsAndResultType` 自身的检查按维做**兼容**比较（`?` 与任何静态维视为兼容，实测 `2x3 * ?x3 → 2x3` 三个类型并不字面相等也照样放行）；真正的闸门是该 trait 附带的 `InferTypeOpInterface`：验证期把推断结果（取第一个操作数的类型）与写出的结果类型**字面**比对，`?x3` 对 `2x3` 不等才报错——即 trait 版实际执行的政策是"结果类型必须与第一个操作数的类型字面相等"。verifier 版逐维保守判定，任一操作数带 `?` 都视为"无法反驳"，放行。（这两个实验已并入 `run_all.sh` 第 7 步，现场生成探针重放。）
 - **诊断质量**：同样是拦截 `2x2 * 1x2`，trait 版只有一句"必须同类型"，分不清"永久不匹配"和"差一个广播"；verifier 版把两个类型、原因和下一步都给全。
-- **报错来源的细节**：trait 版误拒的报错不是来自 `verifyInvariants`，而是"建 op 时"的类型推断检查——`SameOperandsAndResultType` 还顺手提供了 `InferTypeOpInterface`（这就是需要补 include 的原因），解析器建 op 时先做了一轮推断比对。这印证了 3.2 节说的 trait 双重角色：它不只是检查，还是机器可读的接口声明。
+- **报错来源的细节**：trait 版误拒的报错不是来自 `verifyInvariants`，也**不在解析建 op 时**——它发生在整份文件解析完成之后的 **IR 验证期**。机制：`SameOperandsAndResultType` 附带的 `InferTypeOpInterface`（这就是需要补 include 的原因）把自己的检查挂在验证期的 region-invariants 钩子上（`InferTypeOpInterface.td` 里 `verifyWithRegions = 1`），与 `verifyInvariants` 是两个不同的钩子。两层证据：①隔离实验——把一个只会在验证期失败的 `mini.relu`（f64 操作数）放在误拒同款 `mini.mul` 之前喂给 trait 版，实测只报 relu 的约束错、mul 的推断错误根本没出现；若比对发生在解析建 op 时，解析会先在 mul 那行中止，报出来的就该是 `inferred type(s)` 而不是 relu 的约束错。②生成代码里 trait 版的 `MulOp::parse()` 解析出结果类型后直接 `result.addTypes(resTypes)`，不含任何推断调用。这印证了 3.2 节说的 trait 双重角色：它不只是检查，还是机器可读的接口声明。
 
 结论：对逐元素算子族，verifier 版在"不误拒"和"说人话"上完胜，代价是 ~50 行 C++ 和一次构建；trait 版的不可替代之处在于给 Pass 暴露元数据（`Pure`）。所以最终交付版各取所长：**`[Pure]` 留在 ODS（给 CSE 看），shape 规则放 Verifier（给人看）**。
 
@@ -288,11 +288,11 @@ remark: 10 ops in @matmul_bias_mul_relu (func.func=1, func.return=1, mini.add=1,
 mini.constant=4, mini.matmul=1, mini.mul=1, mini.relu=1)
 ```
 
-三个细节：CSE 把重复的 `mini.mul` 合并后，两个 `mini.add` 因为输入变得相同也被顺带合并了（输出只剩一个 return 值被用了两遍）；`-mini-count-ops`（Day 41 写的 Pass）不重编译就数出了 `mini.mul=1`；两个 Pass 判断的依据分别是 **操作数/属性相同** 和 **遍历 Operation**——没有任何一方维护算子名单。`mini.mul=1` 里那个"1"，就是 `Pure` trait 和注册表架构合作的结果。
+三个细节：CSE 把重复的 `mini.mul` 合并后，两个 `mini.add` 因为输入变得相同也被顺带合并了（输出只剩一个 return 值被用了两遍）；`-mini-count-ops`（Day 41 写的 Pass）没改一行 Pass 代码就数出了 `mini.mul=1`（mini-opt 本身当然重新构建了，`CountOpsPass.cpp` 只是原样参与编译）；两个 Pass 判断的依据分别是 **操作数/属性相同** 和 **遍历 Operation**——没有任何一方维护算子名单。`mini.mul=1` 里那个"1"，就是 `Pure` trait 和注册表架构合作的结果。
 
 ![实测结果：11 个探针的退出码、trait 版与 verifier 版的诊断对照、CSE 与 count-ops 的集成结果](images/03-real-results.svg)
 
-**图 3**：左表是 10 个合法性探针的真实 rc（5 正 5 负）；右侧上下两块是 5.4 节对照实验的浓缩——同一个探针、两种实现、两种诊断；底部两卡是第 11 个探针 `cse_dup_mul` 的 Pass 集成收据（CSE 合并、count-ops 计数）。看图回答：trait 版误拒的报错为什么出现在"建 op 时"而不是验证阶段？
+**图 3**：左表是 10 个合法性探针的真实 rc（5 正 5 负）；右侧上下两块是 5.4 节对照实验的浓缩——同一个探针、两种实现、两种诊断；底部两卡是第 11 个探针 `cse_dup_mul` 的 Pass 集成收据（CSE 合并、count-ops 计数）。看图回答：trait 版误拒的报错出现在解析期还是 IR 验证期？你的依据是什么？
 
 ![CSE 放大镜：cse_dup_mul.mlir 合并前后的完整 IR 对照与两次合并的因果链](images/04-cse-dedup.svg)
 
@@ -338,12 +338,13 @@ mini.constant=4, mini.matmul=1, mini.mul=1, mini.relu=1)
 
 - [ ] 我能不查资料画出"`.td` → tblgen → `.inc` + 手写 C++ → MLIRMini → mini-opt"的生产线，并说出新增一个算子要动的 3 个文件和不必动的文件各是哪些
 - [ ] 我能独立完成一个新算子的定义、构建和正反例测试（今天对 `mini.mul` 做过一遍，练习里对三维用例再做一遍）
-- [ ] 我能用四个问题判断一条约束放 ODS 还是 Verifier，并举出 trait 的"双重角色"（检查 + 供 Pass 查询的元数据）的例子
+- [ ] 我能用四个问题判断一条约束放 ODS 还是 Verifier，并举出 trait 的"双重角色"的例子（约束型 trait 兼具检查与可供 Pass 查询的声明，`Pure` 这类接口型 trait 只有后一半）
 - [ ] 我能用对照实验解释 trait 版和 verifier 版在"误拒细化 IR"与"诊断质量"上的差异，并说出我们各取所长的最终方案
 - [ ] 我保存了 `mini.mul` 的代码、11 个测试文件、一键重放脚本和本机真实运行记录（`code/` 目录已就位）
 
 ## 9. 一句话总结与明天预告
 
-复盘周用一道实操题把第 6 周串了起来：新增 `mini.mul` 只动了 3 个文件约 89 行（`verify()` 本体 21 行），`mini-opt` 和两个 Pass 一行未改——因为算子是注册表里的数据，Pass 靠 `Pure` trait 这样的元数据工作；约束分家的答案是四个问题：单值自身归 ODS，跨值关系、诊断分级、`?` 保守放行归 Verifier，想让 Pass 查询的声明归 trait——全程本机实测 11 个探针（5 正 5 负 + 回归全对），trait 对照实验还抓到一次真实误拒。第 6 周到此收工，mini 方言有了五个算子、三层验证和一个小工具。明天（Day 43）进入第 7 周：给算子接上 Shape 推导接口——今天 `mini.mul` 的结果类型还得在 IR 里手写，明天开始让编译器自己算出来；你会看到"结果类型手写 + Verifier 检查"和"编译器推导"两条路线如何衔接。
+复盘周用一道实操题把第 6 周串了起来：新增 `mini.mul` 只动了 3 个文件约 100 行（`verify()` 本体 21 行），`mini-opt` 和两个 Pass 一行未改——因为算子是注册表里的数据，Pass 靠 `Pure` trait 这样的元数据工作；约束分家的答案是四个问题：单值自身归 ODS，跨值关系、诊断分级、`?` 保守放行归 Verifier，想让 Pass 查询的声明归 trait——全程本机实测 11 个探针（5 正 5 负 + 回归全对），trait 对照实验还抓到一次真实误拒。第 6 周到此收工，mini 方言有了五个算子、三层验证和一个小工具。明天（Day 43）进入第 7 周：给算子接上 Shape 推导接口——今天 `mini.mul` 的结果类型还得在 IR 里手写，明天开始让编译器自己算出来；你会看到"结果类型手写 + Verifier 检查"和"编译器推导"两条路线如何衔接。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

@@ -304,7 +304,8 @@ print("\n== 6. 命题二：动态维度不等于没有约束（三房间裁决 +
 rooms = [
     ("房间 1：合法动态  ?x3 · 3x2 → ?x2",
      matmul_ir("memref<?x3xf32>", "memref<3x2xf32>", "memref<?x2xf32>"),
-     0, "M 未知但 rank=2、K=3 静态可查——放行，约束退到运行期"),
+     0, "M 未知但 rank=2 静态可查；M 的 ? 让含 K 在内的维度对账整段让位"
+        "——K=3 只是钉在类型里、运行期必须兑现，并没有被静态查"),
     ("房间 2：全静态失配 2x4 · 3x2 → 2x2",
      matmul_ir("memref<2x4xf32>", "memref<3x2xf32>", "memref<2x2xf32>"),
      1, "K=4 vs 3 无处可藏——Verifier 当场拦截"),

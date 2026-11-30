@@ -23,7 +23,7 @@ D75 的三条扩展（都不动 D74 的接口签名）：
         只用来判 R4 类（并行度）案例——账本没给并行度计价，这是阈值不是计价
 
 产出：16 行决策日志（每个案例一行：合法性 / ΔB / spill / 净收益 / 并发 /
-三个策略的动作 / 案例库判决 / 归属理由）。
+cons 与 auto 两个策略的动作 / 案例库判决 / 归属理由）。
 
 运行：python3 negative_case_lab.py
 """
@@ -549,7 +549,7 @@ def wing_b_cases() -> list[CaseEntry]:
                   "gate", expect_gate="refuse"),
         CaseEntry("R2 资源超限", "B 负收益", "R2 资源超限",
                   "tile=2048 不分块：活集 17,301,504 B 顶爆 256 KiB，"
-                  "spill 两趟税 34 MiB 吞掉 ΔB 1 MiB 还倒亏 31.5 MiB",
+                   "spill 两趟税 32.5 MiB 吞掉 ΔB 1 MiB 还倒亏 31.5 MiB",
                   lambda: cand_mm_mm(M1, K1s, 64, N1, (2048, 2048),
                                      name="R2 MM→MM K1=64 tile2048"),
                   "gate", expect_gate="refuse"),

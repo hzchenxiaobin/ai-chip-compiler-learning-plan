@@ -8,11 +8,11 @@
   - 手写感字体栈：Comic Sans MS / Comic Neue / Kaiti SC / 楷体 / cursive
   - 只用矩形、网格、箭头等简单几何形状
 
-图中全部数字来自 2026-11-12 的真实运行（code/outputs/）：
+图中全部数字来自 2026-11-30 的真实运行（code/outputs/）：
   transpose_lab 21/21；test_transpose 63/63；随机对拍 200/200；
-  视图 0.22 µs vs 搬家 42.293 ms（约 1.9×10⁵ 倍）；
+  视图 0.22 µs vs 搬家 42.257 ms（约 1.9×10⁵ 倍）；
   linalg.transpose 8 案例 exit = 0/0/1/1/1/1/1/0；
-  M6 越界排列两次乱码值 187651783086528 与 187652031675040。
+  M6 越界排列两次乱码值 187650921797168 与 187651114174000。
 
 运行：python3 make_images.py   （在 code/ 目录下，输出到 ../images/）
 """
@@ -216,9 +216,9 @@ def fig1() -> None:
          "只改账本：存储一字节不动", "O(1) · 0.22 µs", "blue", 40),
         ("命运② 搬家", "ascontiguousarray(A.T)",
          "存储 [1..6] → [1,4,2,5,3,6]", "真实数据移动（重排字节）",
-         "O(numel) · 42.293 ms", "orange", 360),
+         "O(numel) · 42.257 ms", "orange", 360),
         ("命运③ 不落地", "消费方交换下标", "load %a[j, i]",
-         "语义活在索引里，无中间张量", "linalg 降级循环的形态", "green", 680),
+         "语义活在索引里，无中间张量", "O(0) 搬运 · linalg load 行同款", "green", 680),
     ]
     fy0 = 318
     for title, act, change, note, cost, col, fx in fates:
@@ -263,7 +263,7 @@ def fig1() -> None:
     b.append(txt(510, cy + 21, "三种命运的逻辑值完全相同（语义不变），物理代价天差地别——"
                  "编译器的职责是选对命运，而不是把转置一律降成搬家",
                  12, INK, "middle", bold=True))
-    b.append(txt(510, cy + 40, "实测（2048×2048 f32）：视图 0.22 µs vs 搬家 42.293 ms，"
+    b.append(txt(510, cy + 40, "实测（2048×2048 f32）：视图 0.22 µs vs 搬家 42.257 ms，"
                  "差约 1.9×10⁵ 倍（outputs/transpose_lab.txt）",
                  10.5, MUTED, "middle"))
 
@@ -367,7 +367,7 @@ def fig2() -> None:
     b.append(txt(rx + 28, sy2 + 68,
                  "值与视图版完全一致（语义不变），但内存独立、C-连续", 10.5, INK))
     b.append(txt(rx + 28, sy2 + 86,
-                 "实测 2048×2048 f32：42.293 ms/次（视图 0.22 µs，差约 19 万倍）",
+                 "实测 2048×2048 f32：42.257 ms/次（视图 0.22 µs，差约 19 万倍）",
                  10.5, INK))
     b.append(txt(rx + 28, sy2 + 104,
                  "下游权利：连续副本可零拷贝 reshape；视图会被迫拷贝（Day 59）",
@@ -419,12 +419,12 @@ def fig3() -> None:
           ("读序偏移", "[0,1,2,3,4,5] 规整"),
           ("写穿联动", "无（互不影响）"),
           ("连续性", "C-连续 ✓（可零拷贝 reshape）"),
-          ("代价（实测）", "42.293 ms（O(numel) 搬字节）")]),
+          ("代价（实测）", "42.257 ms（O(numel) 搬字节）")]),
         ("命运③ 不落地", "消费方交换下标", GREEN, "green",
-         [("形态", "linalg 降级后的双循环"),
-          ("中间张量", "不存在转置结果"),
-          ("语义位置", "活在索引里，不在数据里"),
-          ("适用", "消费方能按 strided 读时")]),
+          [("形态", "读端交换下标（load 行）"),
+           ("中间张量", "不存在转置结果"),
+           ("语义位置", "活在索引里，不在数据里"),
+           ("适用", "消费方能按 strided 读时")]),
     ]
     x0, y0, cw, ch = 40, 92, 316, 400
     for i, (title, act, color, tint, rows) in enumerate(cols):
@@ -441,23 +441,29 @@ def fig3() -> None:
                 b.append(sketch_line(x + 14, ry - 8, x + cw - 14, ry - 8,
                                      opacity=0.25))
 
-    # ③ 的代码片段
+    # ③ 的代码片段：load 行是命运③读法的代码形态；循环整体仍写 outs（落地拷贝）
     cx, cy = x0 + 2 * (cw + 26) + 16, y0 + 306
     code = ["scf.for %i = 0 to 3", "  scf.for %j = 0 to 2",
             "    %v = load %a[%j, %i]", "    store %v, %b[%i, %j]"]
     for k, ln in enumerate(code):
-        b.append(txt(cx, cy + k * 19, ln, 11.5,
-                     GREEN if ("load" in ln or "store" in ln) else INK,
-                     bold=("load" in ln or "store" in ln)))
+        if "load" in ln:
+            col, bold = GREEN, True
+        elif "store" in ln:
+            col, bold = ORANGE, True
+        else:
+            col, bold = INK, False
+        b.append(txt(cx, cy + k * 19, ln, 11.5, col, bold=bold))
+    b.append(txt(cx, cy + 4 * 19 + 5,
+                 "load 行＝③的读法；整段循环仍写 %b（落地拷贝）", 9.5, MUTED))
 
     # 底部对比条
     by = 516
     b.append(sketch_rect(40, by, 980, 56, fill=TINT["red"], sw=2.2))
     b.append(txt(530, by + 24,
-                 "视图改账本 · 搬家搬字节 · 不落地改索引——三者逻辑值完全相同，物理代价 0.22 µs : 42.293 ms : 0",
+                 "视图改账本 · 搬家搬字节 · 不落地改索引——三者逻辑值完全相同，物理代价 0.22 µs : 42.257 ms : 0",
                  12.5, INK, "middle", bold=True))
     b.append(txt(530, by + 44,
-                 "差约 1.9×10⁵ 倍（best-of-20，aarch64 / numpy 1.26.4 / Python 3.11.4，2026-11-12 实测）",
+                 "差约 1.9×10⁵ 倍（best-of-20，aarch64 / numpy 1.26.4 / Python 3.11.4，2026-11-30 实测）",
                  10.5, MUTED, "middle"))
 
     # 关键提醒
@@ -584,9 +590,9 @@ def fig4() -> None:
     b.append(txt(rx + 14, gy2 + 22, "M6 现场：值域检查缺失 → 越界读乱码（两次运行）",
                  11.5, RED, bold=True))
     b.append(txt(rx + 14, gy2 + 43,
-                 "… permutation[0]) = 187651783086528", 10.5, INK))
+                 "… permutation[0]) = 187650921797168", 10.5, INK))
     b.append(txt(rx + 14, gy2 + 60,
-                 "… permutation[0]) = 187652031675040", 10.5, INK))
+                 "… permutation[0]) = 187651114174000", 10.5, INK))
     b.append(txt(rx + 14, gy2 + 79,
                  "操作仍被拒（exit=1），但『维度』是未定义值——mini 的 E2 关为此而生",
                  10, MUTED))

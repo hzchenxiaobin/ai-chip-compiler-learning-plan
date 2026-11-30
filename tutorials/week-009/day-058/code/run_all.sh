@@ -4,19 +4,24 @@
 # 用法：bash run_all.sh
 # 输出：屏幕打印全部结果，并把真实输出保存到 outputs/ 目录。
 
-set -u
+set -u -o pipefail   # pipefail：管道后取 $? 时不再被 tee 的退出码掩盖
 cd "$(dirname "$0")"
 OUT=outputs
 mkdir -p "$OUT"
 
 MLIR_OPT="${MLIR_OPT:-mlir-opt}"
 MLIR_RUNNER="${MLIR_RUNNER:-mlir-cpu-runner}"
-if ! command -v "$MLIR_OPT" >/dev/null 2>&1; then
+if command -v "$MLIR_OPT" >/dev/null 2>&1; then
+  MLIR_OPT="$(command -v "$MLIR_OPT")"   # PATH 命中时换成绝对路径
+else
   for c in /usr/lib/llvm-18/bin/mlir-opt /usr/bin/mlir-opt-18; do
     [ -x "$c" ] && MLIR_OPT="$c" && break
   done
 fi
-if ! command -v "$MLIR_RUNNER" >/dev/null 2>&1; then
+if command -v "$MLIR_RUNNER" >/dev/null 2>&1; then
+  # 必须换成绝对路径：否则 dirname 得到 "."，../lib 会指到当前目录旁边
+  MLIR_RUNNER="$(command -v "$MLIR_RUNNER")"
+else
   for c in /usr/lib/llvm-18/bin/mlir-cpu-runner /usr/bin/mlir-cpu-runner-18; do
     [ -x "$c" ] && MLIR_RUNNER="$c" && break
   done

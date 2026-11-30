@@ -81,7 +81,7 @@ def linear_read_offsets(a: np.ndarray) -> list[int]:
 # ============================================================
 
 def infer_transposed_shape(shape, perm):
-    """Shape 推导：out_shape[i] = in_shape[perm[i]。
+    """Shape 推导：out_shape[i] = in_shape[perm[i]]。
 
     只做纯推导，不检查 perm 合法性——合法性由 verify_transpose 负责。
     调用方必须先通过 Verifier（E2 之前不许拿 perm[i] 索引 shape）。
@@ -550,11 +550,14 @@ def main() -> int:
     print("  两次的『维度』数字不同——排列里的 2 越界后，诊断路径先拿它去查")
     print("  shape，读到未定义值再打印。操作仍被拒绝（exit=1），但报错信息")
     print("  失去了诊断价值。mini 的 E2 关就是为此而生：先查值域，再允许索引。")
+    # 注意：m1 != m2 依赖未定义行为（越界读不保证两次必不相同，本机实测
+    # 连续多次运行均不同）——它固化的是「乱码不稳定」这一教学证据。
     check("越界排列被拒绝且两次报错读到不同的乱码值（值域检查缺失的证据）",
           c1 == 1 and c2 == 1 and m1 != m2)
 
-    # 循环降级：搬家的代码形态
-    print("\n命运③的代码形态（linalg.transpose --convert-linalg-to-loops）：")
+    # 循环降级：搬家的代码形态（load 行是命运③读法的代码形态）
+    print("\n降级循环（linalg.transpose --convert-linalg-to-loops）——"
+          "load 行是命运③读法的代码形态，循环整体仍是落地拷贝：")
     if mlir_opt:
         ir2d = linalg_transpose_ir("memref<2x3xf32>", "memref<3x2xf32>", "[1, 0]")
         p = subprocess.run([mlir_opt, "--convert-linalg-to-loops", "-"],

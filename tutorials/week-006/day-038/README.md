@@ -35,7 +35,7 @@ M + bias = [[-42,  64],      relu(M + bias) = [[  0, 64],
 
 **图 1**：注意中间时间线上高亮的"Day 038"一格——它前面是昨天的 matmul，后面是明后两天的 Verifier；而底部三张卡片说明今天的每个决定都对应后面某一周的优化能力。看图时问自己：如果 add 不声明 Pure，第 51 天的融合 Pass 会遇到什么？
 
-整个 mini 方言的建设节奏是：Day 36 注册方言骨架 → Day 37 定义 `mini.matmul` → **今天补 add/relu/constant** → Day 39/40 写手写 Verifier → Day 41 拼出第一张端到端 mini IR。今天之后，`MatMul → Add → Relu` 所需的算子全部到齐。
+整个 mini 方言的建设节奏是：Day 36 注册方言骨架 → Day 37 定义 `mini.matmul` → **今天补 add/relu/constant** → Day 39/40 写手写 Verifier → Day 41 拼出第一张端到端 mini IR（那份"第一"指手写 Verifier 已生效、Dialect/Pass 注册表接好之后的完整形态；今天 5.3 节会让同一张图先走过一遭"解析 → 验证 → 打印"，算是它的预演）。今天之后，`MatMul → Add → Relu` 所需的算子全部到齐。
 
 ## 3. 核心概念：先用直觉，再给准确定义
 
@@ -44,14 +44,14 @@ M + bias = [[-42,  64],      relu(M + bias) = [[  0, 64],
 - 一句通俗解释：逐元素（elementwise）就是"两个同形状的网格对齐后，对应位置各算各的"，输出网格形状不变。
 - 工程类比：两支人数相同的队伍按序号配对干活——前提是**两支队伍人数一样多**，否则必然有人配不上对。
 - 对应到技术上是……MLIR 的 trait `SameOperandsAndResultType`：它要求该算子的**所有操作数和所有结果的类型完全一致**（shape 和 dtype 都要一样）。mini.add 用它，等于在 ODS 里写下"两支队伍人数必须相同"。这个 trait 定义在上游 `mlir/Interfaces/InferTypeOpInterface.td`（math 方言用的也是它），不是 mini 发明的。
-- 最小例子：`mini.add %m, %bias : (tensor<2x2xf32>, tensor<2x2xf32>) -> tensor<2x2xf32>` 合法；把 bias 换成 `tensor<1x2xf32>` 就会被拒（本教程 5.3 节有真实报错）。
+- 最小例子：`mini.add %m, %bias : tensor<2x2xf32>, tensor<2x2xf32> -> tensor<2x2xf32>` 合法；把 bias 换成 `tensor<1x2xf32>` 就会被拒（本教程 5.3 节有真实报错）。注意类型列表**不带括号**——带括号的 `(tensor<...>, tensor<...>) -> ...` 是泛型形式的写法（见 5.3 节 `--mlir-print-op-generic` 的输出），逐字抄进 pretty 语法会在解析期就被拒。
 - 类比边界：队伍类比解释不了"为什么输出类型也被约束"——技术上输出类型与操作数绑定是同一 trait 的一部分，它保证逐元素算子永远不改变 shape，也就永远不需要 Shape 推导（那是 Day 43 的事）。
 
 ### 3.2 无副作用算子：Pure
 
 - 一句通俗解释：一个算子只负责"算出结果"，不偷着改内存、不做 I/O、不依赖"现在几点"——这就是无副作用（side-effect free）。
 - 工程类比：计算器按键只返回数值；打印机按键会消耗纸张。菜单上注明"本菜不含酒精"，套餐设计师才敢把它放进任何组合里。
-- 对应到技术上是……MLIR ODS 的 `Pure` trait。上游源码（`mlir/Interfaces/SideEffectInterfaces.td`）原文是 `def Pure : TraitList<[AlwaysSpeculatable, NoMemoryEffect]>;`，即两件事：无内存副作用（NoMemoryEffect），且可提前到编译期推测求值（AlwaysSpeculatable）。声明了 Pure，优化 Pass 在 CSE（Day 26 做过）、常量折叠（Day 47）、融合（Day 51）里才"敢动"这个算子。
+- 对应到技术上是……MLIR ODS 的 `Pure` trait。上游源码（`mlir/Interfaces/SideEffectInterfaces.td`）原文是 `def Pure : TraitList<[AlwaysSpeculatable, NoMemoryEffect]>;`，定义上方的注释说这类操作 "are always legal to hoist or sink"——即两件事：无内存副作用（NoMemoryEffect），且总是可以推测执行（AlwaysSpeculatable）：把它提前（外提出条件分支）或挪后（下沉）执行都不会出错，也不产生未定义行为。声明了 Pure，优化 Pass 在 CSE（Day 26 做过）、常量折叠（Day 47）、融合（Day 51）里才"敢动"这个算子——"可以在编译期就算掉"只是这个性质用在常量折叠时的推论，不是 Pure 的定义本身。
 - 最小例子：`mini.relu` 标了 Pure，于是"两条一模一样的 relu 链只算一条"这类优化在语义上站得住。
 - 类比边界："无副作用"不等于"可以随便删"——第 25 天做 DCE 时的结论仍然成立：还要看它有没有使用者、是不是图输出。Pure 只是发放了"可优化"的许可，不替 Pass 做决定。
 
@@ -73,7 +73,7 @@ M + bias = [[-42,  64],      relu(M + bias) = [[  0, 64],
 
 1. **mini.add**：两个操作数各是一条 SSA 边，类型必须与结果完全一致。它不知道也不关心数据的值是多少。
 2. **mini.relu**：只有一条进线，进什么类型、出什么类型。逐元素 `max(x, 0)` 不改变 shape。
-3. **mini.constant**：无进线。数据是属性，属性自带类型，`AllTypesMatch` 让解析器据此推断结果类型——所以它的 pretty 语法里类型只写一遍，`arith.constant dense<42> : i32` 同款道理。
+3. **mini.constant**：无进线。数据是属性，属性自带类型，`AllTypesMatch` 让解析器据此推断结果类型——所以它的 pretty 语法里类型只写一遍，`arith.constant dense<42> : tensor<1xi32>` 同款道理。
 
 三张卡共同佩戴一枚隐形徽章：**Pure**。这就是图 1 底部说的"后面三周优化的前置伏笔"。
 
@@ -100,7 +100,8 @@ include "mlir/IR/CommonTypeConstraints.td"
 include "mlir/IR/CommonAttrConstraints.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 // SameOperandsAndResultType 定义在上游 InferTypeOpInterface.td 里，
-// 不 include 这行，tblgen 会报 "SameOperandsAndResultType was not declared"。
+// 不 include 这行，tblgen 会对每个使用点报
+// error: Variable not defined: 'SameOperandsAndResultType'。
 include "mlir/Interfaces/InferTypeOpInterface.td"
 
 // 有秩 f32 张量：逐元素算子不限秩，标量 tensor<f32> 也算合法
@@ -260,7 +261,7 @@ rc=1
 - 修复：改成 `arith.constant` 的同款方案——trait 加 `AllTypesMatch<["value", "res"]>`，格式简化为 `"$value attr-dict"`，让结果类型从属性推断。
 
 **错误 3：bias 想当然写成 1x2，期待自动 broadcast**
-- 现象：`mini.add %m, %bias : (tensor<2x2xf32>, tensor<1x2xf32>) -> tensor<2x2xf32>` 被拒：`'mini.add' op requires the same type for all operands and results`。
+- 现象：`mini.add %m, %bias : tensor<2x2xf32>, tensor<1x2xf32> -> tensor<2x2xf32>` 被拒：`'mini.add' op requires the same type for all operands and results`。
 - 原因：`SameOperandsAndResultType` 只认"类型完全一致"；broadcast 是另一套语义，mini 到 Day 60 才引入。
 - 定位：报错还附带 `note: see current operation: …`，把三个类型列出来，一眼看出 rhs 与其他两个不一致。
 - 修复：当前把 bias 写成与被加数同 shape 的稠密张量（本教程的 2x2 bias 就是这么写的），或等第 60 天的 broadcast 支持。
@@ -298,3 +299,4 @@ rc=1
 今天用三个 ODS 定义回答了三个问题：逐元素算子用 `SameOperandsAndResultType` 把"类型完全一致"变成机器可检查的规则；`Pure` 为后面所有优化发放"可搬动"许可；常量数据走属性而非操作数，`AllTypesMatch` 让类型只写一遍。全程在本机 MLIR 18.1.8 上构建并运行，一条正例 round-trip 通过、五类非法 IR 被拦、Day 37 的 matmul 回归无恙。同时今天的探针也暴露了 ODS 的边界：内维不匹配的 matmul 依旧放行，bias 想要 broadcast 也只能等第 60 天。明天（Day 39）实现 MatMul Verifier：把"ODS 管不了的检查"接过来，写出带好诊断信息的手写 `verify()`——今天所有"报错时机"的观察，都会在明天变成分工依据。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

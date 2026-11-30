@@ -94,7 +94,7 @@ echo "    ↑ mini.add 行数（应仍为 4：零轮 = 零工作）"
 echo "--- (ii) max-iterations=1：与默认 10 轮对照 ---"
 if diff <("$MINI_OPT" --pass-pipeline='builtin.module(canonicalize{max-iterations=1})' "$HERE/cascade_chain.mlir" 2>/dev/null) \
         <("$MINI_OPT" --pass-pipeline='builtin.module(canonicalize)' "$HERE/cascade_chain.mlir" 2>/dev/null) >/dev/null; then
-  echo "逐字节相同：删减型级联在 1 轮工作表排空里就到底"
+  echo "逐字节相同：级联物化的新常量自动回表，1 轮工作表排空里就到底"
 else
   echo "输出不同（max-iterations 有可观察差异）"
 fi

@@ -32,7 +32,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
     CHECKS[1] += 1
     CHECKS[0] += bool(cond)
     mark = "PASS" if cond else "FAIL"
-    suffix = f"  ({detail})" if detail and not cond else ""
+    suffix = f"  ({detail})" if detail else ""
     print(f"  [{mark}] {name}{suffix}")
 
 

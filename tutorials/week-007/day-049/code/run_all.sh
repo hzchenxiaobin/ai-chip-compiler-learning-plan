@@ -8,7 +8,8 @@
 #   bash tutorials/week-007/day-049/code/run_all.sh /tmp/day049/build/bin/mini-opt
 #
 # 所有结果写入 code/outputs/（与教程引用的编号一致），
-# 脚本末尾自动做三组断言（全链 vs 默认、预算、组合 vs 推导+规范化）。
+# 脚本末尾自动做五组断言（A 全链 vs 默认、B 预算 vs 默认、C 括号陷阱
+# enable 侧、D 计数 remark、E 括号陷阱 disable 侧）。
 
 set -euo pipefail
 
@@ -88,7 +89,7 @@ P "断言 C：括号陷阱 20 与只 fold 02 逐字节相同（enable 侧整体�
 diff "$OUT/20-brackets-trap.mlir" "$OUT/02-fold-only.mlir" \
   && echo "C 通过：20 == 02"
 
-P "断言 D：四个计数 remark 与教程数字一致（8→3，9→6/4）"
+P "断言 D：五个计数 remark 与教程数字一致（8→3，9→6/4）"
 grep -h "remark:" "$OUT/14-count-baseline.txt" "$OUT/15-count-after-canon.txt" \
   "$OUT/16-count-shape-baseline.txt" "$OUT/17-count-shape-canon-only.txt" \
   "$OUT/18-count-shape-full.txt"

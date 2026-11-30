@@ -6,7 +6,9 @@
 // 第 40 天：mini.add / mini.relu 摘掉 SameOperandsAndResultType trait，
 // 改为手写 Verifier（lib/AddVerifier.cpp / lib/ReluVerifier.cpp）——
 // 为了报错能区分"shape 永久不匹配"和"只差 broadcast（Day 60 再支持）"，
-// 也为了给动态维 ? 留出保守放行的余地（trait 只认字面类型相等）。
+// 也为了给动态维 ? 留出保守放行的余地（这个 ODS trait 在 MLIR 18 里
+// 还自动附带结果类型推断接口，拿"照抄第一个操作数类型"的推断结果
+// 按字面相等对答案，会误拒合法的细化 IR）。
 //
 // mini.constant 是第一个"数据不带在操作数上、而是带在属性里"的算子；
 // mini.add / mini.relu 则示范逐元素算子的标准约束 SameOperandsAndResultType
@@ -113,8 +115,9 @@ def Mini_AddOp : Mini_Op<"add", [Pure]> {
     }];
 
     // 第 40 天：摘掉 SameOperandsAndResultType、打开手写 Verifier 开关。
-    // trait 的检查在 verifyInvariantsImpl 里先于 verify() 执行——只要 trait
-    // 还在，我们自己的 shape 报错就永远轮不到出场（见教程错误 1）。
+    // trait 本体的检查在 verifyInvariants 的 trait 序列里、先于 verify() 执行
+    // （不在 verifyInvariantsImpl 的函数体里，那里只有 ODS 约束）——只要
+    // trait 还在，我们自己的 shape 报错就永远轮不到出场（见教程错误 1）。
     let hasVerifier = 1;
 
     let arguments = (ins

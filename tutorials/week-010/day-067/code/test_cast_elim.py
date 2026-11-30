@@ -275,12 +275,13 @@ def test_e() -> None:
     section("E  反例与判定表")
 
     g = MiniGraph(
-        ops=[MiniCastOp("%w", "%in", (2, 3), "f32", "f16"),
+        ops=[MiniCastOp("%w", "%inw", (2, 3), "f16", "f32"),
              MiniCastOp("%n", "%in", (2, 3), "f32", "bf16"),
              MiniCastOp("%d", "%in", (2, 3), "f32", "i32"),
              MiniCastOp("%s", "%inp", (2, 3), "i8", "ui8")],
         returns=["%w", "%n", "%d", "%s"],
-        inputs={"%in": B32, "%inp": B8})
+        inputs={"%in": B32, "%inw": B32.astype(np.float16),
+                "%inp": B8})
     before = g.eval()
     _, applied = run_passes(g, PATTERNS)
     check("E1 四类反例图全保留（4→4，零应用）且数值不变",
@@ -402,8 +403,8 @@ def test_g() -> None:
           code == 0 and count_casts(out) == 0 and "return %arg0" in out)
 
     code, _, err = run_mlir_opt(BITCAST_UI8_IR, ["--canonicalize"])
-    check("G8 bitcast i8→ui8：ui8 类型不存在——MLIR 整数 signless，"
-          "符号在 op 不在类型",
+    check("G8 bitcast i8→ui8：Verifier 拒绝——ui8 类型本身合法，但 arith "
+          "算子只收 signless 整数，符号在 op 不在类型",
           code != 0 and "signless" in err)
 
 

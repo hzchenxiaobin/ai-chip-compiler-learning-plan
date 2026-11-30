@@ -1,6 +1,6 @@
 // 上游对照：同一张 MatMul -> Add(bias) -> Relu 图用上游方言写出来。
 // linalg.matmul 算乘积，arith.addf 做 bias 加法，arith.maximumf 即 relu。
-// 跑法见教程 §5.4：
+// 跑法见教程 §5.5：
 //   /usr/lib/llvm-18/bin/mlir-opt matmul_bias_relu_linalg.mlir \
 //       --convert-elementwise-to-linalg --linalg-fuse-elementwise-ops
 module {

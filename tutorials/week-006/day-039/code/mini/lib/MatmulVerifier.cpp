@@ -42,7 +42,7 @@ bool staticallyCompatible(int64_t a, int64_t b) {
 }
 
 // 把维度打印成用户看得懂的样子：动态维显示为 "?"，
-// 而不是内部哨兵值 kDynamicSize（一个巨大的负数，只会吓到人）。
+// 而不是内部哨兵值 kDynamic（一个巨大的负数，只会吓到人）。
 std::string dimToString(int64_t d) {
   return ShapedType::isDynamic(d) ? "?" : std::to_string(d);
 }

@@ -30,8 +30,9 @@
 
 MLIR 侧的真实事实（本机 LLVM 18.1.8 实测，2026-11-12）：
   ① arith.extf f32 to f32：Verifier 直接拒绝（"cast incompatible"）——
-     arith 把 cast 按方向拆成 extf/truncf/extsi/extui/trunci，方向化的
-     家族表达不出「无操作扩展」，同型 no-op 在源头就进不了 IR；
+     arith 把 cast 按方向拆成 extf/truncf/extsi/extui/trunci（域翻转另有
+     sitofp/uitofp/fptosi/fptoui 一族），方向化的家族表达不出「无操作
+     扩展」，同型 no-op 在源头就进不了 IR；
   ② arith.bitcast f32 to f32：合法，--canonicalize 消除为 return %arg0；
   ③ truncf∘extf（f16→f32→f16，数学上恒等）：原样保留 2 个 op——
      stock 管道没有浮点回环折叠（要自己写）；
@@ -39,7 +40,8 @@ MLIR 侧的真实事实（本机 LLVM 18.1.8 实测，2026-11-12）：
   ⑤ trunci∘extsi（i8→i32→i8，恒等）：消除为 return %arg0——整数回环有折叠；
   ⑥ extsi∘trunci（i32→i8→i32，有损）：原样保留（正确拒绝）；
   ⑦ bitcast 链 f32→i32→f32：消除为 return %arg0（双射重解释）；
-  ⑧ bitcast i8 to ui8：类型 ui8 不存在——MLIR 整数是 signless 的，
+  ⑧ bitcast i8 to ui8：Verifier 拒绝——ui8 本身是 builtin 合法整数类型
+     （i8/si8/ui8 三种符号变体），但 arith 算子只接受 signless 整数，
      符号在操作（extsi/extui）里而不在类型里。
   结论：stock 的规则是「拼图」而不是「原则」——整数回环有、浮点回环没有；
   mini 的判据一刀切：type(x) == T 才消除，其余交给数值对拍看守。
@@ -501,8 +503,11 @@ def main() -> int:
               "（trunci∘extsi）有折叠；")
         print("            ③ 浮点回环（truncf∘extf）stock 没有这条规则——"
               "数学上恒等也要自己写；")
-        print("            ④⑥ 有损方向一律原样保留（正确）；①⑧ 表达不出"
-              "的 op 直接被 Verifier 拦在门外。")
+        print("            ④⑥ 有损方向原样保留（正确——无 fastmath 标志时）；"
+              "①⑧ 交上去就被 Verifier")
+        print("            拦在门外（①方向化家族写不出同型扩展；⑧arith 算子"
+              "只收 signless 整数，")
+        print("            ui8 类型本身合法）。")
 
         _, c1, e1 = run_mlir_opt(EXTF_SAME_IR, ["--canonicalize"])
         check("① extf f32→f32 被 Verifier 拒绝（方向化家族表达不出 no-op）",
@@ -529,7 +534,8 @@ def main() -> int:
               count_casts(c7) == 0 and "return %arg0" in c7)
 
         _, _, e8 = run_mlir_opt(BITCAST_UI8_IR, ["--canonicalize"])
-        check("⑧ ui8 类型不存在：MLIR 整数 signless，符号在 op 不在类型",
+        check("⑧ arith 算子只收 signless 整数：bitcast 到 ui8 被拒"
+              "（ui8 类型本身合法，符号在 op 不在类型）",
               "signless" in e8 or "ui8" in e8)
     else:
         print("  mlir-opt 不可用，现场一降级为「预期输出，尚未执行」")
@@ -563,10 +569,10 @@ def main() -> int:
     abf = to_bf16(a32)
     print(f"  f32(0.1)  = {float(a32)!r:<22} bits 0x{a32.view(np.uint32):08X}")
     print(f"  f16(f32(0.1))  = {float(a16)!r:<22} bits 0x{a16.view(np.uint16):04X}"
-          f"（10 位尾数）")
+          f"（尾数存 10 位）")
     print(f"  bf16(f32(0.1)) = {float(abf)!r:<22} "
           f"bits 0x{int(abf.view(np.uint32)):08X}"
-          f"（7 位尾数，截断）")
+          f"（尾数存 7 位，截断）")
     print(f"  回环 f32→f16→f32  == 原值？ {np.float32(a16) == a32}"
           f"（{float(a32)!r} ≠ {float(np.float32(a16))!r}）")
     check("f32→f16→f32 回环改变数值（0.1 的现场）",
@@ -644,7 +650,7 @@ def main() -> int:
     rounds, applied = run_passes(gC, PATTERNS)
     print(f"→ PassManager {rounds} 轮、应用 {applied} 次：")
     print(gC.print_ir())
-    print("  %a 消除后 %b 直读 %in；%b（f32→f16 扩展）和 %c（f16→f32 缩减）"
+    print("  %a 消除后 %b 直读 %in；%b（f32→f16 缩减）和 %c（f16→f32 扩展）"
           "原样保留——f32→f16→f32 链是「先缩后扩」，合并会改数值（第 6 节）")
     check("C：混合图只消 identity（op 数 3→2），widen/narrow 原样保留",
           len(gC.ops) == 2 and gC.ops[0].input_id == "%in"
@@ -666,20 +672,22 @@ def main() -> int:
           and np.array_equal(gD.eval()[0], before[0]))
 
     print("\n场景 E（四类反例单跳：widen/narrow/signflip/domainflip → 全保留）：")
+    B16 = B32.astype(np.float16)
     gE = MiniGraph(
-        ops=[MiniCastOp("%w", "%in", (2, 3), "f32", "f16"),
+        ops=[MiniCastOp("%w", "%inw", (2, 3), "f16", "f32"),
              MiniCastOp("%n", "%in", (2, 3), "f32", "bf16"),
              MiniCastOp("%d", "%in", (2, 3), "f32", "i32"),
              MiniCastOp("%s", "%inp", (2, 3), "i8", "ui8")],
         returns=["%w", "%n", "%d", "%s"],
-        inputs={"%in": B32, "%inp": B8})
+        inputs={"%in": B32, "%inw": B16, "%inp": B8})
     print(gE.print_ir())
     before = gE.eval()
     rounds, applied = run_passes(gE, PATTERNS)
     print(f"→ PassManager {rounds} 轮、应用 {applied} 次：")
     print(gE.print_ir())
-    print("  四个 op 分别是精度扩展（f16）、精度缩减（bf16）、域翻转（i32）、"
-          "符号语义（ui8）——没有一个是 identity，全保留")
+    print("  四个 op 分别是精度扩展（f16→f32）、精度缩减（f32→bf16）、"
+          "域翻转（f32→i32）、符号语义（i8→ui8）——没有一个是 identity，"
+          "全保留")
     check("E：四类反例全保留（op 数 4→4，零应用）且数值不变",
           len(gE.ops) == 4 and applied == 0
           and all(np.array_equal(a, b) for a, b in zip(gE.eval(), before)))
@@ -751,7 +759,7 @@ def main() -> int:
     check("判定表 17/17：identity → 0 op，其余 → 1 op，数值全不变", all_ok)
 
     print("\n随机压力对拍（300 组随机 dtype 链，链长 1..5，六型全组合；"
-          "值域非负有界（int 0..127 / float 0.125..8.125）——回绕与负值的"
+          "值域非负有界（int 0..127 / float 0.125..7.875）——回绕与负值的"
           "翻车现场由判定表和场景 F 承担）：")
     rand_ok, ops_before, ops_after = 0, 0, 0
     nrng = np.random.default_rng(67)
@@ -829,7 +837,7 @@ def main() -> int:
     xbf = np.float32(0.1)
     rtbf = to_bf16(xbf)
     trials.append(("f32→bf16→f32", "0.1 → 0.099609375（截断版 bf16）",
-                   float(rtbf) != float(xbf), "有损：尾数 24 → 7 位"))
+                   float(rtbf) != float(xbf), "有损：尾数 23 → 7 位"))
 
     m = np.array([-128, -1, 0, 127], dtype=np.int8)
     rtsign = m.astype(np.uint8).astype(np.int8)

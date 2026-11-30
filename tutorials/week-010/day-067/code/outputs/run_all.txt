@@ -37,14 +37,16 @@ mlir-opt /usr/lib/llvm-18/bin/mlir-opt（Ubuntu LLVM version 18.1.8）
     <stdin>:3:10: error: 'arith.bitcast' op result #0 must be signless-integer-or-float-like or memref of signless-integer or float, but got 'ui8'
   对照读法：②⑦ bitcast 的同型/双射回环会被消除；⑤ 整数回环（trunci∘extsi）有折叠；
             ③ 浮点回环（truncf∘extf）stock 没有这条规则——数学上恒等也要自己写；
-            ④⑥ 有损方向一律原样保留（正确）；①⑧ 表达不出的 op 直接被 Verifier 拦在门外。
+            ④⑥ 有损方向原样保留（正确——无 fastmath 标志时）；①⑧ 交上去就被 Verifier
+            拦在门外（①方向化家族写不出同型扩展；⑧arith 算子只收 signless 整数，
+            ui8 类型本身合法）。
 [PASS] ① extf f32→f32 被 Verifier 拒绝（方向化家族表达不出 no-op）
 [PASS] ② bitcast f32→f32 消除为 return %arg0
 [PASS] ③ truncf∘extf（安全回环）stock 原样保留 2 个 op（无此规则）
 [PASS] ④ extf∘truncf（有损回环）原样保留 2 个 op（正确拒绝）
 [PASS] ⑤ trunci∘extsi（安全回环）消除为 return %arg0
 [PASS] ⑦ bitcast 链 f32→i32→f32 消除为 return %arg0
-[PASS] ⑧ ui8 类型不存在：MLIR 整数 signless，符号在 op 不在类型
+[PASS] ⑧ arith 算子只收 signless 整数：bitcast 到 ui8 被拒（ui8 类型本身合法，符号在 op 不在类型）
 
 == 2. 五分类：一个 dtype 对一张脸 ==
   in → out      分类          今日裁决
@@ -69,8 +71,8 @@ mlir-opt /usr/lib/llvm-18/bin/mlir-opt（Ubuntu LLVM version 18.1.8）
 
 == 3. 数值现场：0.1 的三重人格 + 0xFF 的两副面孔 ==
   f32(0.1)  = 0.10000000149011612    bits 0x3DCCCCCD
-  f16(f32(0.1))  = 0.0999755859375        bits 0x2E66（10 位尾数）
-  bf16(f32(0.1)) = 0.099609375            bits 0x3DCC0000（7 位尾数，截断）
+  f16(f32(0.1))  = 0.0999755859375        bits 0x2E66（尾数存 10 位）
+  bf16(f32(0.1)) = 0.099609375            bits 0x3DCC0000（尾数存 7 位，截断）
   回环 f32→f16→f32  == 原值？ False（0.10000000149011612 ≠ 0.0999755859375）
 [PASS] f32→f16→f32 回环改变数值（0.1 的现场）
   假阴性现场：f32(0.5) 回环 == 原值？ True（2 的幂在 f16 里精确——测试值不能只挑好值）
@@ -115,7 +117,7 @@ Pattern：Cast(x, T) 且 type(x) == T → x——不需要唯一使用者检查�
   %b = mini.cast %in from=f32 to=f16 : (2x3xf32) -> (2x3xf16)
   %c = mini.cast %b from=f16 to=f32 : (2x3xf16) -> (2x3xf32)
   func.return %c
-  %a 消除后 %b 直读 %in；%b（f32→f16 扩展）和 %c（f16→f32 缩减）原样保留——f32→f16→f32 链是「先缩后扩」，合并会改数值（第 6 节）
+  %a 消除后 %b 直读 %in；%b（f32→f16 缩减）和 %c（f16→f32 扩展）原样保留——f32→f16→f32 链是「先缩后扩」，合并会改数值（第 6 节）
 [PASS] C：混合图只消 identity（op 数 3→2），widen/narrow 原样保留
 
 场景 D（连续两个 identity：f32→f32→f32 → 迭代到 0）：
@@ -126,21 +128,23 @@ Pattern：Cast(x, T) 且 type(x) == T → x——不需要唯一使用者检查�
 
 场景 E（四类反例单跳：widen/narrow/signflip/domainflip → 全保留）：
   %in : shape (2, 3) dtype float32（func 入参，值可由 numpy 提供可见性）
+  %inw : shape (2, 3) dtype float16（func 入参，值可由 numpy 提供可见性）
   %inp : shape (2, 3) dtype int8（func 入参，值可由 numpy 提供可见性）
-  %w = mini.cast %in from=f32 to=f16 : (2x3xf32) -> (2x3xf16)
+  %w = mini.cast %inw from=f16 to=f32 : (2x3xf16) -> (2x3xf32)
   %n = mini.cast %in from=f32 to=bf16 : (2x3xf32) -> (2x3xbf16)
   %d = mini.cast %in from=f32 to=i32 : (2x3xf32) -> (2x3xi32)
   %s = mini.cast %inp from=i8 to=ui8 : (2x3xi8) -> (2x3xui8)
   func.return %w, %n, %d, %s
 → PassManager 1 轮、应用 0 次：
   %in : shape (2, 3) dtype float32（func 入参，值可由 numpy 提供可见性）
+  %inw : shape (2, 3) dtype float16（func 入参，值可由 numpy 提供可见性）
   %inp : shape (2, 3) dtype int8（func 入参，值可由 numpy 提供可见性）
-  %w = mini.cast %in from=f32 to=f16 : (2x3xf32) -> (2x3xf16)
+  %w = mini.cast %inw from=f16 to=f32 : (2x3xf16) -> (2x3xf32)
   %n = mini.cast %in from=f32 to=bf16 : (2x3xf32) -> (2x3xbf16)
   %d = mini.cast %in from=f32 to=i32 : (2x3xf32) -> (2x3xi32)
   %s = mini.cast %inp from=i8 to=ui8 : (2x3xi8) -> (2x3xui8)
   func.return %w, %n, %d, %s
-  四个 op 分别是精度扩展（f16）、精度缩减（bf16）、域翻转（i32）、符号语义（ui8）——没有一个是 identity，全保留
+  四个 op 分别是精度扩展（f16→f32）、精度缩减（f32→bf16）、域翻转（f32→i32）、符号语义（i8→ui8）——没有一个是 identity，全保留
 [PASS] E：四类反例全保留（op 数 4→4，零应用）且数值不变
 
 场景 F（反面教材：只比位宽的 buggy 版在 i8→ui8 上翻车）：
@@ -171,7 +175,7 @@ Pattern：Cast(x, T) 且 type(x) == T → x——不需要唯一使用者检查�
    i32 → f32   域翻转   （domainflip）       1      ok
 [PASS] 判定表 17/17：identity → 0 op，其余 → 1 op，数值全不变
 
-随机压力对拍（300 组随机 dtype 链，链长 1..5，六型全组合；值域非负有界（int 0..127 / float 0.125..8.125）——回绕与负值的翻车现场由判定表和场景 F 承担）：
+随机压力对拍（300 组随机 dtype 链，链长 1..5，六型全组合；值域非负有界（int 0..127 / float 0.125..7.875）——回绕与负值的翻车现场由判定表和场景 F 承担）：
 [PASS] 随机对拍 300/300：数值不变、Verifier 通过、op 数 = 非 identity 跳数
   300 组共 894 个初始 cast op，消除 164 个 identity，保留 730 个类型变换——保留的每个都有类型理由
 
@@ -181,7 +185,7 @@ Pattern：Cast(x, T) 且 type(x) == T → x——不需要唯一使用者检查�
   f32→f16→f32     1003 个值里 1001 个变了（0.1 → 0.0999755859375）      有损：f16 值集 ⊄ f32
   i8→i32→i8       [-128,-1,0,127] 全部原样                          安全：符号扩展保低位
   i32→i8→i32      [255→-1, 300→44] 高位丢了                         有损：截断丢高位
-  f32→bf16→f32    0.1 → 0.099609375（截断版 bf16）                   有损：尾数 24 → 7 位
+  f32→bf16→f32    0.1 → 0.099609375（截断版 bf16）                   有损：尾数 23 → 7 位
   i8→ui8→i8       [-128..127] 双射回原（mod 256）                     安全：同宽双射（但今天也不合并）
   f32→i32→f32     [0.5, 2.75, -3.25] → [0, 2, -3]               有损：小数部分蒸发
 [PASS] 方向终审：先窄后宽 ≠ 恒等（f32→f16→f32、i32→i8→i32、f32→bf16→f32、f32→i32→f32 全部改变数值）
@@ -246,7 +250,7 @@ exit=0
 [PASS] G5 trunci∘extsi（i8→i32→i8，恒等）：消除为 return %arg0——整数回环有折叠
 [PASS] G6 extsi∘trunci（i32→i8→i32，有损）：原样保留 2 op（正确拒绝）
 [PASS] G7 bitcast 链 f32→i32→f32：消除为 return %arg0（双射重解释）
-[PASS] G8 bitcast i8→ui8：ui8 类型不存在——MLIR 整数 signless，符号在 op 不在类型
+[PASS] G8 bitcast i8→ui8：Verifier 拒绝——ui8 类型本身合法，但 arith 算子只收 signless 整数，符号在 op 不在类型
 
 ==================================================================
 汇总：PASS 39 / FAIL 0 / SKIP 0

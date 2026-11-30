@@ -420,11 +420,12 @@ def img_shape_unlock():
     s.text(480, 148, "if (x.getType() !=", size=9.6, anchor="start")
     s.text(480, 166, "    mul.getRes().getType())", size=9.6, anchor="start")
     s.text(480, 184, "  return failure();", size=9.6, anchor="start")
-    s.text(480, 212, "把 2x2 的结果换成 ?x2 的值，", size=8.8, fill=GRAY)
-    s.text(480, 227, "使用者的类型就对不上——", size=8.8, fill=GRAY)
-    s.text(480, 242, "护栏拦的不是合法重写，", size=8.8, fill=GRAY)
-    s.text(480, 257, "是信息不足的重写", size=8.8, fill=GRAY)
-    s.text(480, 286, "（第 46 天实测过的坑）", size=8.2, fill=GRAY)
+    s.text(480, 212, "把 2x2 的结果换成 ?x2 的值：", size=8.8, fill=GRAY)
+    s.text(480, 227, "使用者是 func.return（严格检查）", size=8.8, fill=GRAY)
+    s.text(480, 242, "→ IR 非法（Day 46 实测的坑）；", size=8.8, fill=GRAY)
+    s.text(480, 257, "使用者是 relu（宽容 Verifier）→", size=8.8, fill=GRAY)
+    s.text(480, 272, "合法但类型退化（删护栏实测）。", size=8.8, fill=GRAY)
+    s.text(480, 289, "Pattern 只看局部，证明不了对谁都安全", size=8.6, fill=INK)
 
     # 两条路径
     s.arrow(300, 170, 360, 170, sw=1.8)
@@ -519,7 +520,7 @@ def img_worklist():
     s.text(480, 456, "改动了就重新入队（回头路）", size=11, fill=BLUE, bold=True)
     for i, ln in enumerate([
             "改边 → notifyOperationModified(使用者)",
-            "擦除 → 操作数定义者重回清单",
+            "擦除 → 操作数定义者回表（使用数降至 0/1）",
             "物化新常量 → 新算子入队",
             "（combo：fold 完 add，mul 重回清单；）",
             "（乘一塌完 mul，外层 relu 重回清单）"]):

@@ -345,7 +345,8 @@ def fig2() -> None:
     for k, v in enumerate((7, 8, 9)):
         s += cell(430 + k * 56, 675, 48, 38, f"{v}", fill="#ffffff",
                   stroke=STROKE, size=13)
-    s += txt(604, 697, "r 的 3 个字节", 10, MUTED) + "\n"
+    s += txt(510, 736, "r 的 3 个物理位置", 10, MUTED,
+             anchor="middle") + "\n"
     s += txt(660, 654, "第 0 行与第 1 行的物理偏移完全相同 [0,1,2]：", 11.5,
              INK) + "\n"
     s += txt(660, 676, "6 个逻辑元素只占 3 个物理位置——stride-0 是「记账上的复制」，",
@@ -423,7 +424,7 @@ def fig3() -> None:
              12.5, RED, bold=True) + "\n"
     rooms = [
         ("房间 1 合法动态", "memref<?x3xf32> · memref<3x2xf32> → memref<?x2xf32>",
-         "exit = 0 放行", "M 未知但 rank=2、K=3 静态可查；约束退到运行期",
+         "exit = 0 放行", "rank=2 静态查；M 的 ? 让含 K 的对账让位",
          GREEN, "green"),
         ("房间 2 全静态失配", "memref<2x4xf32> · memref<3x2xf32> → memref<2x2xf32>",
          "exit = 1 拦截", "K = 4 vs 3 无处可藏——编译期当场抓住",

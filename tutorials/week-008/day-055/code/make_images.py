@@ -209,7 +209,7 @@ def img_gates() -> str:
     cases = [
         ("① 多使用者", "C07 multi_user_product：", "乘积 %0 被 add＋第二个 relu 共用",
          "闸门二：use 表非空不许删生产者", "identity 恒等拒绝", ORANGE),
-        ("② Shape 不兼容", "C12 Mismatch / C13 需广播：", "bias 2x3、[2] 对乘积 2x2",
+        ("② Shape 不兼容", "C12 Mismatch / C13 需广播：", "bias 1x2、[2] 对乘积 2x2",
          "闸门一：add 的 Verifier 报错", "verifier_reject", BLUE),
         ("③ 类型不支持", "C09 全 f64 add / C11 混 dtype / C14 f64 matmul：",
          "fused* 语义只对 f32 验证过",

@@ -31,7 +31,7 @@ func.func @graph_f64_add_relu(%arg0: tensor<2x2xf64>, %arg1: tensor<2x2xf64>) ->
 | 负例类型 | 代表用例 | 拦在哪儿 | 拒绝姿态 |
 |---|---|---|---|
 | 多使用者 | C07：乘积被 add＋第二个 relu 共用 | Pattern（use 表非空不删） | identity |
-| Shape 不兼容 | C12 Mismatch／C13 需广播 | Verifier（parse 就报错） | verifier_reject |
+| Shape 不兼容 | C12 Mismatch／C13 需广播 | Verifier（verify 就报错） | verifier_reject |
 | 类型不支持 | C09 全 f64／C11 混 dtype／C14 f64 matmul | C14 在 Verifier；C09/C11 在 Pattern 类型闸门 | identity 或 verifier_reject |
 | 歧义与额外使用 | C10 两侧都是 matmul／C08 结果被 return 共用 | Pattern 判定规则 | identity／半融合不动点 |
 
@@ -67,7 +67,7 @@ func.func @graph_f64_add_relu(%arg0: tensor<2x2xf64>, %arg1: tensor<2x2xf64>) ->
 三个判决词今天第一次成体系地出现，都用一句普通话解释：
 
 - **identity（恒等拒绝）**：拒绝也是一种动作——IR 逐字不变、代价账本不变、use 计数原样。失败必须无副作用，这是第 52 天立下的规矩；
-- **verifier_reject**：图本身就是非法的，parse + verify 当场报错，Pattern 根本没机会看到它；
+- **verifier_reject**：图本身就是非法的，verify 阶段当场报错——`parseSourceFile` 只做语法解析，不做类型/形状检查（结构检查发生在其后的 `mlir::verify()`），Pattern 根本没机会看到它；
 - **半融合不动点**：`fused_matmul_bias + relu`——C08/M04 的终点，任何路线、任何遍历都停在这里（`%s` 的第二个使用者是 return，删不得）。
 
 ![C07 与 C08 的 use 表对照：乘积多使用者导致恒等拒绝，加法结果被 return 共用导致半融合不动点](images/05-half-fusion-usedef.svg)
@@ -99,7 +99,7 @@ func.func @graph_f64_add_relu(%arg0: tensor<2x2xf64>, %arg1: tensor<2x2xf64>) ->
 #      第二道防线必须仍然拦下（防线冗余可观测）。
 ```
 
-14 个用例全部沿用主线尺寸（`2×3 · 3×2` 矩阵家族，第 51 天起没换过）：C01～C04 正例、C05～C06 假负例（看起来危险其实必须融，见 §4.4）、C07～C11 Pattern 层负例、C12～C14 Verifier 层负例。
+14 个用例沿用两条主线尺寸：MatMul 系走 `2×3 · 3×2` 矩阵家族（第 50/53 天口径），Add+Relu 小例子走 `2×2` 家族（C03/C09/C14，第 51/52 天同款）：C01～C04 正例、C05～C06 假负例（看起来危险其实必须融，见 §4.4）、C07～C11 Pattern 层负例、C12～C14 Verifier 层负例。
 
 ### 4.2 类型闸门：今天新增的唯一规则
 
@@ -130,25 +130,31 @@ def p51g_small(relu, rw, log=None, type_guard=True):
 
 ### 4.3 一次验收的完整流程：run_one_case
 
-每个用例都要过五关（真实节选）：
+每个用例都要过五关（真实节选，`# ……` 为省略标记）：
 
 ```python
 # ---- 闸门一：Verifier ----
 errors = verify_graph(g0)
+rec["verify_errors"] = errors
 if errors:
     check(expect_kind == "verifier_reject",
           f"Verifier 拦下 {len(errors)} 条错误，期望判决 = {expect_kind}")
     # R4：关掉 Verifier 复跑，第二道防线必须仍然拦下（恒等）
     gb = build()
-    run_pipeline(gb, order="bottom-up", type_guard=type_guard)
+    log = rec["log"] if verbose else None
+    run_pipeline(gb, order="bottom-up", log=log, type_guard=type_guard)
     check(gb.print_ir() == pre_ir,
           "绕过 Verifier 后 Pattern 第二道防线仍拦下（IR 恒等）")
+    # ……（bypass_ops / post_cost 登记行略）
     return rec, ok
 
 # ---- 闸门二：Pattern（两种遍历方向）----
 g1, g2 = build(), build()
-run_pipeline(g1, order="bottom-up", type_guard=type_guard)
-run_pipeline(g2, order="top-down",   type_guard=type_guard)
+log1 = rec["log"] if verbose else None
+run_pipeline(g1, order="bottom-up", log=log1, type_guard=type_guard)
+run_pipeline(g2, order="top-down", log=None, type_guard=type_guard)
+ir1, ir2 = g1.print_ir(), g2.print_ir()
+# ……（ops 收集与 got / post_ops / post_cost 登记行略）
 
 # R1：两种遍历必须殊途同归（Day 54 的教训写成断言）
 check(ir1 == ir2, "R1 双遍历同形态（bottom-up == top-down）")
@@ -156,9 +162,14 @@ check(ir1 == ir2, "R1 双遍历同形态（bottom-up == top-down）")
 if expect_kind == "identity":
     check(ir1 == pre_ir, "R2 恒等拒绝：IR 逐字不变")
     check(count_cost(g1) == pre_cost, "R2 恒等拒绝：代价账本不变")
+# ……（正例的期望名单核对、判决核对、融合后 Verifier 复查等 check 略）
+
 # ---- 闸门三：数值对账（按 return 位置对齐）----
+ref_out = evaluate(g0, FEED)
+new_out = evaluate(g1, FEED)
 same = (len(ref_out) == len(new_out)
         and all(np.allclose(a, b) for a, b in zip(ref_out, new_out)))
+check(same, "R3 数值对账：融合前后所有输出一致")
 ```
 
 注意 `evaluate` 返回的是**与 return 一一对应的输出列表**（位置对齐）：C08 这种返回两个结果的用例，对账必须逐位置比，不能按键名凑。
@@ -238,12 +249,13 @@ std::vector<std::string> namesA = collectOpNames(modA.get());
 std::vector<std::string> namesB = collectOpNames(modB.get());
 bool r1 = (namesA == namesB);
 
-// R2：负例的拒绝必须是恒等变换（IR 逐字不变）
+// R2：负例的拒绝必须是恒等变换（IR 逐字不变，A、B 两路都逐字比对——
+// B 路不能只靠 R1 的算子名单间接覆盖）
 bool r2checked = (expect == "identity");
-bool r2 = (postA == preIR);
+bool r2 = (postA == preIR) && (postB == preIR);
 ```
 
-验收管道 = 第 54 天收敛出的最终形态 Pattern 集（P1 两阶段／P2 吸收／P51g 让位版／P3 直接三算子）＋ 今天的类型闸门，与 Python 层完全同构。
+验收管道 = 第 54 天收敛出的最终形态 Pattern 集（P1 两阶段／P2 吸收／P51g 让位版／P3 直接三算子）＋ 今天的类型闸门。与 Python 层**同构的是 Pattern 集与闸门**——四个 Pattern 的 root、benefit（P3=2，其余=1）、收手条件、类型闸门覆盖面逐条对得上；**驱动则各自实现**：Python 壳每改写一次就退出循环、从头重扫整张图，MLIR 贪心驱动维护工作表、只把被改写波及的算子重新入队。两套驱动机制并不相同，但在本日 24 例语料上殊途同归（两层判决一一一致）；换成更大的语料（存在震荡或顺序敏感的 Pattern 集）时收敛路径可能不同——R1 双遍历断言防的正是这类风险。
 
 ### 5.3 构建、运行与真实记录
 
@@ -255,6 +267,8 @@ cmake -S . -B build -G Ninja \
 ninja -C build mini-accept
 bash run_all.sh          # 10 用例全量验收，汇总写入 outputs/accept-summary.txt
 ```
+
+版本备注：`mini-accept.cpp` 的 `allF32` 用了 `Type::dyn_cast` 成员函数（`v.getType().dyn_cast<RankedTensorType>()`）——教程锁定的 MLIR 18.1.8 下编译运行均无问题；上游 MLIR 20 起该成员函数已标记 deprecated，若你的环境升到 MLIR 20+，请改用自由函数 `mlir::dyn_cast`（写法：`mlir::dyn_cast<RankedTensorType>(v.getType())`）。
 
 以下为**真实运行记录**（节选自 `outputs/accept-summary.txt`，2026-11-12，g++ 9.4.0 / Ubuntu LLVM 18.1.8 / aarch64 Linux）：
 
@@ -283,7 +297,7 @@ M10_bad_broadcast  ->  rc=0  判决 verifier_reject (期望 verifier_reject)  �
 
 其中 M04 的形态 `mini.fused_matmul_bias + mini.relu` 就是半融合不动点——MatMul+Bias 照融，Relu 吸不走（`%s` 的第二个使用者是 return）。
 
-拒绝是**看得见的**：每次匹配向 stderr 打一行决策日志。M06 的真实记录（`outputs/M06_f64_add_relu.err`）：
+拒绝是**看得见的**：每次匹配向 stderr 打一行决策日志。M06 的真实记录（A/B 两路决策日志出自 `outputs/M06_f64_add_relu.err`，末行判决出自 `outputs/M06_f64_add_relu.out`）：
 
 ```text
 决策日志（A 路，bottom-up）：
@@ -295,7 +309,7 @@ M10_bad_broadcast  ->  rc=0  判决 verifier_reject (期望 verifier_reject)  �
 verdict=identity  accept=PASS
 ```
 
-M09 的 Verifier 报错（`outputs/M09_bad_shape.err`，parse 阶段就拦下，Pattern 根本没运行）：
+M09 的 Verifier 报错（`outputs/M09_bad_shape.err`，verify 阶段就拦下——报错文案出自 `MiniDialect.cpp` 的 `AddOp::verify()`，由 `mini-accept.cpp` 里 parse 之后的 `verify(modA)` 触发；parse 只做语法解析，语法合法的 .mlir 文本照样 parse 成功，Pattern 根本没运行）：
 
 ```text
 loc("inputs/m09_bad_bias_shape.mlir":7:8): error: 'mini.add' op 两个操作数 shape 不匹配
@@ -341,7 +355,7 @@ C14   f64_matmul_chain      负例·类型(Verifier)   verifier_reject  verifier
 
 ## 7. 常见错误
 
-**错误 1：用 verify 代替数值对账。**「融合后 verify 通过」只说明图结构合法——第 54 天的改接事故里，`relu(a+b)` 顶替 `a+b` 喂给第二个使用者时，verify 一样通过，数值悄悄变错。结构检查（verify/IR 名单）与数值对账（evaluate + allclose）是两层不同的证据，缺一不可。
+**错误 1：用 verify 代替数值对账。**「融合后 verify 通过」只说明图结构合法——第 52 天的改接事故里，`relu(a+b)` 顶替 `a+b` 喂给第二个使用者时，verify 一样通过，数值悄悄变错。结构检查（verify/IR 名单）与数值对账（evaluate + allclose）是两层不同的证据，缺一不可。
 
 **错误 2：负例的「拒绝」带副作用。** 常见写法是先 `create` 融合算子、再检查条件不满足就 return failure——此时图已经被动过，拒绝不再是恒等。规矩是**先查后改**：所有检查（形状三分类、类型闸门、use 计数、歧义判定）放在任何 `create`/`erase` 之前。MLIR 贪心驱动不替你回滚，责任在 Pattern 作者。
 
@@ -361,7 +375,7 @@ C14   f64_matmul_chain      负例·类型(Verifier)   verifier_reject  verifier
 
 **练习 3（闸门，20 分钟）**：给 `_all_f32` 的口径做减法：把类型闸门从「参与运算的全部操作数」改成「只检查 matmul 的两个输入」（漏掉 bias），构造一个 f32 乘积 + f64 bias 的用例，看它漏到哪一步才被拦（或者根本不被拦）。这正是 C11 的由来。
 
-**练习 4（MLIR 层，25 分钟，选做）**：把 `mini-accept.cpp` 的 B 路改成 `--set=steal`（第 54 天的抢跑集：P51 不带让位规则），观察 R1 如何把「两种遍历不同形态」暴露成 accept=FAIL。这回答了「验收器和 Pass 的区别」：同一个 Pattern 集，Pass 说「我收敛了」，验收器说「但你两次收敛到的地方不一样」。
+**练习 4（MLIR 层，25 分钟，选做）**：把 `mini-accept.cpp` 的 B 路 Pattern 集换成第 54 天 `--set=steal` 的集合（P51 不带让位规则的抢跑集）。注意这需要**改代码重新编译**——`--set` 是第 54 天 `mini-fuse3.cpp` 的旗标，`mini-accept` 没有，而且它只认 `--expect=`，未知参数会被静默忽略（直接传 `--set=steal` 会得到与平时完全相同的运行）。改完观察 R1 如何把「两种遍历不同形态」暴露成 accept=FAIL。这回答了「验收器和 Pass 的区别」：同一个 Pattern 集，Pass 说「我收敛了」，验收器说「但你两次收敛到的地方不一样」。
 
 **练习 5（工程，15 分钟，选做）**：给 `mini_fuse_accept.py` 新增一个负例 C15：`add` 的 bias 在**左侧**且是 f64（`mini.add %bias64, %m`）。提示：`find_matmul_pair` 左右都认，你的用例应该停在 identity；如果它被融掉了，说明类型闸门漏了对 bias 在左侧的覆盖——修到 C15 通过并把 14/14 扩成 15/15。
 
@@ -393,3 +407,5 @@ C14   f64_matmul_chain      负例·类型(Verifier)   verifier_reject  verifier
 
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

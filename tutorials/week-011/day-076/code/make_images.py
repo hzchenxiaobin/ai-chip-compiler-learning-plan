@@ -8,8 +8,8 @@
   - 手写感字体栈：Comic Sans MS / Comic Neue / Kaiti SC / 楷体 / cursive
   - 只用矩形、格子、箭头、圆角框等简单几何形状
 
-图中全部数字来自 2026-11-13 的真实运行（code/outputs/）：
-  cost_model 31/31；test_cost_model 33/33；
+图中全部数字来自 2026-11-30 的真实运行（code/outputs/）：
+  cost_model 31/31；test_cost_model 34/34；
   贯穿例 P3(2,3,2)：评分 64 B（= D72 的 ΔB）、活集 272 B、寄存器并发 240；
   记账对拍：keep 20/20、recompute 13/13（有组外的 13 组）；
   R1（MM→MM K1=1024 +1 组外，tile128）：keep 评分 −2,097,152 B（ΔB 8,388,608 −
@@ -243,8 +243,9 @@ def fig1() -> None:
     body += sketch_rect(44, 730, 1092, 60, fill=TINT["white"], sw=2.0)
     body += txt(590, 754, "真实编译器同款问题：LLVM 用 TargetTransformInfo 给向量化/内联计价，",
                 12, INK, anchor="middle")
-    body += txt(590, 774, "Google MLGO 用强化学习校准内联代价——模型＋校准，"
-                "而不是「拍脑袋阈值」", 12, INK, anchor="middle")
+    body += txt(590, 774, "Google MLGO 用强化学习训练模型整体替换内联启发式"
+                "（首个生产模型以代码体积为目标）——而不是「拍脑袋阈值」",
+                12, INK, anchor="middle")
     save("01-overview.svg", body)
 
 
@@ -255,7 +256,7 @@ def fig1() -> None:
 def fig2() -> None:
     w, h = 1180, 920
     body = header(w, h, "核心机制：CostModel.evaluate——合法性 → 双形式计价 → 门槛决策",
-                  "数字全部来自 2026-11-13 真实运行。右侧贯穿例：R1（MatMul(2048,64)→G(2048,1024)→MatMul，1 个组外使用者，tile 128）。")
+                  "数字全部来自 2026-11-30 真实运行。右侧贯穿例：R1（MatMul(2048,64)→G(2048,1024)→MatMul，1 个组外使用者，tile 128）。")
 
     # ---- 左列：流程 ----
     body += panel_title(44, 100, "① evaluate(c, mode) 的四步")
@@ -307,11 +308,11 @@ def fig2() -> None:
     body += txt(400, 322, "形式排序 → 提示", 10.5, BLUE)
     body += txt(400, 352, "（不改写决策，E6）", 10, MUTED)
 
-    # CostReport 的四个输出（画在 CostReport 盒内部）
+    # CostReport 的四样主输出＋附加字段（画在 CostReport 盒内部）
     for i, s in enumerate(["评分明细（每项带公式出处）",
                            "决策 ＋ 三类可归因理由",
-                           "形式提示（另一形式分更高？）",
-                           "融合前后 mini-IR 对照"]):
+                           "融合前后 mini-IR 对照",
+                           "附加字段：形式提示＋未计价清单"]):
         body += txt(84, 600 + i * 22, "· " + s, 10.5)
 
     # ---- 右列：R1 的两张账单 ----
@@ -391,7 +392,7 @@ def fig2() -> None:
 def fig3() -> None:
     w, h = 1220, 1060
     body = header(w, h, "决策结果表：D75 案例库 16 例 × 两种模式（ground truth 回归 16/16）",
-                  "评分单位 B；R并发 = 寄存器并发（门槛量）；spill 为字节数。数字为 2026-11-13 真实运行（code/outputs/cost_model.txt §7）。")
+                  "评分单位 B；R并发 = 寄存器并发（门槛量）；spill 为字节数。数字为 2026-11-30 真实运行（code/outputs/cost_model.txt §7）。")
 
     rows = [
         ("A1 Relu→MatMul", "—", "—", "—", "—", "合法性 L1", False),
@@ -405,11 +406,11 @@ def fig3() -> None:
         ("R1 +1 组外", "keep", "-2,097,152", "327,680", "1", "评分 ≤ 0 ＋重算提示", False),
         ("R1ctl 无组外", "keep", "6,291,456", "327,680", "1", "spill 一票否决", False),
         ("R2 tile2048", "keep", "-33,030,144", "17,039,360", "1", "评分 ≤ 0", False),
-        ("R2ctl tile64", "keep", "1,048,576", "0", "4", "三门槛全过", True),
-        ("R3keep", "keep", "16,384", "0", "3", "三门槛全过（staging 警告）", True),
+        ("R2ctl tile64", "keep", "1,048,576", "0", "4", "三道硬门槛全过", True),
+        ("R3keep", "keep", "16,384", "0", "3", "三道硬门槛全过（staging 警告）", True),
         ("R3recompute", "recompute", "-4,128,768", "0", "3", "评分 ≤ 0 ＋keep 提示", False),
         ("R4 tile128", "keep", "67,108,864", "0", "1", "并发门槛 1 < 3", False),
-        ("R4ctl tile64", "keep", "67,108,864", "0", "3", "三门槛全过", True),
+        ("R4ctl tile64", "keep", "67,108,864", "0", "3", "三道硬门槛全过", True),
     ]
 
     x_name, x_form, x_score, x_spill, x_conc, x_force, x_auto, x_why = \
@@ -466,8 +467,9 @@ def fig3() -> None:
     body += txt(62, sy + 24, "回归结论（全部真实运行）：", 12.5, ORANGE, bold=True)
     body += txt(62, sy + 44, "auto 判决与 D75 案例库 16/16 逐例一致"
                 "（翼 A 8 拒 ＋ 翼 B 5 拒 3 融）；force 对合法 8 例全融、非法 8 例全拒。", 11)
-    body += txt(62, sy + 64, "拒绝理由归三类：合法性 L·（8 例）/ 评分 ≤ 0（3 例）/"
-                "spill 一票否决（1 例）/ 并发门槛（1 例）；两处形式提示（R1、R3recompute）。", 11)
+    body += txt(62, sy + 64, "拒绝理由三类归属、四个前缀：合法性 L·（8 例）/ 评分 ≤ 0（3 例）/"
+                "spill 一票否决（1 例）/ 并发门槛（1 例，后两个前缀同属门槛类）；"
+                "两处形式提示（R1、R3recompute）。", 11)
     body += txt(1196, sy + 24, "force 列另有一行", 10.5, MUTED, anchor="end")
     body += txt(1196, sy + 40, "「评分照记」", 10.5, MUTED, anchor="end")
     save("03-decision-table.svg", body)
@@ -558,7 +560,8 @@ def fig4() -> None:
     body += txt(60, 744, "今天的 v0.1 只走到「流量项可对拍、资源项是下界」这一步："
                 "20/20 与 13/13 的对拍是收益项的质检，spill 与并发等真实代价", 11)
     body += txt(60, 764, "要靠真机校准——真实编译器同样走这条路：LLVM TTI 提供"
-                "目标代价接口，Google MLGO 用 RL 从实测回流校准内联代价。", 11)
+                "目标代价接口，Google MLGO 用 RL 训练内联模型整体替换启发式"
+                "（首个生产模型以代码体积为目标函数）。", 11)
     body += txt(60, 784, "（引用仅为路线对照：本教程的 toy-core 是假设卡，"
                 "所有数字都是模型口径。）", 10.5, MUTED)
     save("04-error-sources.svg", body)

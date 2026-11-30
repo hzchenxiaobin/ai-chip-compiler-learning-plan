@@ -68,7 +68,7 @@
   [PASS] 未知维度 10 组与手算期望一致
 
 === 5. 随机对拍：mini vs numpy（种子 60，可复现）===
-  [PASS] 300 组随机形状推导全部一致
+  [PASS] 300 组随机形状推导全部一致  (ok=178 error=122)
   [PASS] 随机 broadcast_to strides 对拍 71 组全部一致
 
 broadcast_lab: 9/9 checks passed

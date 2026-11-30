@@ -1,15 +1,15 @@
 # 第 74 天：合法性与收益性分离——「能否融合」和「是否值得」不该住在同一个函数里
 
-> **今日目标**：完成本教程后，你能把融合决策拆成**两个函数＋一个策略**：`can_fuse(c)` 只回答「结构上能不能融」（合法性 Pattern），`should_fuse(c, m)` 只回答「账本上值不值得」（收益性分析），`decide(leg, prof, policy)` 只读两份报告做最终决策（默认保守）。你会验证接口边界真的落在签名上（`can_fuse` 不吃机器卡、`decide` 不吃候选），并用一个 `M=N=2048, K=64` 的真实决策矩阵看见「合法 ≠ 值得」：同一个合法候选 P3，tile=2048 时净收益（下界）+32.5 MiB，conservative 门拒绝（spill 16,515,328 B > 0）、auto 门放行——**策略不同，答案不同，而前两层代码一行不改**。你还会拿到第二份产出：11 行决策日志，每行带理由归属（`合法性：`还是`保守策略：`）和下一步出口。
+> **今日目标**：完成本教程后，你能把融合决策拆成**两个函数＋一个策略**：`can_fuse(c)` 只回答「结构上能不能融」（合法性 Pattern），`should_fuse(c, m)` 只回答「账本上值不值得」（收益性分析），`decide(leg, prof, policy)` 只读两份报告做最终决策（默认保守）。你会验证接口边界真的落在签名上（`can_fuse` 不吃机器卡、`decide` 不吃候选），并用一个 `M=N=2048, K=64` 的真实决策矩阵看见「合法 ≠ 值得」：同一个合法候选 P3，tile=2048 时净收益（下界）+32.5 MiB，conservative 门拒绝（spill 16,515,328 B > 0）、auto 门放行——**策略不同，答案不同，而前两层代码一行不改**。你还会拿到第二份产出：11 行决策日志——拒绝行带理由归属前缀（`合法性：`还是`保守策略：`）和下一步出口 hint，融合行记下净收益与落位。
 > **预计时间**：学习 35 分钟＋实践 45 分钟
-> **前置准备**：三块旧地基：第 50/52 天的融合 Pattern（`mini.fused_add_relu` 等融合算子、多使用者 keep 规则），第 72 天的流量公式（`ΔB = Σ passes·elems·itemsize`，多使用者只省组内读），第 73 天的资源账（`Machine` 假设卡 64 KiB 寄存器堆 / 192 KiB SRAM、活集、三级容量阶梯）。工具：Python 3.10+（本机 3.11.4，aarch64 Linux；今天只用标准库，不需要 numpy/MLIR/NPU——机器参数是写明的玩具假设卡，可整体替换重算）。
+> **前置准备**：三块旧地基：第 50～53 天的融合工作（`mini.fused_add_relu` 等融合算子、多使用者 keep 规则），第 72 天的流量公式（`ΔB = Σ passes·elems·itemsize`，多使用者只省组内读），第 73 天的资源账（`Machine` 假设卡 64 KiB 寄存器堆 / 192 KiB SRAM、活集、三级容量阶梯）。工具：Python 3.10+（本机 3.11.4，aarch64 Linux；今天只用标准库，不需要 numpy/MLIR/NPU——机器参数是写明的玩具假设卡，可整体替换重算）。
 > **今日产出**：一个**三层门**（`can_fuse` → `LegalityReport`；`should_fuse` → `ProfitReport`；`decide` → `Decision`）＋**决策日志**（11 行真实记录）＋假设清单 B1–B8。代码在 `code/fusion_gate_lab.py`（31 项检查）、`code/test_fusion_gate.py`（32 项独立验收），全部真实运行；另有 4 张手绘风示意图。
 
 ## 1. 今天解决什么问题？
 
-昨天收工时留了一个反例：`MatMul→MatMul` 融合在 Pattern 上完全合法（第 50 天定义过模式、第 52 天管住了使用者），数值上也能算——但 `K1=4096` 时活集 2,162,688 B 顶爆片上 256 KiB，兑现率只剩 9.4%。
+昨天收工时留了一个反例：`MatMul→MatMul` 融合在 Pattern 上完全合法（第 50～53 天的融合框架定义了融合算子与多使用者规则，`MatMul→MatMul` 本身则是今天才第一次登记的实验模式——昨天的反例结构今天进门当候选），数值上也能算——但 `K1=4096` 时活集 2,162,688 B 顶爆片上 256 KiB，兑现率只剩 9.4%。
 
-问题不在这一个例子，而在**我们的融合 Pass 从第一天起就把两类问题塞在了一个函数里**。回顾第 50/52 天的 RewritePattern：`Add + Relu → FusedAddRelu`，匹配上就替换。这个「匹配→替换」的动作里其实混着两个完全不同的问题：
+问题不在这一个例子，而在**我们的融合 Pass 从第一天起就把两类问题塞在了一个函数里**。回顾第 51～53 天的融合 RewritePattern：`Add + Relu → FusedAddRelu`（D51 实现、D52 补上多使用者约束），匹配上就替换。这个「匹配→替换」的动作里其实混着两个完全不同的问题：
 
 ```text
 ① 能否融合：改图会不会破坏语义？（结构问题——模式、纯度、Shape、dtype、使用者）
@@ -18,7 +18,7 @@
 
 把两者混在一个 Pattern 里，代价昨天已经看到一半，今天看到另一半：
 
-1. **Pattern 手里没有信息**：RewritePattern 匹配的是图结构，拿不到机器卡（`Machine`）、拿不到 tile、甚至拿不到完整的 workload——收益判断需要的输入它根本没有；
+1. **Pattern 手里没有信息**：RewritePattern 的 `matchAndRewrite` 接口只传操作和重写器——机器卡（`Machine`）、tile、完整的 workload 都不在签名里，不经构造函数注入就拿不到；本系列第 51/52 天的 Pattern 没做注入，收益判断需要的输入它们拿不到；
 2. **换策略 = 改 Pattern = 重跑全部结构测试**：想在「保守」和「激进」之间切换，就得动匹配逻辑，第 52 天攒下的正反例全部重新验证；
 3. **拒绝理由说不清**：一个候选被拒，是「非法」还是「不值」？混在一起时用户只能看到一个笼统的失败。
 
@@ -49,7 +49,7 @@ MatMul(2048,64) → G(2048,K1) → MatMul  昨天的反例，今天进门当候�
 用四个步骤概括今天的推理路线：
 
 1. **拆问题**：把「匹配即替换」拆成 `can_fuse`（结构/语义）＋`should_fuse`（账本）＋`decide`（策略），写清每层读什么、不读什么；
-2. **第一层**：用第 50/52 天的规则（模式、纯度、Shape、dtype、使用者）实现 `can_fuse`，产出带规则号 L1–L5 的合法性报告；
+2. **第一层**：用第 50～53 天的规则（模式、纯度、Shape、dtype、使用者）实现 `can_fuse`，产出带规则号 L1–L5 的合法性报告；
 3. **第二层**：把 D72 的 ΔB 公式和 D73 的资源账装进 `should_fuse`，输入是机器卡，输出是账本（活集、落位、spill、净收益）；
 4. **第三层**：`decide` 只读报告跑三种策略，默认 conservative——拒绝不是报错，是回到恒可用的基线。
 
@@ -75,7 +75,7 @@ MatMul(2048,64) → G(2048,K1) → MatMul  昨天的反例，今天进门当候�
 
 一句通俗解释：**策略是「公司敢不敢赌」——同一本账，不同风险偏好给出不同决定**。
 
-类比：财务总监看同一份报表（ΔB +64 MiB、spill −32 MiB），激进派说「净赚 32 MiB，干」，保守派说「spill 成本是下界、真实更贵，且有更稳的 tile=64 方案，先不干」。对应到技术上是：`decide(leg, prof, policy)` 只读两份报告，`policy` 决定怎么用账本——**conservative**（默认）拒绝 `spill > 0` 或收益未知的候选；**auto** 只看净收益（下界）> 0；**force** 只看合法性（A/B 实验用，用来对照「老式匹配即替换的行为」）。类比的边界：策略不是拍脑袋——conservative 拒绝 spill 的理由是 D73 验证过的「spill 成本是下界、真实更贵」，且**拒绝 ≠ 报错**：refuse 的语义是回到恒可用的基线（不融合，净收益记 0），并带 hint 指出出口（缩小 tile / 修结构 / 特化动态维度）。
+类比：财务总监看同一份报表（ΔB +64 MiB、spill −31.5 MiB），激进派说「净赚 32.5 MiB，干」，保守派说「spill 成本是下界、真实更贵，且有更稳的 tile=64 方案，先不干」。对应到技术上是：`decide(leg, prof, policy)` 只读两份报告，`policy` 决定怎么用账本——**conservative**（默认）拒绝 `spill > 0`、净收益 ≤ 0 或收益未知的候选；**auto** 只看净收益（下界）> 0；**force** 只看合法性（A/B 实验用，用来对照「老式匹配即替换的行为」）。类比的边界：策略不是拍脑袋——conservative 拒绝 spill 的理由是 D73 验证过的「spill 成本是下界、真实更贵」，且**拒绝 ≠ 报错**：refuse 的语义是回到恒可用的基线（不融合，净收益记 0），并带 hint 指出出口（缩小 tile / 修结构 / 特化动态维度）。
 
 关键的一句话（今天最重要的等式）：
 
@@ -201,11 +201,16 @@ $ python3 fusion_gate_lab.py
   can_fuse(c: 'FusionCandidate') -> 'LegalityReport'   → LegalityReport（结构/语义）
   should_fuse(c: 'FusionCandidate', m: 'Machine') -> 'ProfitReport'  → ProfitReport（账本）
   decide(leg: 'LegalityReport', prof: 'ProfitReport | None', policy: 'str' = 'conservative') -> 'Decision'
-== 2. 合法性 Pattern：贯穿链的合法形式与四个负例 ==
+== 2. 合法性 Pattern：贯穿链的合法形式与六个负例 ==
   P1 FusedAddReLU        → True（mini.fused_add_relu，保留 []）
   P2 FusedMatMulBias     → True（mini.fused_matmul_bias，保留 ['E']）
   P3 全融合                 → True（mini.fused_matmul_bias_relu，保留 []）
-  负例：偷走 E                → False（L4 中间 E 有 1 个组外使用者且未保留落盘）
+  负例：Relu→MatMul         → False（L1 算子链 ('relu', 'matmul') 不在支持的模式里（D50 定义 + 1 ）
+  负例：副作用                 → False（L2 add 有副作用，不能进融合组（D25 口径））
+  负例：Shape 不一致           → False（L3 逐元素 add 的 Shape 不完全一致（D40 规则））
+  负例：int8                → False（L5 dtype int8 暂不支持（D50 的融合算子只定义了 fp32））
+  负例：偷走 E                → False（L4 中间 E 有 1 个组外使用者且未保留落盘（D52：删除中间 = 偷走别人的输入））
+  负例：无使用者                → False（L4 中间 C 没有任何使用者（DCE 的事，不该当融合候选））
 == 3. 收益判断：贯穿示例的候选账本（基线恒 0）==
   候选                ΔB      活集(reg)  落位    spill  净收益  保守门
   P1 FusedAddReLU       32 B     768 B     reg     0 B     32 B  fuse
@@ -242,7 +247,11 @@ $ python3 test_fusion_gate.py
 == 结果：32/32 项检查通过 ==
 ```
 
-顺带一个真实的小验证（本机运行，对应第 6 节错误一）：今天的 `force` 模式等价于「老式匹配即替换」的行为——`K1=4096` 的候选在 force 下**直接 fuse**。也就是说：如果第 50 天的 Pattern 保留到现在，昨天那个 9.4% 兑现率的反例会被无条件融进去；今天拆出三层之后，它被 conservative 拦在门外，而拦截它的那行代码**不在 Pattern 里**。
+顺带一个真实的小验证（本机运行，对应第 6 节错误一）：今天的 `force` 模式等价于「老式匹配即替换」的行为——`K1=4096` 的候选在 force 下**直接 fuse**。也就是说：如果「匹配上就替换」的老式 Pattern 风格保留到现在（今天的实验模式 `experimental.matmul_matmul` 一旦匹配就动手），昨天那个 9.4% 兑现率的反例会被无条件融进去；今天拆出三层之后，它被 conservative 拦在门外，而拦截它的那行代码**不在 Pattern 里**。
+
+![第二份产出：11 行决策日志的判决书视图与三策略速查卡](images/04-decision-log.svg)
+
+**图 4**：第二份产出——11 行决策日志的判决书视图（数据来自主实验 §8 真实输出，全部 conservative 策略）：前 5 行是 P3 的 tile 扫描、中间 4 行是 `MM→MM` 的 K1 扫描、末 2 行是多使用者的 keep/删 E 对照。**拒绝行**以「保守策略：」或「合法性：」前缀标明理由归属层次、并带出口 hint（先缩小 tile / 先修结构）；**融合行**记净收益与落位。底部速查卡是 §3.3 三条策略的完整语义：conservative 只收零 spill 且 net>0；auto 只看净收益（下界）> 0——「把 6 MiB 留在桌上」是保守策略的代价，不是 auto 的；force 只看合法性。
 
 ## 6. 常见错误与排查
 
@@ -308,3 +317,5 @@ $ python3 test_fusion_gate.py
 明天（第 75 天）把这些门的拒绝记录变成**案例库**：今天 `can_fuse` 拦下的六类结构负例、`should_fuse` 算出的资源超限与多使用者负收益，都要落成「图结构合法但应拒绝融合」的带理由案例——决策日志里那 11 行，就是明天的原料清单。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

@@ -110,9 +110,9 @@ struct ShapeInferencePass
     // 访问第二个 matmul 时，%0 的类型已经细化过了。
     // 注意 ::mini:: 前缀：Passes.h 在 mlir::mini 里声明注册函数，
     // 加上开头的 using namespace mlir，裸写 mini:: 会同时命中
-    // ::mini 和 mlir::mini 两个命名空间——day-044 交付的代码就
-    // 栽在这一行（error: reference to 'mini' is ambiguous），
-    // 今天开工前先补上这个修复。
+    // ::mini 和 mlir::mini 两个命名空间——day-44 写这个 Pass 时
+    // 真实踩过这个坑（error: reference to 'mini' is ambiguous），
+    // 当天即修复成现在的 ::mini:: 写法（day-044 教程 6.1 有记录）。
     func->walk([&](::mini::MatmulOp op) {
       auto lhs = llvm::cast<RankedTensorType>(op.getLhs().getType());
       auto rhs = llvm::cast<RankedTensorType>(op.getRhs().getType());
