@@ -24,9 +24,9 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent.parent / "day-093" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent / "day-093" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))  # Day 90 在第 13 周
 
 import loop_options as lo   # noqa: E402
 import order_pass as od     # noqa: E402
@@ -315,7 +315,7 @@ def fig2():
         b += text(nx + idx * 14 + 14, y + 34, note, 11.5, SOFT)
     b += mtext(nx, ny + 6 * 52 + 8, [
         "· 块循环的 step 是块尺寸（跳整块）；点循环的 lb 是块起点（块内一格一格走）",
-        "· 三个 %ub 都是 arith.addi 现算（真实 MLIR 的 Tiling 分解同款）",
+        "· 三个 %ub 都是 arith.addi 现算（真实 MLIR 的 Tiling 也会生成 index 加法）",
         "· 载荷（load A/B、mulf、addf、yield）与 Day 89 逐字相同——只换了骨架"], 12.5)
 
     # —— 下：跨块累加接力（小例实测 12L+12S+4清） ——
@@ -380,8 +380,8 @@ def fig3():
         "点循环 ub = k0+3 恰好落在维度边界——26 组整除测试全过（TL4）；每格 C 恰好被写 K/Tk 次（TL3 公式成立）。"], 12.5)
     b += numline(320, 6, 4, "非整除（Day 95 的债）：K=6，tile_k=4 → 第二块 [4,8) 越过 K=6", False)
     b += mtext(90, 370, [
-        "剩下 [4,6) 的『尾部』只有 2 格：点循环 ub = 4+4 = 8 会多算 k=6、k=7——要么越界（探针拦下），",
-        "要么重复计算（语义直接错）。真实编译器的两个修法：上界夹 min(k0+Tk, K)（剩余循环）或掩掉越界趟（掩码）——都在 Day 95。"], 12.5)
+        "剩下 [4,6) 的『尾部』只有 2 格：点循环 ub = 4+4 = 8 会多算 k=6、k=7——探针拦下越界读；",
+        "没有探针的硬件上则是读垃圾＋多算两趟乘加（静默出错）。真实编译器的两个修法：上界夹 min(k0+Tk, K)（剩余循环）或掩掉越界趟（掩码）——都在 Day 95。"], 12.5)
 
     # 真实报错对照
     b += srect(60, 430, 460, 190, L_RED, RED, 2.2)
@@ -483,7 +483,7 @@ def fig4():
         "命中换昂贵的缺失，这笔账在 512B 下是划算的。"], 12.5)
     b += mtext(rx + 16, 512, [
         "注意：8x8x8（1238）没有 4x4x4（1082）好——块不是越大越好：",
-        "8×8×8 的工作集 56 行 > 32 行（512B），自己把自己挤出缓存。",
+        "8×8×8 的每块工作集 48 行 > 32 行（512B），自己把自己挤出缓存。",
         "『最优块尺寸取决于容量 vs 工作集』——Day 97 多配置实验的主菜。"], 12.5)
     b += sline(rx + 10, 496, rx + rw - 10, 496, SOFT, 1.5, dash="6 5")
 

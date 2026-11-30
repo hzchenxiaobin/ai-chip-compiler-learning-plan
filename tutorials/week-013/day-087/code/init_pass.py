@@ -5,12 +5,13 @@
 的 Pattern / Rewriter / 驱动器语义（仿真），并在其上加一个**解释执行器**，
 用来验证「输出初始化」的内存语义。不伪造 MLIR 本身的行为。与真实 MLIR 的
 对应关系（依据 mlir.llvm.org 官方文档《Dialect Conversion》《Pattern Rewriting》
-《scf dialect》，2026-11 核对）：
+《scf dialect》《MemRef dialect》《linalg dialect》，2026-11 核对）：
 
     MLIR 里的机制                                                     仿真里的对应
     ------------------------------------------------------------------------------
     memref.alloc：分配缓冲区，内容未初始化（malloc 语义）               Interp 的 MemState（uninit/written + 垃圾值）
-    memref.fill %zero, %c ：把 C 全部元素写成 %zero                     exec fill（方案 A 的显式清零）
+    linalg.fill ins(%zero) outs(%c)：把 C 全部元素写成 %zero            exec fill（方案 A 的显式清零；linalg 方言的
+    （destination-passing 风格——memref 方言没有 fill 这个 op）           destination-passing 语义，清零后可安全读改写）
     scf.for ... iter_args(%acc = %zero) -> (f32)                        Op.operands[3:] 追加初值 + attrs["iter_args"]
       区域参数 %acc（体内可见）≠ 循环结果 %acc（体外可见）                attrs["iter_args"] 的区域 Value vs op.results
       scf.yield %s 回传下一迭代的 iter_args 值                          exec_body 到 yield 取回传值
@@ -170,8 +171,9 @@ def op_headline(op):
         m = op.operands[1]
         idx = ", ".join(v.name for v in op.operands[2:])
         return f"memref.store {op.operands[0].name}, {m.name}[{idx}]"
-    if op.name == "memref.fill" and len(op.operands) == 2:
-        return f"memref.fill {op.operands[0].name}, {op.operands[1].name}"
+    if op.name == "linalg.fill" and len(op.operands) == 2:
+        return (f"linalg.fill ins({op.operands[0].name}) "
+                f"outs({op.operands[1].name})")
     if op.name == "scf.for" and len(op.operands) >= 3:
         lo, up, st = [v.name for v in op.operands[:3]]
         head = (f"{op.results[0].name} = " if op.results else "")
@@ -240,9 +242,9 @@ def print_module(func, header_lines=()):
             idx = ", ".join(v.name for v in op.operands[2:])
             lines.append(f"{pad}memref.store {op.operands[0].name}, {m.name}[{idx}]"
                          f" : {m.type}")
-        elif op.name == "memref.fill":
-            lines.append(f"{pad}memref.fill {op.operands[0].name}, {op.operands[1].name}"
-                         f" : {op.operands[1].type}")
+        elif op.name == "linalg.fill":
+            lines.append(f"{pad}linalg.fill ins({op.operands[0].name} : {op.operands[0].type})"
+                         f" outs({op.operands[1].name} : {op.operands[1].type})")
         elif op.name == "scf.yield":
             if op.operands:
                 lines.append(f"{pad}scf.yield {', '.join(v.name for v in op.operands)}"
@@ -386,7 +388,7 @@ class ConversionPatternRewriter:
 
 TARGET_LEGAL = {
     "func.func", "func.return",
-    "memref.alloc", "memref.fill", "memref.load", "memref.store",
+    "memref.alloc", "linalg.fill", "memref.load", "memref.store",
     "scf.for", "scf.yield",
     "arith.constant", "arith.mulf", "arith.addf",
     "bufferization.to_tensor", "bufferization.to_memref",
@@ -712,14 +714,14 @@ EXPECTED_INIT = (["func.func", "memref.alloc"]
 # ============================================================ 解释执行器（内存语义验证）
 
 class Interp:
-    """最小解释执行器：跑通 alloc/fill/load/store/scf.for(iter_args)/yield/mulf/addf。
+    """最小解释执行器：跑通 alloc/linalg.fill/load/store/scf.for(iter_args)/yield/mulf/addf。
 
     内存模型（这是今天的主角）：
       每块 memref 是 list[[state, value]]，state ∈ {"uninit", "written"}。
       - memref.alloc：全部元素 uninit，值 = 确定性垃圾 garbage(addr)——
         真实语义是未定义行为，仿真让它「可观察、可计数、可复现」；
       - memref.load 读到 uninit 元素：记入 stats["uninit_reads"]（地址＋下标），返回垃圾值；
-      - memref.fill / memref.store：置为 written。
+      - linalg.fill / memref.store：置为 written。
     f32 运算用 numpy.float32（与参考实现同序 → 可验证位等价）。
     """
 
@@ -769,7 +771,7 @@ class Interp:
             cells = [["uninit", self.garbage(a)] for a in range(shape[0] * shape[1])]
             self.mem[id(op.results[0])] = cells
             self.stats["allocs"] += 1
-        elif n == "memref.fill":
+        elif n == "linalg.fill":
             value, m = self.val(op.operands[0]), op.operands[1]
             for cell in self.mem[id(m)]:
                 cell[0], cell[1] = "written", np.float32(value)
@@ -852,7 +854,7 @@ def build_full_ir(strategy, M=4, K=6, N=3, A=None, B=None):
     但内存语义必须现在验证：三种初始化策略的差别压缩在 **iter_args 初值来自哪里**。
 
       strategy="B"    ：iter_args(%acc = %zero)        —— 初值来自 SSA 常量（Day 85 选定）
-      strategy="A"    ：memref.fill ＋ iter_args(%acc = load C[i,j])
+      strategy="A"    ：linalg.fill ＋ iter_args(%acc = load C[i,j])
                                                      —— 初值来自内存（fill 过的 0）
       strategy="none" ：iter_args(%acc = load C[i,j])，但没有 fill
                                                      —— 读未初始化内存（探针：UB）
@@ -869,8 +871,9 @@ def build_full_ir(strategy, M=4, K=6, N=3, A=None, B=None):
     zero = Op("arith.constant", results=[Value("%zero", "f32")], attrs={"value": 0.0})
     if strategy == "A":
         body.append(zero)
-        body.append(Op("memref.fill", operands=[zero.results[0], c.results[0]],
-                       comments=["方案 A：把 0.0 写进 C 的每个元素（＋M×N×4 B 写流量）"]))
+        body.append(Op("linalg.fill", operands=[zero.results[0], c.results[0]],
+                       comments=["方案 A：linalg.fill ins(%zero) outs(%c) 把 0.0 写进 C 的每个元素",
+                                 "（＋M×N×4 B 写流量；linalg 方言 destination-passing 风格）"]))
     consts = [Op("arith.constant", results=[Value(f"%c{v}", "index")], attrs={"value": v})
               for v in (0, 1, M, N, K)]
     body.extend(consts)
@@ -1060,8 +1063,9 @@ def it4_dynamic_conservative():
     dbg_text = "\n".join(r1.debug_lines)
     in_debug = "动态维度" in dbg_text and "宁拒不猜" in dbg_text
     ok &= in_debug
-    lines.append(f"  拒绝原因（只在 --debug 调试树）：动态维度（A('?', 6) @ B(6, 3)）："
-                 f"alloc 类型与循环边界无法编译期确定…保守路径，宁拒不猜（{in_debug}）")
+    lines.append(f"  拒绝原因（stdout 只给这句截断版；完整逐 op 文本在调试树，"
+                  f"即 outputs/debug-log.txt）：动态维度（A('?', 6) @ B(6, 3)）："
+                  f"alloc 类型与循环边界无法编译期确定…保守路径，宁拒不猜（{in_debug}）")
     f2 = build_dynamic_graph("N")
     _, r2 = run_pass(f2, "partial")
     good2 = (r2.ok and r2.residue == ["mini.matmul"])
@@ -1097,7 +1101,9 @@ def it5_atomicity_regression():
     ok &= (not r3.ok and after == before and not stray)
     lines.append(f"  只注册 HalfDone：full 失败，失败后 op 序列 = {after}（与转换前相同："
                  f"{after == before}），半成品（alloc/%zero/循环）残留 = {stray or '无'}")
-    lines.append("  —— 填了第一块肉之后，Day 86 的事务性承诺依然成立：失败不留痕")
+    lines.append("  —— 填了第一块肉之后，Day 86 的事务性承诺依然成立：Pattern 级回滚不留痕"
+                 "（半成品 op 不残留；驱动器的签名转换在合法化前已生效、失败后不回滚，"
+                 "所以「与转换前相同」只对 op 序列成立）")
     return ok, lines, driver.debug_lines
 
 

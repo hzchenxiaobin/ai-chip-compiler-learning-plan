@@ -216,7 +216,7 @@ def draw_overview():
           "  固定输入 / 3×10⁴ 随机 / 50 张随机图",
           "  全部 True",
           "FP64 golden：账本 atol 兜底",
-          "  最坏 |diff| 4.61e-07，占用比 0.036"]),
+          "  最坏 |diff| 4.54e-07，占用比 0.033"]),
     ]
     for cx, cw, title, accent, light, lines in cards:
         b += srect(cx, y2, cw, ch, fill=light, stroke=accent, sw=2.2, amp=1.0)
@@ -235,7 +235,7 @@ def draw_overview():
 def draw_pipeline():
     W, H = 1240, 780
     b = title_bar(46, "Day 83: 五道闸管道 —— 顺序是设计决定，验证是管道的一部分",
-                  "先清噪声再匹配模式；清理闸在不动点里循环（上一轮的改写创造下一轮的机会，Day 69）；改写后 Shape 复推")
+                  "先清噪声再匹配模式；清理闸在不动点里循环（改写创造新机会、循环保证收敛，Day 69）；改写后 Shape 复推")
 
     # 输入
     b += node(26, 106, "输入图", "11 节点", L_BLUE, BLUE, w=84, h=44, size=15)
@@ -286,7 +286,7 @@ def draw_pipeline():
     b += sline(fx0, loop_y, fx1, loop_y, BLUE, 2.0, dash="7,5", amp=0.8)
     b += arrow(fx1, loop_y, fx1, y0 + gh + 4, BLUE, 2.0, dash="7,5")
     b += text((fx0 + fx1) / 2, loop_y - 8,
-              "不动点循环（实测 2 轮收敛）：R04 折叠出新常量，下一轮转置折叠才有料（Day 69）",
+              "不动点循环（实测 2 轮）：R04 折出的新常量当轮就被布局简化消费，第 2 轮空转确认（Day 69）",
               12.5, BLUE, "middle")
 
     # 底部：终验两层
@@ -425,7 +425,7 @@ def draw_transform():
     b += srect(30, by, 1060, 86, fill=L_BLUE, stroke=BLUE, sw=2.2, amp=1.0)
     b += text(48, by + 26, "对账（全部实测）：", 14.5, INK)
     b += text(48, by + 52, "节点数 11 → 7 → 5；运行时要执行的算子 8 → 2（q/dq/转置/一个 reshape 搬进编译期）", 13, INK)
-    b += text(48, by + 76, "剩余 reshape 不能删：matmul 只会读连续内存，按 stride 读是 Lowering（第 13 周）的事 —— 优化器不越权",
+    b += text(48, by + 76, "剩余 reshape 不能删：matmul 要 (4,6) 的逻辑形状，x 的 (2,12) 由接口定死 —— 吸收进访存是 Lowering（第 13 周）的事，优化器不越权",
               13, INK)
     (OUT / "03-transform.svg").write_text(svg_doc(W, H, b), encoding="utf-8")
 

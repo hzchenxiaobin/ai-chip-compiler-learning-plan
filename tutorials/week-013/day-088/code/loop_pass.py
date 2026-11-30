@@ -15,7 +15,7 @@ IV 轨迹（归纳变量实际取值）与按维越界检测。不伪造 MLIR �
     iv 是循环区域的第一个参数（BlockArgument），iter_args 跟随其后    attrs["iv_value"] + attrs["iter_args"]
     体外使用 iv 由 verifier 的支配性检查拒绝                         BT3 用结构断言（体外无引用）
     循环体单个 block 以 scf.yield 结尾；无结果时可隐式插入终止器       k 循环显式 yield；中外层隐式
-    动态 shape：边界无法物化为常量 → 保守拒绝                        match 检测 '?'（Day 87 机制沿用）
+    动态 shape：ub 无法物化为常量 → 保守拒绝                        match 检测 '?'（Day 87 机制沿用）
 
 诚实声明（与真实 MLIR 的差异）：
   1. 真实 scf.for 的 iv/iter_args 是区域入口块参数（BlockArgument）；
@@ -587,7 +587,7 @@ class MatMulLoopPattern(ConversionPattern):
         ——访存与累加（load×2 / mulf / addf / store）按计划是 Day 89 的填空；
       · 三条循环改由 LoopSpec（iv / lb / ub / step / ub_source）驱动生成——
         单一事实来源，规格表随 IR 一起输出（loop-ir.txt 头部）；
-      · match 的动态拒绝理由聚焦今天的主题：四要素的 lb/ub 要物化成
+      · match 的动态拒绝理由聚焦今天的主题：四要素的 ub 要物化成
         arith.constant 常量，动态 '?' 做不到——先支持静态 Shape。
 
     match 五连问沿用 Day 87：2 操作数？memref？2 维？内维契约？静态 shape？
@@ -615,8 +615,9 @@ class MatMulLoopPattern(ConversionPattern):
                 op, f"只支持 2 维矩阵乘，拿到 A{sa} @ B{sb}")
         if not (is_static(sa) and is_static(sb)):
             return rewriter.notifyMatchFailure(
-                op, f"动态维度（A{sa} @ B{sb}）：循环四要素的 lb/ub 要物化成 "
-                    f"arith.constant 常量，动态 '?' 做不到——本 Pattern 先支持静态 Shape"
+                op, f"动态维度（A{sa} @ B{sb}）：循环四要素的 ub 要物化成 "
+                    f"arith.constant 常量，动态 '?' 做不到（lb 的 0 与 step 的 1 永远"
+                    f"静态）——本 Pattern 先支持静态 Shape"
                     f"（今日计划），宁拒不猜（动态版 Pattern 走 memref.dim ＋动态 alloc，"
                     f"后续专题）")
         if sa[1] != sb[0]:
@@ -1259,8 +1260,8 @@ def bt5_boundary_shapes():
     ok &= k0_ok
     lines.append("  7 组形状全部通过（明细见 boundary-table.txt）：trips 实测 = (M,N,K)，"
                  "IV 值域 = [0,ub)（不含 ub），k 体总执行 = M×N×K")
-    lines.append("  边界成员：最小 (1,1,1) · 行向量 (1,5,3) · 内维 1 (5,1,3) · 非方形 "
-                 "(2,3,2)/(3,2,7) · 贯穿例 (4,6,3) · 零趟 (4,0,3)")
+    lines.append("  边界成员：最小 (1,1,1) · 行向量 (1,5,3) · 内维 1 (5,1,3) · 方阵 "
+                 "(2,3,2)（M=N，配对盲区）· 非方形 (3,2,7) · 贯穿例 (4,6,3) · 零趟 (4,0,3)")
     lines.append(f"  零趟特写 K=0（A(4,0) @ B(0,3)）：k 循环每趟 0 次迭代 → %acc 终值 = "
                  f"初值 0.0；预演完整 IR 执行：store 12 次（写 0.0）· load 0 次（{k0_ok}）")
     lines.append(f"    数学佐证：空和 = 0（归约单位元）——np.matmul((4,0),(0,3)) = "
@@ -1280,14 +1281,15 @@ def bt6_dynamic_conservative():
              and "都拒绝了这次匹配" in r1.message)
     ok &= good1
     lines.append(f"  A(?x6) @ B(6x3)（M 动态），full 模式：{'按预期失败' if not r1.ok else '意外成功'}")
-    lines.append("  拒绝的焦点（今天视角）：lb/ub 要物化成 arith.constant，"
-                 "动态 '?' 下 %cM 无从产生——四要素缺了两个")
+    lines.append("  拒绝的焦点（今天视角）：ub 要物化成 arith.constant，"
+                 "动态 '?' 下 %cM 无从产生——四要素里物化不出来的是 ub 这一个"
+                 "（lb 的 0 与 step 的 1 永远静态；输出 alloc 类型也写不出）")
     dbg_text = "\n".join(r1.debug_lines)
     in_debug = "循环四要素" in dbg_text and "宁拒不猜" in dbg_text
     ok &= in_debug
     lines.append(f"  拒绝原因（只在 --debug 调试树，真实文本）：动态维度（A('?', 6) @ B(6, 3)）："
-                 f"循环四要素的 lb/ub 要物化成 arith.constant 常量，动态 '?' 做不到…"
-                 f"宁拒不猜（{in_debug}）")
+                  f"循环四要素的 ub 要物化成 arith.constant 常量，动态 '?' 做不到…"
+                  f"宁拒不猜（{in_debug}）")
     f2 = build_dynamic_graph("N")
     _, r2 = run_pass(f2, "partial")
     good2 = r2.ok and r2.residue == ["mini.matmul"]

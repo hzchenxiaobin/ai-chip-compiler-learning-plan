@@ -384,7 +384,7 @@ def exp5_bytes_and_time():
         results[name] = med
         print(f"    {name:6s} 中位数 {med*1e3:8.2f} ms   有效 {flops/med/1e9:8.1f} GFLOPS")
     ratio = results["fp16"] / results["fp32"]
-    print(f"  读数：CPU 上 numpy 的 fp16 @ 走软件仿真路径（BLAS 只有 fp32/fp64），")
+    print(f"  读数：CPU 上 numpy 的 fp16 @ 走软件仿真路径（numpy 不把 fp16 矩阵乘派发给 BLAS），")
     print(f"        实测比 fp32 慢 {ratio:.0f} 倍 —— 低精度的性能收益来自专用矩阵单元")
     print(f"        （GPU Tensor Core / 昇腾 Cube 这类 fp16 入·fp32 累的硬件），不是格式本身；")
     print(f"        在 CPU 上低精度买到的只有“字节减半”，买不到速度。")

@@ -6,10 +6,10 @@ DialectConversion 框架的**角色分工与流程**（仿真），不伪造 MLI
 
     MLIR 里的角色（mlir/Transforms/DialectConversion.h）      仿真里的对应
     ---------------------------------------------------------------------
-    ConversionTarget（合法性清单 addIllegalDialect/isLegal）    TARGET_LEGAL 集合
+    ConversionTarget（合法性三态：合法/显式非法/unknown）       TARGET_LEGAL ＋ MINI_OPS（显式非法集）
     TypeConverter（convertType + 三个物化钩子）                 tensor→memref 映射 + to_tensor/to_memref
     ConversionPattern（matchAndRewrite 读源 op、写目标 op）     PATTERNS 规则表
-    applyFullConversion / applyPartialConversion（驱动器）      apply_conversion() 两种模式
+    applyFullConversion / applyPartialConversion（驱动器）      apply_conversion() 两种模式＋豁免参数
 
 用法：
     python3 lowering_design.py                # 生成当天全部产出（outputs/）
@@ -134,16 +134,19 @@ def reference_matmul(A, B):
 
 # ================================================== DialectConversion 仿真
 
-# ConversionTarget：降级"完成"的验收清单——终图里只允许出现这些 op。
+# ConversionTarget：降级"完成"的验收清单——终图里只允许出现这些 op
+# （对应 addLegalOp/addLegalDialect；清单与 ir-loop.txt 里实际出现的 op 一致）。
 TARGET_LEGAL = {
     "func.func", "func.return",
-    "memref.alloc", "memref.fill", "memref.load", "memref.store",
+    "memref.alloc", "memref.load", "memref.store",
     "scf.for", "scf.yield",
     "arith.constant", "arith.mulf", "arith.addf",
     "bufferization.to_tensor", "bufferization.to_memref",
 }
 
-# mini 方言整个标为非法（对应 ConversionTarget::addIllegalDialect("mini")）。
+# mini 方言整个标为显式非法（对应 ConversionTarget::addIllegalDialect("mini")）。
+# 真实 MLIR 的合法性是三态：显式合法 / 显式非法 / unknown（两者都没标）——
+# partial 模式只容忍 unknown op 残留，显式非法的 op 在 full/partial 下都必须消失。
 MINI_OPS = {"mini.matmul", "mini.transpose", "mini.reshape",
             "mini.conv", "mini.add", "mini.relu"}
 
@@ -169,13 +172,22 @@ PATTERNS = {"mini.matmul": MATMUL_TARGET}
 S0_OPS = ["func.func", "mini.matmul", "func.return"]
 
 
-def apply_conversion(ops, patterns, mode="full"):
-    """驱动器仿真：工作列表反复改写非法 op，直到没有非法 op。
+def apply_conversion(ops, patterns, mode="full", illegal=None):
+    """驱动器仿真：工作列表反复改写，直到收敛或整体失败。
 
-    mode="full"    对应 applyFullConversion：还剩一个非法 op 就整体失败；
-    mode="partial" 对应 applyPartialConversion：允许残留，交给后续 Pass。
+    合法性三态（对应 ConversionTarget 的三种标注状态）：
+      显式合法（TARGET_LEGAL）——跳过；
+      显式非法（illegal，对应 addIllegalDialect/addIllegalOp）——必须被 Pattern
+        消灭；没有 Pattern 时 full 和 partial 模式都整体失败（partial 不豁免它）；
+      unknown（既未标合法也未标非法）——partial 模式允许残留（这正是
+        applyPartialConversion 唯一容忍的东西）；full 模式只认合法清单，同样失败。
+    mode="full"     对应 applyFullConversion；
+    mode="partial"  对应 applyPartialConversion；
+    illegal 显式非法集合，默认整个 mini 方言；传豁免后的子集可模拟"不标非法"。
     返回 (final_ops, log, error)。
     """
+    if illegal is None:
+        illegal = MINI_OPS
     work, log = list(ops), []
     changed = True
     while changed:
@@ -191,11 +203,14 @@ def apply_conversion(ops, patterns, mode="full"):
                 work[i:i + 1] = repl
                 log.append(f"rewrite {op} -> {len(repl)} 个目标 op：{', '.join(repl[:4])}…")
                 changed = True
-            elif mode == "full":
+            elif op in illegal:
                 return None, log, (f"无法合法化 '{op}'：没有注册对应的 "
-                                   f"ConversionPattern（模式=full，整体失败）")
+                                   f"ConversionPattern（显式非法，模式={mode}，整体失败）")
+            elif mode == "full":
+                return None, log, (f"无法合法化 '{op}'：未标合法（unknown）且无 "
+                                   f"ConversionPattern（模式=full，只认合法清单，整体失败）")
             else:
-                log.append(f"skip {op}（模式=partial，留待后续 Pass 处理）")
+                log.append(f"skip {op}（unknown op，模式=partial，允许残留给后续 Pass）")
                 i += 1
     return work, log, None
 
@@ -254,8 +269,9 @@ def tp3_output_init(design, A, B, ref):
 
 
 def tp4_legality():
-    """合法性收敛：主图转换后无非法 op；带 mini.conv（无 Pattern）的变体在
-    full 模式整体失败、在 partial 模式显式残留。"""
+    """合法性收敛：主图转换后无非法 op。mini.conv（无 Pattern）的失败模式分三态验证：
+    显式标非法时 full/partial 都整体失败；不标非法（unknown）时 full 失败、
+    partial 成功但显式残留——unknown op 才是 applyPartialConversion 容忍的对象。"""
     lines, ok = [], True
     final, log, err = apply_conversion(S0_OPS, PATTERNS, "full")
     illegal_left = sorted(set(final or []) - TARGET_LEGAL)
@@ -267,15 +283,25 @@ def tp4_legality():
         lines.append(f"    · {entry}")
 
     conv_ops = ["func.func", "mini.conv", "mini.matmul", "func.return"]
-    f2, l2, e2 = apply_conversion(conv_ops, PATTERNS, "full")
-    good2 = e2 is not None
-    ok &= good2
-    lines.append(f"  含 mini.conv 变体 full 模式：{'按预期整体失败 → ' + e2 if good2 else '意外成功'}")
-    f3, l3, e3 = apply_conversion(conv_ops, PATTERNS, "partial")
-    left3 = sorted(set(f3) - TARGET_LEGAL)
-    good3 = e3 is None and left3 == ["mini.conv"]
-    ok &= good3
-    lines.append(f"  含 mini.conv 变体 partial 模式：成功但显式残留 {left3}（交给后续 Pass）")
+    for mode in ("full", "partial"):
+        _, _, err = apply_conversion(conv_ops, PATTERNS, mode)
+        good = err is not None
+        ok &= good
+        lines.append(f"  含 mini.conv 变体（mini 方言标非法）{mode} 模式："
+                     f"{'按预期整体失败 → ' + err if good else '意外成功'}")
+
+    exempt = MINI_OPS - {"mini.conv"}   # 只标要消失的 op，mini.conv 保持 unknown
+    _, _, err = apply_conversion(conv_ops, PATTERNS, "full", illegal=exempt)
+    good = err is not None
+    ok &= good
+    lines.append(f"  豁免变体（mini.conv 未标非法=unknown）full 模式："
+                 f"{'按预期失败 → ' + err if good else '意外成功'}")
+    f5, l5, e5 = apply_conversion(conv_ops, PATTERNS, "partial", illegal=exempt)
+    left5 = sorted(set(f5) - TARGET_LEGAL)
+    good5 = e5 is None and left5 == ["mini.conv"]
+    ok &= good5
+    lines.append(f"  豁免变体（mini.conv 未标非法=unknown）partial 模式："
+                 f"成功但显式残留 {left5}（unknown op 才是 partial 允许残留的对象）")
     return ok, lines
 
 
@@ -365,9 +391,12 @@ def make_ir_text(d):
     return f"""// 生成自 lowering_design.py（Day 85）——mini.matmul 的循环表示
 // 形状 A({M},{K}) @ B({K},{N}) -> C({M},{N})；循环边界全部来自静态 shape，编译期已知
 // 任务标注：[类型] [索引] [初始化] 对应设计文档 §3 的三张任务清单
+// 说明：这是示意 IR，不是可直接 parse 的真实 MLIR——为可读性省略了 load/store 的
+// 尾随类型标注（: memref<...>）等真实语法要求（return/签名类型也未带 strided），
+// 贴进 mlir-opt 会 parse 失败；真实写法以 MemRef/scf 方言文档为准。
 func @main(%a: memref<{M}x{K}xf32, strided<{sa}>>,
            %b: memref<{K}x{N}xf32, strided<{sb}>>) -> memref<{M}x{N}xf32> {{
-  %c = memref.alloc() : memref<{M}x{N}xf32, strided<{sc}>          // [类型] 结果缓冲，{prod(d.shape_c) * 4} B
+  %c = memref.alloc() : memref<{M}x{N}xf32, strided<{sc}>>          // [类型] 结果缓冲，{prod(d.shape_c) * 4} B
   %zero = arith.constant 0.0 : f32
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -438,17 +467,20 @@ def make_design_doc(d, A, B, ref, results, matrix, rows_hdr, ir_text, extra):
 
 ### 3.2 索引任务（地址与边界）
 
-| 访问 | 多下标 | 线性地址公式 | 循环边界 | 边界来源 |
+| 访问 | 多下标 | 线性地址公式 | 相关循环边界 | 边界来源 |
 |---|---|---|---|---|
-| A[i,k] | (i,k) | {sa[0]}·i + {sa[1]}·k | i ∈ [0,{M}) | A.shape[0] |
-| B[k,j] | (k,j) | {sb[0]}·k + {sb[1]}·j | j ∈ [0,{N}) | B.shape[1] |
-| C[i,j] | (i,j) | {sc[0]}·i + {sc[1]}·j | k ∈ [0,{K}) | A.shape[1]==B.shape[0]（内维契约，Day 12/83 闸0 已验） |
+| A[i,k] | (i,k) | {sa[0]}·i + {sa[1]}·k | i ∈ [0,{M})、k ∈ [0,{K}) | A.shape[0]、A.shape[1] |
+| B[k,j] | (k,j) | {sb[0]}·k + {sb[1]}·j | j ∈ [0,{N})、k ∈ [0,{K}) | B.shape[1]、B.shape[0] |
+| C[i,j] | (i,j) | {sc[0]}·i + {sc[1]}·j | i ∈ [0,{M})、j ∈ [0,{N}) | A.shape[0]、B.shape[1] |
+| 归约循环 k（只进 A、B 的地址） | — | — | k ∈ [0,{K}) | A.shape[1]==B.shape[0]（内维契约，Day 12/83 闸0 已验） |
+
+C[i,j] 的读和写只发生在 i、j 两层循环里——k 是归约维度，不进 C 的地址公式，边界单列一行。
 
 ### 3.3 输出初始化任务（alloc 不清零！）
 
 | 方案 | 做法 | 额外访存流量 | 位等价 |
 |---|---|---|---|
-| A：fill + 读改写 | `memref.fill(%c, 0.0)`，k 循环外先 load C[i,j] | +2×M×N×4 = {2 * prod(d.shape_c) * 4} B | {'✓' if tps['TP3 输出初始化'][0] else '✗'}（TP3 实测） |
+| A：fill + 读改写 | 先清零 C 再读改写，k 循环外先 load C[i,j]；清零在真实 MLIR 里是 `linalg.fill ins(%zero : f32) outs(%c : memref<{M}x{N}xf32>)`（destination-passing 风格——memref 方言没有 fill op，降到只含 scf/memref/arith 的终图时它再展开成一小段 store 循环） | +2×M×N×4 = {2 * prod(d.shape_c) * 4} B | {'✓' if tps['TP3 输出初始化'][0] else '✗'}（TP3 实测） |
 | B：iter_args（**选定**） | `%acc` 从常量 0.0 起步，C 每元素只写一次 | +0 B | ✓（TP3/TP6 实测） |
 | 什么都不做 | 读改写从垃圾值起步 | — | ✗ 未定义行为（探针 P2 实测翻车） |
 
@@ -459,7 +491,7 @@ def make_design_doc(d, A, B, ref, results, matrix, rows_hdr, ir_text, extra):
 | ConversionTarget | 定义"什么算降级完成"（合法性清单） | `TARGET_LEGAL` 集合 |
 | TypeConverter | 类型降级 + 中途缝合（物化钩子） | §3.1 类型表 + to_tensor/to_memref |
 | ConversionPattern | 读源 op 语义，写等价目标 op 序列 | `PATTERNS["mini.matmul"]` |
-| 驱动器 | 反复改写直到没有非法 op，或整体失败 | `apply_conversion(full/partial)` |
+| 驱动器 | 反复改写直到收敛，或整体失败（partial 只容忍 unknown op） | `apply_conversion(full/partial)` |
 
 - **源 op（`mini.matmul`）的职责**：提供完整语义——操作数类型/shape、内维契约、结果类型，
   Pattern 靠这些决定怎么翻；转换完成后被替换、擦除，不再出现。
@@ -470,16 +502,21 @@ def make_design_doc(d, A, B, ref, results, matrix, rows_hdr, ir_text, extra):
 
 - 合法（终图允许）：{', '.join(sorted(TARGET_LEGAL))}
 - 非法（必须消失）：{', '.join(sorted(MINI_OPS))}（整个 mini 方言标非法）
-- 驱动器两种模式：`full` = 只要剩一个非法 op 就整体失败（applyFullConversion）；
-  `partial` = 允许残留给后续 Pass（applyPartialConversion）。
+- unknown（既未标合法也未标非法）：partial 模式允许残留，full 模式不认。
+- 驱动器两种模式：`full` = 所有 op 必须合法化，否则整体失败（applyFullConversion）；
+  `partial` = 只容忍 unknown op 残留，显式非法的 op 无 Pattern 时两种模式都整体失败
+  （applyPartialConversion；另有 applyAnalysisConversion 只分析哪些 op 能被合法化，不改写）。
 
 ## 6. 边界与失败模式
 
 1. **物化钩子**：签名/外部契约还是 tensor 时，return 处用 `bufferization.to_tensor`
-   把 memref 缝回 tensor（源物化）；反向是 `to_memref`（目标物化）。不设钩子 →
+   把 memref 缝回 tensor（源物化）；反向是 `to_memref`（目标物化；LLVM main 已更名
+   `to_buffer`，截至 LLVM 20.x 仍叫 to_memref）。不设钩子 →
    "半 tensor 半 memref"的中途状态类型断裂（TP5）。
-2. **无 Pattern 的非法 op**：`mini.conv` 目前没有规则——full 模式整体失败并指名 op；
-   partial 模式显式残留（TP4）。**这是设计决定，不是 bug**。
+2. **无 Pattern 的非法 op**：`mini.conv` 目前没有规则——被 mini 方言的非法标记覆盖时，
+   full 与 partial 模式都整体失败并指名 op（TP4）。要把 op 留给后续 Pass，正确做法是
+   不把它标非法（保持 unknown），再用 partial 模式——那时它显式残留（TP4 豁免变体）。
+   **这是设计决定，不是 bug**。
 3. **静态 shape 前提**：循环边界全部编译期已知。若 shape 动态，常量边界换成
    `memref.dim`——今天不处理，留给动态 shape 专题。
 
@@ -490,7 +527,7 @@ def make_design_doc(d, A, B, ref, results, matrix, rows_hdr, ir_text, extra):
 | TP1 | 类型表完整、strides 正确？ | 表 vs 行主序计算值 | 全部一致 |
 | TP2 | 索引公式算的地址对吗？ | 抽样 (i,j,k) vs `np.ravel_multi_index` | 全部相等 |
 | TP3 | 输出初值显式且正确？ | 三种策略执行 vs 同序参考 | 位等价 + 策略显式 |
-| TP4 | 转换收敛且失败模式正确？ | op 级仿真（主图 + conv 变体 × 两种模式） | 无残留非法 / 按预期失败 |
+| TP4 | 转换收敛且失败模式正确？ | op 级仿真（主图 + conv 变体 × 标非法/豁免 × 两种模式） | 无残留非法 / 三态按预期 |
 | TP5 | 边界缝合有钩子？ | to_tensor 插入 vs 无钩子诊断 | 有钩子合法、无钩子可诊断 |
 | TP6 | 执行结果等价？ | 解释执行循环 IR vs 同序 fp32 参考 | 逐位相等 |
 
@@ -510,8 +547,8 @@ def make_design_doc(d, A, B, ref, results, matrix, rows_hdr, ir_text, extra):
 
 ## 9. 设计备注
 
-1. **与 Day 83/84 的衔接**：图优化终图剩下的 `reshape((24,)→(4,6))` 在 Lowering 里是
-   免费的——24 元素连续存储，重排成 (4,6) 只是"strides=[6,1] 的元信息改写"，
+1. **与 Day 83/84 的衔接**：图优化终图剩下的 `reshape(2,12→4,6)` 在 Lowering 里是
+   免费的——24 元素连续存储（输入 (2,12)），重排成 (4,6) 只是"strides=[6,1] 的元信息改写"，
    零数据搬运（Day 84 补讲 1 的 `shares_memory=True` 已证明）。
    对应规则：`mini.reshape` → 产出同存储的 memref 视图（选做挑战）。
 2. **Day 86 待办**：把 §2 的 S2 从"规则表"变成真正的 ConversionPattern 骨架

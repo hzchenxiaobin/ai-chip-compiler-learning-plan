@@ -83,7 +83,7 @@ Legalizing operation : 'mini.matmul' {
   %mm = mini.matmul(%x, %w)
 
   * Pattern : 'MatMulLoopPattern' {
-  } -> FAILURE : 动态维度（A('?', 6) @ B(6, 3)）：循环四要素的 lb/ub 要物化成 arith.constant 常量，动态 '?' 做不到——本 Pattern 先支持静态 Shape（今日计划），宁拒不猜（动态版 Pattern 走 memref.dim ＋动态 alloc，后续专题）
+  } -> FAILURE : 动态维度（A('?', 6) @ B(6, 3)）：循环四要素的 ub 要物化成 arith.constant 常量，动态 '?' 做不到（lb 的 0 与 step 的 1 永远静态）——本 Pattern 先支持静态 Shape（今日计划），宁拒不猜（动态版 Pattern 走 memref.dim ＋动态 alloc，后续专题）
 } -> FAILURE : 无法合法化 'mini.matmul'：已注册的 Pattern 都拒绝了这次匹配（拒绝原因默认只在 --debug 调试树里；模式=full，整体失败）
 
 —— 案例 3：半途而废 Pattern，回滚（BT1 回归项） ——

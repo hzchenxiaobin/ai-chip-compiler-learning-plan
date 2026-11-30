@@ -256,8 +256,8 @@ def img2() -> str:
     # 底部：映射在类型里 + 真实轨迹
     b += srect(60, 626, 620, 122, fill="white", stroke=INK, sw=2.0)
     b += text(76, 650, "「映射跟类型走」：同一个 load %a[%i, %k] 文本——", 13.5, INK)
-    b += mtext(76, 672, ["· 类型是 strided<[6, 1]>：addr = 6·i+k（行主序，今天用的）",
-                         "· 类型若是 strided<[1, 6]>：addr = i+6·k（同一块内存变成列主序视图）",
+    b += mtext(76, 672, ["· 类型是 memref<4x6, strided<[6, 1]>>：addr = 6·i+k（行主序）",
+                         "· 类型整个换成 memref<6x4, strided<[1, 6]>>：同一块内存列主序读出 Aᵀ",
                          "· 换布局不改 op——只改类型：这就是「多维→线性」声明在类型里的含义"], 12)
     b += srect(700, 626, 480, 122, fill=L_GREEN, stroke=GREEN, sw=2.0)
     b += text(716, 650, "真实轨迹（解释执行，(i,j)=(0,0) 的第一趟）：", 13, INK)

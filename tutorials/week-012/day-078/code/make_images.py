@@ -107,9 +107,9 @@ def fig1():
     b.append(text(55, 118, "算子工程主线", 13, SOFT))
     chain = [
         ("37~47 天", "算子：语义正确"),
-        ("48~72 天", "融合：变得更快"),
-        ("73~80 天", "数值：也要对"),
-        ("81 天起", "算子验证进阶"),
+        ("48~77 天", "融合：变得更快"),
+        ("78~84 天", "数值：也要对"),
+        ("85 天起", "Lowering 接手"),
     ]
     xs = [50, 270, 490, 710]
     for i, ((cap, main), x) in enumerate(zip(chain, xs)):
@@ -209,9 +209,9 @@ def fig2():
 
     cut_x = 130 + 16 * 23
     b.append(srect(cut_x, 136, end32 - cut_x + 4, 42, "none", RED, 2.0, dash="7 6"))
-    b.append(text((cut_x + end32) / 2, 128, "这 16 位尾数被砍掉", 14, RED, "middle"))
-    b.append(carrow((cut_x + 130, 184), (cut_x + 215, 280), (endbf + 30, 372), RED, 2.2))
-    b.append(text(endbf + 150, 330, "BF16 = FP32 的前 16 位", 14, RED, "middle", rot=8))
+    b.append(text((cut_x + end32) / 2, 128, "这 16 位尾数按就近舍入进位", 14, RED, "middle"))
+    b.append(carrow((790, 182), (820, 300), (505, 395), RED, 2.2))
+    b.append(text(575, 400, "BF16 = FP32 高 16 位（低 16 位就近舍入）", 14, RED))
 
     b.append(srect(60, 478, 840, 58, L_GREEN, GREEN, 2.4))
     b.append(text(75, 503, "尾数位数 → 精度：FP32 约 7 位十进制，FP16 约 3 位，BF16 约 2~3 位", 15.5))
@@ -293,7 +293,7 @@ def fig3():
 def fig4():
     b = []
     b.append(text(55, 48, "真实实验：不同求法 / 累加器的相对误差（log 刻度）", 24))
-    b.append(text(55, 76, "环境 Python 3.11 + numpy 1.26.4；数据 0.1 x 100000 与 [1e8, 0.1 x 10万, -1e8]；误差相对精确和", 13.5, SOFT))
+    b.append(text(55, 76, "环境 Python 3.11 + numpy 1.26.4；实验 B 的误差相对精确和 fsum，实验 D／E 相对十进制真值 10000", 13.5, SOFT))
 
     x0, x1 = 300, 920
     W = x1 - x0
@@ -306,7 +306,7 @@ def fig4():
         b.append(sline(x, 128, x, 560, SOFT, 1.1, dash="4 5", amp=0.5))
         lab = "100%" if tick == 0 else f"1e{tick}"
         b.append(text(x, 582, lab, 13.5, SOFT, "middle"))
-    b.append(text(120, 582, "相对误差：越靠右越糟 →", 13.5, SOFT))
+    b.append(text(55, 582, "相对误差：越靠右越糟 →", 13.5, SOFT))
 
     groups = [
         ("实验 B · FP32 混合量级求和", BLUE, L_BLUE, 150, [
@@ -337,8 +337,8 @@ def fig4():
                 b.append(text(x0 + w + 10, y + 15, vlabel, 13, RED if w < 60 else INK))
 
     b.append(srect(60, 486, 840, 74, L_ORANGE, ORANGE, 2.4))
-    b.append(text(75, 512, "同一份数据：输入用 FP16 / BF16 带来的量化误差只有 1e-4 量级，", 16))
-    b.append(text(75, 534, "累加器选错却能错到接近 100%——两者差 4~5 个数量级。", 16))
+    b.append(text(75, 512, "同一份数据：输入用 FP16 / BF16 的量化误差约 2e-4 ～ 1e-3，", 16))
+    b.append(text(75, 534, "累加器选错却能错到接近 100%——两者差 3~4 个数量级。", 16))
     b.append(text(75, 554, "这就是 AI 芯片乘加单元用 FP32 累加器的原因。", 14, SOFT))
     return svg_doc(960, 606, "".join(b))
 

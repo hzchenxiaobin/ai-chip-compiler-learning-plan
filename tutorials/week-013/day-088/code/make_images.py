@@ -229,12 +229,13 @@ def img2() -> str:
     b += srect(630, 104, 570, 226, fill=L_BLUE, stroke=BLUE, sw=2.4)
     b += text(646, 130, "官方语义（scf.for，逐条核对）", 14.5, BLUE)
     b += mtext(646, 156, ["· 半开区间 [lb, ub)：含下界、不含上界",
-                          "· trip = max(0, ceil((ub − lb) / step))",
-                          "· iv 取 lb + j·step，j = 0 … trip−1（升序）",
-                          "· step 必须严格为正（st ≤ 0 直接拒绝）",
-                          "· iv 是区域第一个参数；iter_args 跟随其后",
-                          "· lb/ub/step：index 或整数类型的 SSA 值"], 12.3, INK, lh=25)
-    b += text(646, 312, "→ BT2 实测：trip 4/3/6，iv 最大值 = ub−step", 11.5, BLUE)
+                           "· trip = max(0, ceil((ub − lb) / step))",
+                           "· iv 取 lb + j·step，j = 0 … trip−1（升序）",
+                           "· step 必须严格为正（官方规定；verifier 不查符号）",
+                           "· iv 是区域第一个参数；iter_args 跟随其后",
+                           "· lb/ub/step：index 或整数类型的 SSA 值",
+                           "· 无溢出条件：LB＋n·Step 可表示，否则未定义"], 12.3, INK, lh=22)
+    b += text(646, 312, "→ BT2 实测：trip 4/3/6，iv 最大值 = ub−step（step 整除时）", 11.5, BLUE)
 
     # 中：半开区间数轴
     b += srect(40, 350, 1160, 168, fill="white", stroke=ORANGE, sw=2.4)
@@ -365,7 +366,7 @@ def img3() -> str:
     b += srect(40, 624, 1160, 120, fill=L_BLUE, stroke=BLUE, sw=2.4)
     b += text(58, 652, "IV 轨迹证据（BT2，主图 A(4,6)@B(6,3) 解释执行）", 14, BLUE)
     b += mtext(58, 678, ["%i：进入 1 次 · 每趟 4 次迭代 · 取值 {0,1,2,3}        %j：进入 4 次（=M）· 每趟 3 次 · 取值 {0,1,2}",
-                          "%k：进入 12 次（=M×N）· 每趟 6 次 · 取值 {0..5}        max(iv) = ub − step：3=4−1 · 2=3−1 · 5=6−1"], 12, INK, lh=21)
+                           "%k：进入 12 次（=M×N）· 每趟 6 次 · 取值 {0..5}        max(iv) = ub − step（step 整除时）：3=4−1 · 2=3−1 · 5=6−1"], 12, INK, lh=21)
     b += text(58, 730, "每趟迭代数 = trip 公式；k 体总执行 72 = M×N×K——半开区间的执行级证据", 11.3, SOFT)
     return svg_doc(W, H, b)
 
@@ -399,7 +400,7 @@ def img4() -> str:
                           "  …                                     ← 每条循环带四要素注释"], 11.6, INK, "start", 18.5)
     b += srect(54, 436, 260, 62, fill=L_GREEN, stroke=GREEN, sw=2.0)
     b += text(66, 456, "今天钉死：四要素＋规格表", 12.5, GREEN)
-    b += mtext(66, 474, ["13 op 不变（骨架 10＋D87 初始化 2 = 11 目标 op）", "LoopSpec 单一事实来源＋BT1~BT7 验收"], 10.3, INK, lh=14)
+    b += mtext(66, 474, ["13 op 不变（骨架 10＋D87 初始化 1 = 11 目标 op）", "LoopSpec 单一事实来源＋BT1~BT7 验收"], 10.3, INK, lh=14)
     b += srect(326, 436, 260, 62, fill=L_ORANGE, stroke=ORANGE, sw=2.0)
     b += text(338, 456, "Day 89 待填：访存＋累加（5 op）", 12.5, ORANGE)
     b += mtext(338, 474, ["load×2 ＋ mulf ＋ addf ＋ store", "11 ＋ 5 = 16 目标 op 收官"], 10.3, INK, lh=14)

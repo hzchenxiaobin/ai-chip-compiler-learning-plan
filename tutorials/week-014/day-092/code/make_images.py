@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))
 
 import order_pass as op_   # noqa: E402  （真实数据来源）
 
@@ -117,9 +117,10 @@ def text(x, y, s, size=16, fill=INK, anchor="start", rot=None, bold=False):
     return t + f">{esc(s)}</text>"
 
 
-def mtext(x, y, lines, size=12.5, fill=INK, anchor="start", lh=None):
+def mtext(x, y, lines, size=12.5, fill=INK, anchor="start", lh=None, bold=False):
     lh = lh or size + 4.5
-    return "".join(text(x, y + i * lh, ln, size, fill, anchor) for i, ln in enumerate(lines))
+    return "".join(text(x, y + i * lh, ln, size, fill, anchor, bold=bold)
+                   for i, ln in enumerate(lines))
 
 
 def svg_doc(w, h, body):
@@ -324,23 +325,24 @@ def fig2():
             for c in range(2):
                 x1, y1 = px + 22 + c * cell + cell, gy + cell / 2
                 b += arrow(x1, y1, x1 + cell - 5, y1, BLUE, 2.4)
-            b += text(px + 22, gy + 88, "A：0→1→2（+1 连续）", 12, BLUE, bold=True)
+            b += text(px + 22, gy + 106, "A：0→1→2（+1 连续）", 12, BLUE, bold=True)
             for r in range(2):
                 x1, y1 = bx + cell / 2, gy + r * cell + cell / 2
                 x2, y2 = bx + cell / 2, gy + (r + 1) * cell + cell / 2
                 b += carrow((x1 - 8, y1), (x1 - 26, (y1 + y2) / 2), (x2 - 8, y2), ORANGE, 2.4)
-            b += text(bx - 14, gy + 88, "B：0→2→4（跳 N）", 12, ORANGE, bold=True)
+            b += text(bx - 14, gy + 130, "B：0→2→4（跳 N）", 12, ORANGE, bold=True)
             b += scirc(cx0 + 30, gy + 30, 24, L_GREEN, GREEN, 2.2)
             b += text(cx0 + 30, gy + 27, "%acc", 11.5, GREEN, "middle", bold=True)
             b += text(cx0 + 30, gy + 40, "寄存器", 10.5, GREEN, "middle")
             b += arrow(cx0 + 30, gy + 56, cx0 + 30, gy + 66, GREEN, 2.0)
             b += text(cx0 + 30, gy + 84, "store ×4", 11, INK, "middle")
-            b += text(cx0 - 24, gy + 30, "k 扫完\n一趟", 10.5, SOFT, "middle")
+            b += text(cx0 + 30, gy + 106, "k 扫完一趟", 10.5, SOFT, "middle")
         elif p["name"] == "i-k-j":
             b += scirc(px + 22 + cell / 2, gy + cell / 2, 15, L_BLUE, BLUE, 2.2)
             b += carrow((px + 22 + 4, gy + 8), (px + 22 - 12, gy + 15), (px + 22 + 6, gy + 24),
                         BLUE, 2.2)
-            b += text(px + 22 - 2, gy + 88, "A[0,0] 不变：\n每体重读（距离 4）", 11.5, BLUE, bold=True)
+            b += mtext(px + 22 - 2, gy + 88, ["A[0,0] 不变：", "每体重读（距离 4）"], 11.5, BLUE,
+                       bold=True)
             for r in range(3):
                 b += scirc(bx + cell / 2, gy + r * cell + cell / 2, 15, L_ORANGE, ORANGE, 2.2)
             b += arrow(bx + cell - 2, gy + cell / 2, bx + 2 * cell - 5, gy + cell / 2, ORANGE, 2.4)
@@ -349,7 +351,7 @@ def fig2():
                 b += scirc(cx0 + cc * cell + cell / 2, gy + cell / 2, 15, L_GREEN, GREEN, 2.2)
                 b += carrow((cx0 + cc * cell + 12, gy + 12), (cx0 + cc * cell + 30, gy + 15),
                             (cx0 + cc * cell + 12, gy + 22), GREEN, 2.0)
-            b += text(cx0 - 24, gy + 118, "C[i,·]：读-改-写", 11.5, GREEN, bold=True)
+            b += text(cx0 + 22, gy + 118, "C[i,·]：读-改-写", 11.5, GREEN, bold=True)
             b += srect(px + 22, gy + 132, 311, 26, L_RED, RED, 1.8, rx=4)
             b += text(px + 177, gy + 150, "先清零：init nest 铺 4 次 store（＋3 op）", 11.5, RED,
                       "middle", bold=True)
@@ -359,12 +361,14 @@ def fig2():
             b += text(px + 22 - 6, gy + 88, "A[·,0]：0→3（跳 K）", 11.5, BLUE, bold=True)
             b += scirc(bx + cell / 2, gy + cell / 2, 15, L_ORANGE, ORANGE, 2.2)
             b += carrow((bx + 6, gy + 8), (bx - 10, gy + 15), (bx + 8, gy + 24), ORANGE, 2.2)
-            b += text(bx - 14, gy + 88, "B[0,0] 不变：\n每体重读（距离 4）", 11.5, ORANGE, bold=True)
+            b += mtext(bx - 14, gy + 106, ["B[0,0] 不变：", "每体重读（距离 4）"], 11.5, ORANGE,
+                       bold=True)
             b += scirc(cx0 + cell / 2, gy + cell / 2, 15, L_GREEN, GREEN, 2.2)
             b += scirc(cx0 + cell / 2, gy + cell + cell / 2, 15, L_GREEN, GREEN, 2.2)
             b += carrow((cx0 + 12, gy + 8), (cx0 - 8, gy + cell / 2), (cx0 + 12, gy + cell + 4),
                         GREEN, 2.2)
-            b += text(cx0 - 24, gy + 88, "C[·,0]：0→2（跳 N）\n读-改-写", 11.5, GREEN, bold=True)
+            b += mtext(cx0 + 112, gy + 106, ["C[·,0]：0→2（跳 N）", "读-改-写"], 11.5, GREEN,
+                       anchor="end", bold=True)
             b += srect(px + 22, gy + 132, 311, 26, L_RED, RED, 1.8, rx=4)
             b += text(px + 177, gy + 150, "先清零：init nest 铺 4 次 store（＋3 op）", 11.5, RED,
                       "middle", bold=True)
@@ -393,9 +397,9 @@ def tok(x, y, lab, color, fill, hot=False):
 def fig3():
     w, h = 1180, 880
     b = title_block(w, "同一份语义的脚印对照：i-j-k vs i-k-j vs j-k-i（真实访存日志，种子 92）",
-                    "每个方块是一次访存（L=load，S=store，方括号内是线性地址）；两行 = 最内层扫描走两趟")
+                    "每个方块是一次访存（L=load，S=store，方括号内是线性地址）；时间从左到右，排满换行")
 
-    def band(y0, name, note, toks, arcs, foot):
+    def band(y0, name, note, toks, arcs, foot, extra=""):
         b_ = srect(30, y0, 1120, 218, "none", INK, 1.8, rx=7)
         b_ += text(48, y0 + 30, name, 16, INK, bold=True)
         b_ += text(48 + 150, y0 + 30, note, 12.5, SOFT)
@@ -406,29 +410,36 @@ def fig3():
             x, y = tx0 + c * dx, ty0 + r * dy
             b_ += tok(x, y, lab, color, fill, hot)
             pos[i] = (x + 31, y, x, y)   # 中心、左上
-        for (i, j, lab, color) in arcs:
+        for arc in arcs:
+            i, j, lab, color = arc[0], arc[1], arc[2], arc[3]
+            ldy = arc[4] if len(arc) > 4 else 0
             x1, y1 = pos[i][0], pos[i][1] + 26
             x2, y2 = pos[j][0], pos[j][1]
             mid = (x1 + x2) / 2
             b_ += carrow((x1, y1 + 2), (mid, y1 + 30), (x2, y2 - 2), color, 2.0)
-            b_ += text(mid, y1 + 44, lab, 11, color, "middle", bold=True)
+            b_ += text(mid, y1 + 44 + ldy, lab, 11, color, "middle", bold=True)
         b_ += text(48, y0 + 196, foot, 12, SOFT)
-        return b_
+        return b_ + extra
 
-    # —— i-j-k：日志 t0..t13（两个 j 趟）——
-    toks = [("La[0]", BLUE, L_BLUE, True), ("Lb[0]", ORANGE, L_ORANGE, False),
+    # —— i-j-k：日志 t0..t15（i=0 的两趟 j 扫描 ＋ i=1 的开头两步）——
+    toks = [("La[0]", BLUE, L_BLUE, True), ("Lb[0]", ORANGE, L_ORANGE, True),
             ("La[1]", BLUE, L_BLUE, False), ("Lb[2]", ORANGE, L_ORANGE, False),
             ("La[2]", BLUE, L_BLUE, False), ("Lb[4]", ORANGE, L_ORANGE, False),
             ("Sc[0]", GREEN, L_GREEN, False),
             ("La[0]", BLUE, L_BLUE, True), ("Lb[1]", ORANGE, L_ORANGE, False),
             ("La[1]", BLUE, L_BLUE, False), ("Lb[3]", ORANGE, L_ORANGE, False),
             ("La[2]", BLUE, L_BLUE, False), ("Lb[5]", ORANGE, L_ORANGE, False),
-            ("Sc[1]", GREEN, L_GREEN, False)]
-    arcs = [(0, 7, "A[0,0] 重访：距离 7 = 2K+1（等 j 轮回）", BLUE),
-            (1, 8, "B[0,0] 重访：距离 7（i=0 这轮里 B 列每格只用一次）", ORANGE)]
-    b += band(96, "i-j-k", "k 最内层：A 沿行连续、B 跳 N、C 不进体（i=0 的一整段）",
+            ("Sc[1]", GREEN, L_GREEN, False),
+            ("La[3]", BLUE, L_BLUE, False), ("Lb[0]", ORANGE, L_ORANGE, True)]
+    arcs = [(0, 7, "A[0,0] 重访：距离 7 = 2K+1（等 j 轮回）", BLUE)]
+    # B[0,0] 的真实重访在 t15（i=1、j=0、k=1），与 t1 同列：短弧从 t1 底部指向 t15 顶部
+    b_arc = (carrow((151, 171), (170, 179), (151, 184), ORANGE, 2.0)
+             + text(200, 200, "B[0,0] 重访：距离 14 = N(2K+1)（等 i 轮回）", 11, ORANGE,
+                    bold=True))
+    b += band(96, "i-j-k", "k 最内层：A 沿行连续、B 跳 N、C 不进体（i=0 一整段＋i=1 的开头）",
               toks, arcs,
-              "A 脚印 0→1→2（+1）；B 脚印 0→2→4（+2 = N，跨行）；C 只有 2 次 store（寄存器累加）——B[·,j] 要等 i 轮回才重访（距离 14 = N(2K+1)）")
+              "A 脚印 0→1→2（+1）；B 脚印 0→2→4（+2 = N，跨行）；C 只有 2 次 store（寄存器累加）——B[·,j] 要等 i 轮回才重访（距离 14 = N(2K+1)）",
+              extra=b_arc)
     # —— i-k-j：清零 + 日志 t4..t15 ——
     toks2 = [("Sc[0]", GREEN, L_GREEN, False), ("Sc[1]", GREEN, L_GREEN, False),
              ("Sc[2]", GREEN, L_GREEN, False), ("Sc[3]", GREEN, L_GREEN, False),
@@ -438,7 +449,7 @@ def fig3():
              ("Lc[1]", GREEN, L_GREEN, False), ("Sc[1]", GREEN, L_GREEN, False),
              ("La[1]", BLUE, L_BLUE, False), ("Lb[2]", ORANGE, L_ORANGE, False)]
     arcs2 = [(4, 8, "A[0,0] 重访：距离 4（体不变——马上又读它）", BLUE),
-             (6, 7, "RMW：读 C → 加 → 写回同一格", GREEN)]
+             (6, 7, "RMW：读 C → 加 → 写回同一格", GREEN, 26)]
     b += band(334, "i-k-j", "j 最内层：先清零 4 格，然后 A 不动、B/C 沿行连续（i=0, k=0..1 的开头）",
               toks2, arcs2,
               "A[0,0] 整个 j 扫描都在重读同一格（朴素 IR 不做 LICM，缓存/寄存器来兜底）；B 脚印 0→1→2→3…（+1）；C 每体一读一写——B[0,0] 要等 i 轮回（距离 24 = 4KN）")
@@ -450,8 +461,8 @@ def fig3():
              ("La[3]", BLUE, L_BLUE, True), ("Lb[0]", ORANGE, L_ORANGE, True),
              ("Lc[2]", GREEN, L_GREEN, False), ("Sc[2]", GREEN, L_GREEN, False)]
     arcs3 = [(4, 8, "A 脚印 0→3（+K，跨行）", BLUE),
-             (5, 9, "B[0,0] 体不变：距离 4", ORANGE),
-             (6, 10, "C 脚印 0→2（+N，跨行 RMW）", GREEN)]
+             (5, 9, "B[0,0] 体不变：距离 4", ORANGE, 26),
+             (6, 10, "C 脚印 0→2（+N，跨行 RMW）", GREEN, 52)]
     b += band(572, "j-k-i", "i 最内层：A 跳 K、B 不动、C 跳 N 地读-改-写（j=0, k=0 的开头）",
               toks3, arcs3,
               "同一对 (A,B) 下标组合里，三个矩阵全在跨行跳——这就是 512B 缓存下 jki/kji 缺失最多（8636 / 8447）的脚印版解释")
@@ -520,12 +531,12 @@ def fig4():
 
     # —— 右上：缓存柱图（横向条） ——
     bx0, by0, bw_ = 790, 108, 400
-    b += text(bx0, by0 - 8, "缺失数（16³ 真实轨迹回放，直接映射 16B 行）", 13.5, INK, bold=True)
+    b += text(bx0, by0 - 12, "缺失数（16³ 真实轨迹回放，直接映射 16B 行）", 13.5, INK, bold=True)
     for ci, (ln, note, notecol) in enumerate([
             (32, "512B：连续派（i-k-j / k-i-j）赢——缓存装不下跨行步进", RED),
-            (64, "1KB：i-j-k 反超——工作集装得下，寄存器累加免掉 C 的 RMW", GREEN)]):
+            (64, "1KB：i-j-k 反超——寄存器累加免 C 的 RMW；B 列不再同槽自撞", GREEN)]):
         cy = by0 + ci * 200
-        b += text(bx0, cy, f"缓存 {ln * 16}B（{ln} 行）", 13, notecol, bold=True)
+        b += text(bx0, cy + 9, f"缓存 {ln * 16}B（{ln} 行）", 13, notecol, bold=True)
         maxv = max(SIMS[(nm, ln)]["misses"] for nm in orders)
         for ri, nm in enumerate(orders):
             v = SIMS[(nm, ln)]["misses"]
@@ -544,11 +555,11 @@ def fig4():
              ("强制缺失", "192", "4KB 全装下：192 = A64+B64+C64 行，顺序无关（OT3b）", BLUE),
              ("C 流量", "7×", "k 外层：4 → 28 次访问（2·MNK+MN vs MN）", RED)]
     for i, (t1, t2, t3, col) in enumerate(cards):
-        yy = cy + i * 56
-        b += srect(bx0, yy, 400, 48, "white", col, 2.0, rx=6)
-        b += text(bx0 + 14, yy + 30, t1, 13, col, bold=True)
-        b += text(bx0 + 86, yy + 31, t2, 17, col, "middle", bold=True)
-        b += text(bx0 + 140, yy + 30, t3, 11.5, INK)
+        yy = cy + i * 62
+        b += srect(bx0, yy, 400, 56, "white", col, 2.0, rx=6)
+        b += text(bx0 + 14, yy + 24, t1, 13, col, bold=True)
+        b += text(bx0 + 96, yy + 25, t2, 17, col, "middle", bold=True)
+        b += text(bx0 + 14, yy + 46, t3, 11.5, INK)
 
     # —— 底部口径 ——
     b += srect(30, 760, 1160, 52, GREY, SOFT, 1.6, rx=5)

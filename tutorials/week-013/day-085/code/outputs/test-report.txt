@@ -28,8 +28,10 @@ Day 85 Lowering 设计·测试计划执行报告（真实运行）
 [PASS] TP4 合法性收敛
   主图（3 op）full 模式：成功 → 14 op，残留非法 op = 无
     · rewrite mini.matmul -> 12 个目标 op：memref.alloc, arith.constant, arith.constant, scf.for…
-  含 mini.conv 变体 full 模式：按预期整体失败 → 无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（模式=full，整体失败）
-  含 mini.conv 变体 partial 模式：成功但显式残留 ['mini.conv']（交给后续 Pass）
+  含 mini.conv 变体（mini 方言标非法）full 模式：按预期整体失败 → 无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=full，整体失败）
+  含 mini.conv 变体（mini 方言标非法）partial 模式：按预期整体失败 → 无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=partial，整体失败）
+  豁免变体（mini.conv 未标非法=unknown）full 模式：按预期失败 → 无法合法化 'mini.conv'：未标合法（unknown）且无 ConversionPattern（模式=full，只认合法清单，整体失败）
+  豁免变体（mini.conv 未标非法=unknown）partial 模式：成功但显式残留 ['mini.conv']（unknown op 才是 partial 允许残留的对象）
 
 [PASS] TP5 边界缝合
   设钩子：return 前插入 bufferization.to_tensor（源物化，memref→tensor）

@@ -111,9 +111,9 @@ def fig1():
     b.append(text(55, 54, "第 79 天：参考实现与误差指标", 27))
     b.append(text(55, 82, "—— 把昨天的浮点直觉，变成能判 PASS / FAIL 的工具", 16, SOFT, rot=-0.4))
 
-    b.append(text(55, 120, "本周：数值精度周（第 12 周）", 13, SOFT))
+    b.append(text(55, 120, "最近四天：Day 77 是第 11 周收尾，Day 78~80 才是第 12 周「数值精度周」", 13, SOFT))
     week = [
-        ("Day 77", "融合复盘", None, None),
+        ("Day 77", "融合复盘", "第 11 周收尾", None),
         ("Day 78", "浮点格式 + 累加误差", "知道误差为什么会来", None),
         ("Day 79 · 今天", "参考实现 + 误差指标", "给误差定判据", None),
         ("Day 80", "FP16 / BF16 对照", None, "明天用今天的工具"),
@@ -334,6 +334,10 @@ def fig4():
         ("1e8 + 1（FP32）vs 真值 100000001", "1.0", "1e-8", "0 格", "PASS", GREEN),
         ("近零残差 1e-7（FP32）vs fsum 真值", "1.9e-8", "19%", "270万格", "FAIL", RED),
     ]
+    notes = {
+        2: "↑ 只换了 golden（输入先量化到 FP16 再用 FP64 算）",
+        6: "↑ FAIL 由 ULP 超限触发，atol/组合公式其实 PASS（见实验 4）",
+    }
     y = hy + 34
     rh = 44
     for i, (name, ab, rel, ulp, verdict, color) in enumerate(rows):
@@ -347,17 +351,16 @@ def fig4():
                        "#e5f1dc" if verdict == "PASS" else "#f9dfd9",
                        color, 2.4, amp=0.8))
         b.append(text(hx[4] + 60, y + 28, verdict, 15, color, "middle"))
-        if special:
-            b.append(text(hx[0] + 14, y + 40, "↑ 只换了 golden（输入先量化到 FP16 再用 FP64 算）",
-                          11.5, RED))
+        if i in notes:
+            b.append(text(hx[0] + 14, y + 40, notes[i], 11.5, RED))
         y += rh
 
     # 结论框
     b.append(srect(55, y + 16, 865, 96, L_ORANGE, ORANGE, 2.4))
     b.append(text(71, y + 42, "读图三个信号：", 14.5, INK))
     b.append(text(71, y + 66, "① 第 2 行 FAIL、第 3 行 PASS：被测实现没变，只把 golden 对齐输入约定，判定就翻转 ——", 13.5, INK))
-    b.append(text(71, y + 86, "② 第 1 行 819 格 vs 第 4 行 1 格：ULP 数值只能在同一 dtype 刻度内比较；", 13.5, INK))
-    b.append(text(71, y + 106, "③ 第 7 行：abs 极小但 rel=19%、ULP 巨大 —— 近零区三把尺子打架，atol 说了算。", 13.5, INK))
+    b.append(text(71, y + 86, "② 第 2 行 819 格 vs 第 4 行 1 格：ULP 数值只能在同一 dtype 刻度内比较；", 13.5, INK))
+    b.append(text(71, y + 106, "③ 第 7 行：abs 极小但 rel=19%、ULP 巨大，FAIL 由 ULP 规则触发（atol/组合公式 PASS）", 13.5, INK))
     return svg_doc(960, y + 128, "".join(b))
 
 

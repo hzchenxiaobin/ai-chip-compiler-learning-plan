@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))
 
 import shape_pass as sp   # noqa: E402  （Day 90 的工程——今天只取不改）
 from shape_pass import (  # noqa: E402
@@ -460,7 +460,8 @@ def ot1_semantics(runs_small, runs_sim):
     print("\n—— OT1 语义不变性：换个顺序，结果变吗？ ——")
     ijk_ops = [op.name for op in runs_small["i-j-k"]["func"].walk()]
     check("OT1a i-j-k 复现 Day 89/90 的 18 op 结构", ijk_ops == list(EXPECTED_BODY),
-          f"实测 {len(ijk_ops)} op（alloc/zero/常量×5/for×3/load×2/mulf/addf/yield/store）")
+          f"实测 {len(ijk_ops)} op（func.func/alloc/zero＋常量×5/for×3/load×2/"
+          f"mulf/addf/yield/store/func.return）")
     ops_ok = all(len(list(r["func"].walk())) == (18 if o[2] == "k" else 21)
                  for o, r in zip(ORDERS, [runs_small[oname(o)] for o in ORDERS]))
     check("OT1b 六种顺序结构：k 内层 18 op；k 外层 21 op（清零 nest ＋3）", ops_ok,
@@ -550,7 +551,8 @@ def ot3_cache(runs_sim, sims):
     flip = (s64["i-j-k"] < s64["i-k-j"] and s64["i-j-k"] < s64["k-i-j"])
     check("OT3d 1KB（64 行）翻转：i-j-k 反超（寄存器累加免掉 C 的 RMW 流量）", flip,
           "；".join(f"{nm} {s64[nm]}" for nm in ("i-j-k", "j-i-k", "i-k-j", "k-i-j"))
-          + "——工作集（A 行 4 行 + B 列 16 行）装得下时，k 内层的「不碰 C」是硬优势")
+          + "——64 行时对齐效应换边：i-j-k 的 B 列 16 块（步长 4）mod 64 两两不同槽、"
+            "i-k-j 的 B/C 行却错位同槽互撞，k 内层的「不碰 C」这才兑现")
 
 
 # ============================================================

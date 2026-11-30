@@ -202,8 +202,9 @@ def img_overview():
            size=13, fill=INK, anchor="start", bold=True)
     cards = [
         (56, 494, 332, 150, BLUE_BG, BLUE, "Unroll 的收益：砍循环控制",
-         "主例 U=2：k 控制迭代 105→约 53",
-         ["总控制迭代 195→160（unroll-k）", "标量实测 +1.5%（3.21→3.26 GFLOPS）",
+         "主例 U=2：k 循环头 105→70（÷1.5）",
+         ["总控制迭代 195→160（÷1.22，尾部拉低）",
+          "标量实测 +1.5%（3.21→3.26 GFLOPS）",
           "收益真实但有限——控制开销本来就小"]),
         (404, 494, 332, 150, GREEN_BG, GREEN, "向量化的大头：内层连续",
          "reorder：j 放最内层（不展开）",
@@ -302,14 +303,14 @@ def img_unroll_mechanism():
     s.text(953, 312, "IR：1121 B / 1 份 mulf  →  2283 B / 5 份 mulf", size=9.0,
            fill=INK, bold=True)
     s.text(953, 330, "（outputs/upstream-unroll.txt）", size=8.2, fill=GRAY)
-    s.text(953, 348, "主循环 + 尾部 = 所有展开实现的公共底座", size=8.8, fill=ORANGE)
+    s.text(953, 348, "主循环 + 尾部 = 主流展开实现的公共底座", size=8.8, fill=ORANGE)
 
     # ---------- 底部：三方账本 ----------
     s.text(60, 408, "④ 三层“代码膨胀”账本：源码份数 → IR 字节 → 机器码指令数（同一逻辑的三种长相）",
            size=12.5, fill=INK, anchor="start", bold=True)
     led = [
         (56, 430, 350, 178, CARD, LINE, "静态 MAC 份数（C++ 插桩 body_copies）",
-         [("基线", 1), ("U=2", 3), ("U=4整除", 5)],
+         [("基线", 1), ("U=2", 3), ("U=4", 5)],
          "U 份主循环 + 1 份尾部；整除时尾部空转，体积照付"),
         (426, 430, 350, 178, CARD, LINE, "IR 大小（unrollgen.py，5x7x3，单位 B）",
          [("before", 1167), ("U=2", 2231), ("U=4整除", 3069)],
@@ -339,8 +340,9 @@ def img_unroll_mechanism():
     s.text(76, 664, "⑤ 一笔交易的两侧（都实测过）：", size=11.5, fill=INK,
            anchor="start", bold=True)
     s.arrow(220, 700, 340, 700, stroke=GREEN, sw=2.4, ah=11)
-    s.text(230, 688, "付出去的：控制迭代 ÷ U", size=9.6, fill=GREEN, anchor="start")
-    s.text(280, 730, "主例 195→160（U=2）", size=8.8, fill=GREEN)
+    s.text(230, 688, "付出去的：控制迭代 ÷ U（长循环的理想值）", size=9.6,
+           fill=GREEN, anchor="start")
+    s.text(280, 730, "主例实测 195→160（÷1.22，尾部拉低）", size=8.8, fill=GREEN)
     s.arrow(620, 700, 740, 700, stroke=RED, sw=2.4, ah=11)
     s.text(636, 688, "换回来的：静态体 × (U+1)", size=9.6, fill=RED, anchor="start")
     s.text(672, 730, "IR 1167→2231 B（U=2）", size=8.8, fill=RED)

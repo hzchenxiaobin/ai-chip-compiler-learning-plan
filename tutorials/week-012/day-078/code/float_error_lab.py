@@ -24,8 +24,12 @@ import numpy as np
 def bf16(x):
     """把 FP32 数组按 round-to-nearest-even 舍入到 BF16，结果仍存成 FP32。
 
-    BF16 = FP32 的低 16 位尾数被砍掉，只保留高 16 位（1 符号 + 8 指数 + 7 尾数）。
-    本实现与 torch.tensor(x).to(torch.bfloat16).float() 逐位一致（已验证）。
+    转换规则：保留 FP32 的高 16 位（1 符号 + 8 指数 + 7 尾数），低 16 位按
+    就近舍入决定进位——不是纯截断（0.1f 低 16 位超过一半，进 1 后是
+    0x3DCD0000 = 0.10009765625，纯截断只会得到 0.099609375）。
+    对有限值（含 ±0 与次正规数），与 torch.tensor(x).to(torch.bfloat16).float()
+    逐位一致（已验证）；NaN 是例外：torch 把任何 NaN 统一规格化为 +qNaN
+    （0x7FC00000），本实现不处理 NaN，sNaN 加进位还可能溢出成 Inf。
     """
     u = np.asarray(x, dtype=np.float32).view(np.uint32)
     # 加 0x7FFF+低位首位的奇偶修正，等价于“四舍五入到最近偶数”
@@ -164,7 +168,8 @@ def experiment_d():
     print_table(f"十进制真值 = {ideal:g}，存储值精确和 = {stored_ref:g}：", rows)
     print("提示：和到 256 附近时相邻 FP16 数相差 0.25，0.1 连半个间距都不到，")
     print("      每加一次都被舍回原值——这就是 FP16 累加“冻结”在 256 的原因。")
-    print("      换成 FP32 累加器后，剩下的误差全部来自输入量化（0.1 存不精确）。")
+    print(f"      换成 FP32 累加器后净误差 {float(fp32_acc) - ideal:+.2f}，拆账：输入量化 {stored_ref - ideal:+.2f}、")
+    print(f"      顺序累加本身 {float(fp32_acc) - stored_ref:+.2f}——累加没有变免费，只是量级缩小。")
 
 
 def experiment_e():
@@ -190,6 +195,8 @@ def experiment_e():
     print_table(f"十进制真值 = {ideal:g}，存储值精确和 = {stored_ref:g}：", rows)
     print("提示：BF16 尾数只有 7 位，和到 32 附近间距已是 0.25，0.1 同样被舍回。")
     print("      BF16 与 FP32 指数域相同（8 位），范围一样大，牺牲的是精度。")
+    print(f"      换成 FP32 累加器后净误差 {float(fp32_acc) - ideal:+.2f}，拆账：输入量化 {stored_ref - ideal:+.2f}、")
+    print(f"      顺序累加本身 {float(fp32_acc) - stored_ref:+.2f}——两笔同量级、方向相反，大部分对冲。")
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +220,7 @@ def main():
     print("  2. 量级悬殊 + 顺序不当，FP32 也能错 100%；同量级数据只错 ~1e-5。")
     print("  3. FP16/BF16 输入没有问题，问题出在用它们当“累加器”：")
     print("     输入量化误差 ~0.1%，累加器选错 ~97%~99%。")
-    print("  4. 这就是 Cube/Vector 单元做乘加时用 FP32 累加器的原因。")
+    print("  4. 这就是 Cube 矩阵单元做乘加时用 FP32 累加器的原因。")
     print("=" * 70)
 
 

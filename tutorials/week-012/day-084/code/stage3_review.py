@@ -12,7 +12,7 @@
           —— 不是给人背的备忘录，是套在 Day 83 管道上的测试套件。
           两个全绿场景：主图（11→5，该融就融）、多使用者图（11→7，该拒就拒）。
   Part 2  负例探针 ×3：只在好图上全绿过的清单等于没测过
-          —— P1 数值破坏（手痒删掉尾部 QDQ，Day 82 R06 拒绝的不安全规则）
+           —— P1 数值破坏（手痒删掉尾部 QDQ，Day 82 判 R06 登记不动的 CONDITIONAL 规则）
              P2 结构破坏（忘记单使用者检查的断链融合，Day 52 边界）
              P3 资源破坏（1024³ 工作集 12 MB 顶爆 256 KiB 还要强融）
           预期：三个探针分别被 D 数值列 / A 结构列 / C 资源列拦下。
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -266,8 +267,9 @@ def ck_d2(c: Ctx):
     try:
         env32 = run_env(c.g_opt, c.feeds[0], np.float32)
         env64 = run_env(c.g_opt, c.feeds[0], np.float64)
-        out32 = np.asarray([env32[r] for r in c.g_opt.returns][0], dtype=np.float64)
-        out64 = np.asarray([env64[r] for r in c.g_opt.returns][0], dtype=np.float64)
+        outs = [(np.asarray(env32[r], dtype=np.float64),
+                 np.asarray(env64[r], dtype=np.float64))
+                for r in c.g_opt.returns]          # 逐个返回值对账，不只看第一个
     except Exception as exc:
         return False, f"golden 无法执行（{type(exc).__name__}: {exc}）"
     mm = next((o for o in c.g_opt.ops
@@ -276,11 +278,15 @@ def ck_d2(c: Ctx):
         return True, "终图无 matmul 类算子，golden 无账可记"
     a64, b64 = env64[mm.inputs[0]], env64[mm.inputs[1]]
     atol = matmul_atol(a64, b64)
-    out32 = np.asarray([env32[r] for r in c.g_opt.returns][0], dtype=np.float64)
-    out64 = np.asarray([env64[r] for r in c.g_opt.returns][0], dtype=np.float64)
-    ok, max_abs, _ = pl.check_close(out32, out64, 1e-5, atol)
-    return (ok, f"fp32 vs fp64：max|diff| = {max_abs:.3g} ≤ 账本 atol = {atol:.3g}"
-            if ok else f"golden 出账：max|diff| = {max_abs:.3g} > atol = {atol:.3g}")
+    ok_all, max_abs = True, 0.0
+    for out32, out64 in outs:
+        ok, m, _ = pl.check_close(out32, out64, 1e-5, atol)
+        ok_all = ok_all and ok
+        max_abs = max(max_abs, m)
+    n_ret = len(c.g_opt.returns)
+    return (ok_all, f"fp32 vs fp64：{n_ret} 个返回值逐一对账，"
+            f"max|diff| = {max_abs:.3g} ≤ 账本 atol = {atol:.3g}"
+            if ok_all else f"golden 出账：max|diff| = {max_abs:.3g} > atol = {atol:.3g}")
 
 
 def ck_d3(c: Ctx):
@@ -406,7 +412,8 @@ def ctx_multiuser() -> Ctx:
 
 def probe_p1() -> Ctx:
     """探针 P1（数值破坏）：变体图正常优化后，手痒删掉尾部 Q→DQ。
-    这正是 Day 82 规则表里 R06 拒绝实现的不安全规则——「删掉=悄悄取消该边量化」。"""
+    这正是 Day 82 规则表里判 R06（CONDITIONAL）「登记不动」的改写——
+    删 = 悄悄取消该边量化，属策略决定，管道不替你做；这里硬删，看 D 组抓不抓。"""
     gv = pl.build_variant_graph()
     ir_before = gv.dump_ir()
     res = pl.optimize(gv)                       # 正常管道：13 → 7
@@ -417,7 +424,7 @@ def probe_p1() -> Ctx:
     g.returns = [src.name]                      # 不安全改写：返回未量化的值
     g.remove(dq.name)
     g.remove(q.name)
-    audit = res["audit"] + [f"[探针P1] 手痒规则：删除尾部 Q→DQ（R06 明确拒绝的不安全改写）"]
+    audit = res["audit"] + [f"[探针P1] 手痒规则：删除尾部 Q→DQ（R06 登记不动的 CONDITIONAL 改写，硬删=替策略做主）"]
     return Ctx("P1 数值破坏：删尾部 QDQ（13→5）", gv, g, audit,
                feeds_random(seed=85), ir_before)
 
@@ -580,15 +587,25 @@ def codes_fp64(w32: np.ndarray, s: float) -> np.ndarray:
     return np.round(w32.astype(np.float64) / np.float64(s))
 
 
+def division_exact(w: float, s: float) -> bool:
+    """fp32 路径的除法 w32 ÷ fl32(s) 是否一次舍入都没发生（Fraction 精确判定）。"""
+    w32, s32 = np.float32(w), np.float32(s)
+    q = float(np.float32(w32 / s32))
+    return (Fraction(q) == Fraction(float(w32)) / Fraction(float(s32)))
+
+
 def half_grid_scan(s: float, steps: int = 4) -> list[tuple[int, float]]:
-    """沿每条半格 (k+0.5)·s 的 fp32 邻域定向扫描，收集 fp32/fp64 分叉点。"""
+    """沿每条半格 (k+0.5)·s 的 fp32 邻域（±steps ulp）定向扫描，收集 fp32/fp64 分叉点。"""
     hits = []
     for k in range(1, 128):
         w0 = np.float32((k + 0.5) * s)
+        up, dn = w0, w0                     # 两条独立的前沿：上探／下探各走 steps 步
         cands = [w0]
         for _ in range(steps):
-            cands.append(np.nextafter(cands[-1], np.float32(np.inf)))
-            cands.append(np.nextafter(cands[-1], np.float32(-np.inf)))
+            up = np.nextafter(up, np.float32(np.inf))
+            dn = np.nextafter(dn, np.float32(-np.inf))
+            cands.append(up)
+            cands.append(dn)
         for cand in dict.fromkeys(cands):
             if codes_fp32(np.array([cand]), s)[0] != codes_fp64(np.array([cand]), s)[0]:
                 hits.append((k, float(cand)))
@@ -624,11 +641,16 @@ def part4_quant() -> dict:
     c32 = int(codes_fp32(w_arr, s_cal)[0])
     c64 = int(codes_fp64(w_arr, s_cal)[0])
     say(f"  实弹（定向扫描第一发）：w = {wv!r}（目标半格 k={k}，w ≈ (k+0.5)·s）")
-    say(f"    fp32 商 w/s = {d32!r}")
+    say(f"    fp32 商 w/s = {d32!r}（fp32 路径连除数也先舍成 fl32(s)——与 fp64 路径的 s 不同）")
     say(f"    fp64 商 w/s = {d64!r}")
     say(f"    半格 = {k + 0.5}（fp32 商距半格 {d32 - (k + 0.5):+.3e}，"
         f"fp64 商距半格 {d64 - (k + 0.5):+.3e}）")
-    say(f"    → fp32 的除法把商舍到了半格上，round-half-even 进到 {c32}；")
+    n_exact = sum(1 for _, w in hits if division_exact(w, s_cal))
+    say(f"    → 本例的 fp32 除法恰好精确：w32 = {k + 0.5:g}·s32 精确成立，"
+        f"商无需舍入就落在半格上")
+    say(f"      （{len(hits)} 个分叉点中除法精确的只有 {n_exact} 个；其余 "
+        f"{len(hits) - n_exact} 个才是「fp32 的除法把精确商舍到了半格上」）；")
+    say(f"      半格上的商经 round-half-even 打平取偶进到 {c32}；")
     say(f"      fp64 看到的商在半格下方，退回 {c64}——码差 1")
     say(f"    → 反量化值差 = |s·{c32} − s·{c64}| = {abs(s_cal * (c32 - c64)):.6g}"
         f" = 一个 scale（s = {s_cal:.6g}）")
@@ -669,7 +691,7 @@ def part5_stage_numbers() -> dict:
 
     say(f"节点数：{n0} → {n1}（清理不动点）→ {n2}（融合后）")
     say(f"运行时算子：{runtime_ops(g)} → {runtime_ops(gopt)}"
-        "（Q/DQ/转置/一次 reshape/matmul/add/relu → reshape + fused）")
+        "（Q/DQ/转置/两次 reshape/matmul/add/relu → reshape + fused）")
 
     feeds = [feed_fixed()]
     rng = np.random.default_rng(84)

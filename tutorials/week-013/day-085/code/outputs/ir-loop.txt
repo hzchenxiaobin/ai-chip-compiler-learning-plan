@@ -1,9 +1,12 @@
 // 生成自 lowering_design.py（Day 85）——mini.matmul 的循环表示
 // 形状 A(4,6) @ B(6,3) -> C(4,3)；循环边界全部来自静态 shape，编译期已知
 // 任务标注：[类型] [索引] [初始化] 对应设计文档 §3 的三张任务清单
+// 说明：这是示意 IR，不是可直接 parse 的真实 MLIR——为可读性省略了 load/store 的
+// 尾随类型标注（: memref<...>）等真实语法要求（return/签名类型也未带 strided），
+// 贴进 mlir-opt 会 parse 失败；真实写法以 MemRef/scf 方言文档为准。
 func @main(%a: memref<4x6xf32, strided<[6, 1]>>,
            %b: memref<6x3xf32, strided<[3, 1]>>) -> memref<4x3xf32> {
-  %c = memref.alloc() : memref<4x3xf32, strided<[3, 1]>          // [类型] 结果缓冲，48 B
+  %c = memref.alloc() : memref<4x3xf32, strided<[3, 1]>>          // [类型] 结果缓冲，48 B
   %zero = arith.constant 0.0 : f32
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index

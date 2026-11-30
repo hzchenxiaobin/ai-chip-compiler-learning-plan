@@ -18,9 +18,10 @@
                今天由消费门 fail-closed 拒绝（绝不静默生成越界 IR）
 
 两个新部件（都是「扩展」而不是「修改」——Day 90/92/93 的文件一行不动）：
-  ① arith.addi 注册进合法算子表：真实 MLIR 的 Tiling 分解恰好生成
-     arith.addi 算块内上界（%ub = %i0 + %cTm）；ConversionTarget::addLegalOp
-     干的就是这件事——我们在注册表里登记它
+  ① arith.addi 注册进合法算子表：真实 MLIR 的 Tiling 分解同样会生成
+     arith.addi（上游 scf 的 parallel-loop-tiling 用它把块内 iv 平移成
+     全局坐标；块内上界在真实 MLIR 里普遍是 min 裁剪形——Day 95 的正题）；
+     ConversionTarget::addLegalOp 干的就是这件事——我们在注册表里登记它
   ② TilingInterp：给 Day 87 的解释执行器加 index 加法（子类覆写 exec_op）
 
 检查套件（真实运行，本机未安装 MLIR，与 Day 57~93 同口径）：
@@ -63,9 +64,9 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "day-093" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent / "day-093" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))  # Day 90 在第 13 周
 
 import loop_options as lo   # noqa: E402  Day 93 的配置对象——只取不改（第①②③道门）
 import order_pass as od     # noqa: E402  Day 92 的工程——只取不改（untiled 基线/缓存回放）
@@ -76,7 +77,8 @@ from shape_pass import (    # noqa: E402
     reference_matmul, run_pass, trip_count,
 )
 
-# 今天的新算子：真实 MLIR 的 Tiling 分解恰好用 arith.addi 算块内上界。
+# 今天的新算子：真实 MLIR 的 Tiling 分解同样会生成 arith.addi（上游 scf 的
+# parallel-loop-tiling 用它把块内 iv 平移成全局坐标）。
 # 等价于 ConversionTarget::addLegalOp("arith.addi")——注册表登记，不是改文件。
 sp.TARGET_LEGAL.add("arith.addi")
 
@@ -118,7 +120,8 @@ class TilingInterp(Interp):
 
     Day 87~93 的执行器认得 load/store/mulf/addf/scf.for(iter_args)，但没有
     整数加法——而 Tiling 的点循环上界是 %i0 + tile_m，每圈都要现算。真实
-    MLIR 的 Tiling 分解同样会生成 arith.addi；我们在子类里补上它的语义，
+    MLIR 的 Tiling 分解也会生成 arith.addi（把块内 iv 平移成全局坐标等用途）；
+    我们在子类里补上它的语义，
     其余 op 全部走父类（Day 88~90 的探针：访存日志/iv 轨迹/按维越界原样生效）。
     """
 
@@ -284,7 +287,7 @@ class TilingPattern(ConversionPattern):
         ub_k = rewriter.create(
             "arith.addi", operands=[iv0["k"], consts["cTk"].results[0]],
             result_names=["%ub_k"], result_types=["index"],
-            comments=["%ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 同款）"])
+            comments=["%ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 的同位置普遍是 min 裁剪形——Day 95 的正题）"])
         acc_init = zero.results[0] if self.acc_from_zero else cv.results[0]
         init_note = ("错误旋钮 acc_from_zero：初值写成 %zero——每块都从 0 重来，"
                      "前面块的和全部丢失" if self.acc_from_zero else

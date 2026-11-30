@@ -54,7 +54,7 @@ func @main(%a: memref<2x3xf32, strided<[3, 1]>>, %b: memref<3x2xf32, strided<[2,
             // 读 C：上一个 k-块留下的部分和——跨块累加的读端
             // （k0=0 时读到的是清零 nest 铺的 0）
             %ub_k = arith.addi(%k0, %cTk)
-            // %ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 同款）
+            // %ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 的同位置普遍是 min 裁剪形——Day 95 的正题）
             %acc = scf.for %k = %k0 to %ub_k step %c1
                     iter_args(%acc = %cv) -> (f32) {
               %xa = memref.load %a[%i, %k] : memref<2x3xf32, strided<[3, 1]>>
@@ -142,7 +142,7 @@ func @main(%a: memref<2x3xf32, strided<[3, 1]>>, %b: memref<3x2xf32, strided<[2,
             // 读 C：上一个 k-块留下的部分和——跨块累加的读端
             // （k0=0 时读到的是清零 nest 铺的 0）
             %ub_k = arith.addi(%k0, %cTk)
-            // %ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 同款）
+            // %ub_k = %k0 + tile_k——点循环上界每圈现算（真实 MLIR 的同位置普遍是 min 裁剪形——Day 95 的正题）
             %acc = scf.for %k = %k0 to %ub_k step %c1
                     iter_args(%acc = %cv) -> (f32) {
               %xa = memref.load %a[%i, %k] : memref<2x3xf32, strided<[3, 1]>>

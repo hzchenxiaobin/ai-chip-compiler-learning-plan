@@ -8,7 +8,8 @@
         ↓ 闸1  QDQ 清理   —— Day 82 规则表上岗：R04 常量折叠 / R03 幂等尾对
         ↓ 闸2  布局简化   —— Day 64/65：transpose(const) 折叠、互逆对消除、排列合并
         ↓ 闸3  Reshape 合并 —— Day 66：reshape(reshape(x)) → reshape(x)
-             （闸1~3 在不动点循环里反复跑，Day 69 的教训：机会是上一轮创造出来的）
+             （闸1~3 在不动点循环里反复跑：轮内 QDQ 清理在前，R04 折出的
+              新常量当轮就被布局简化消费；循环为顺序排错兜底——Day 69）
         ↓ 闸4  融合 + Cost Model —— Day 50~54 合法性、Day 71~76 收益判断
         ↓ 终验  两层口径：位等价（优化不得引入任何数值变化，容差=0）
                     ＋ FP64 golden（Day 79 工具 + Day 78 误差账本 atol）
@@ -657,7 +658,9 @@ def pass_transpose_merge(g: Graph, audit: list, tag: str) -> None:
 # 闸3：Reshape 合并（Day 66）
 # ============================================================
 
-def pass_reshape_merge(g: Graph, audit: list, tag: str) -> None:
+def pass_reshape_merge(g: Graph, audit: list, tag: str,
+                       reported: set | None = None) -> None:
+    reported = reported if reported is not None else set()
     while True:
         acted = False
         for op in list(g.ops):
@@ -668,8 +671,11 @@ def pass_reshape_merge(g: Graph, audit: list, tag: str) -> None:
             if r1 is None or r1.kind != "reshape":
                 continue
             if g.use_counts().get(r1.name, 0) > 1:
-                audit.append(f"[{tag}] 拒绝合并 reshape 链：中间结果 {r1.name} "
-                             f"还有别的使用者（Day 66 的边界）")
+                key = ("reshape-keep", op.name)
+                if key not in reported:   # 拒绝类条目只记一次，否则循环永远不收敛
+                    reported.add(key)
+                    audit.append(f"[{tag}] 拒绝合并 reshape 链：中间结果 {r1.name} "
+                                 f"还有别的使用者（Day 66 的边界）")
                 continue
             new = Op(kind="reshape", inputs=[r1.inputs[0]], name=g._fresh(),
                      new_shape=op.new_shape)
@@ -685,12 +691,13 @@ def pass_reshape_merge(g: Graph, audit: list, tag: str) -> None:
 
 
 # ============================================================
-# 不动点清理循环（Day 69 的教训：上一轮的改写会创造下一轮的机会）
+# 不动点清理循环（Day 69 的教训：改写创造新机会——轮内 QDQ 清理在前，
+# 折出的新常量当轮就被布局简化消费；循环跑到一整轮无改写，为顺序错误兜底）
 # ============================================================
 
 def run_cleanup(g: Graph, max_rounds: int = 8):
     audit: list[str] = []
-    reported: set = set()          # 登记/报警类条目只记一次，避免空转刷屏
+    reported: set = set()          # 登记/报警/拒绝类条目只记一次，避免空转刷屏
     rounds = 0
     for r in range(1, max_rounds + 1):
         before = len(g.ops)
@@ -698,7 +705,7 @@ def run_cleanup(g: Graph, max_rounds: int = 8):
         pass_qdq_cleanup(g, audit, f"第{r}轮·QDQ清理", reported)
         pass_const_layout_fold(g, audit, f"第{r}轮·布局简化")
         pass_transpose_merge(g, audit, f"第{r}轮·布局简化")
-        pass_reshape_merge(g, audit, f"第{r}轮·Reshape合并")
+        pass_reshape_merge(g, audit, f"第{r}轮·Reshape合并", reported)
         rounds = r
         if len(g.ops) == before and len(audit) == n_audit:
             break
@@ -820,7 +827,7 @@ def optimize(g: Graph, machine: Machine | None = None) -> dict:
 # ============================================================
 
 # scale 全部取 2 的幂：除法精确 → fp32/fp64 的 round 落在同一格（见 6.4）
-W_SCALE = 2.0 ** -7            # 1/128，覆盖 max|W| = 0.75（0.75/127 ≈ 0.0059）
+W_SCALE = 2.0 ** -7            # 1/128，覆盖 max|W| = 0.7（0.7/127 ≈ 0.0055）
 A_SCALE = 2.0 ** -3            # 1/8，覆盖激活上限（码 ≤ 127×1/8 由数据保证）
 
 X_FLAT = [1.5, -0.5, 2.0, 0.0, -1.0, 0.5, 0.25, 1.25, -0.75, 0.75, 2.0, -1.5,
@@ -1181,7 +1188,7 @@ def exp2_verify(res: dict) -> None:
         print(f"    批{b + 1}: 位等价={ok}，golden max|diff|={m_abs:.3g}，"
               f"最坏容差占用比={m_ratio:.3f}，max ULP={m_ulp}")
     print(f"  汇总：3×10000 位等价={all_eq}；golden 最坏 |diff|={worst_abs:.3g}，"
-          f"最坏容差占用比={worst_ratio_:.3f}（<1 即通过，离门槛还有十倍余量）")
+          f"最坏容差占用比={worst_ratio_:.3f}（<1 即通过，离门槛还有约 30 倍余量）")
 
 
 def exp3_cost() -> None:

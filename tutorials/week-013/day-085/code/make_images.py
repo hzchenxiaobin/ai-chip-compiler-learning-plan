@@ -227,16 +227,16 @@ def img2() -> str:
     b += mtext(396, 158, ["工作列表：发现非法 op → 查 Pattern → 改写 →", "再扫一遍，直到没有非法 op（或失败）"], 12.5, INK)
     b += srect(396, 184, 180, 44, fill="white", stroke=BLUE, sw=2.0)
     b += text(406, 202, "full 模式", 13, BLUE)
-    b += text(406, 220, "剩 1 个非法 → 整体失败", 11.5, INK)
+    b += text(406, 220, "全部合法化，否则失败", 11.5, INK)
     b += srect(590, 184, 176, 44, fill="white", stroke=BLUE, sw=2.0)
     b += text(600, 202, "partial 模式", 13, BLUE)
-    b += text(600, 220, "允许残留给后续 Pass", 11.5, INK)
-    b += mtext(396, 252, ["实测：主图 3 op → 14 op，全绿；", "mini.conv（无 Pattern）full 失败 / partial 残留"], 12, GREEN)
+    b += text(600, 220, "只容忍 unknown 残留", 11.5, INK)
+    b += mtext(396, 252, ["实测：主图 3 op → 14 op 全绿；mini.conv（无 Pattern）", "标非法 → full/partial 都失败；豁免成 unknown 才可 partial 残留"], 12, GREEN)
 
     # ConversionTarget 清单
     b += srect(380, 300, 400, 150, fill="white", stroke=GREEN, sw=2.6)
     b += text(396, 326, "ConversionTarget：合法性清单", 15, INK)
-    b += mtext(396, 352, ["合法（终图允许出现）：", "  func · memref.alloc/fill/load/store", "  scf.for/yield · arith.constant/mulf/addf", "  bufferization.to_tensor/to_memref"], 12, INK)
+    b += mtext(396, 352, ["合法（终图允许出现）：", "  func · memref.alloc/load/store", "  scf.for/yield · arith.constant/mulf/addf", "  bufferization.to_tensor/to_memref"], 12, INK)
     b += text(396, 436, "清单 = 「降级完成」的定义，验收就看它", 12.5, GREEN)
 
     # TypeConverter
@@ -273,7 +273,7 @@ def img2() -> str:
     # 底部：失败模式真实输出
     b += srect(40, 640, 1120, 104, fill="white", stroke=RED, sw=2.2)
     b += text(58, 668, "失败模式也是设计（真实输出）：", 14.5, RED)
-    b += mtext(58, 692, ["含 mini.conv 的变体（还没写规则）：full 模式 → 整体失败：", "  无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（模式=full，整体失败）", "partial 模式 → 成功但显式残留 ['mini.conv']，交给后续 Pass——失败要大声，不能悄悄吞掉。"], 12.5, INK)
+    b += mtext(58, 692, ["含 mini.conv 的变体（无 Pattern，mini 方言标非法）：full 与 partial 都整体失败：", "  无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=full，整体失败）", "partial 真正容忍的是 unknown op（未标非法）——想留给后续 Pass，先豁免非法标记再用 partial。"], 12.5, INK)
     return svg_doc(W, H, b)
 
 
@@ -315,7 +315,7 @@ def img3() -> str:
     # 便签 2：索引任务
     b += srect(424, 418, 380, 178, fill=L_ORANGE, stroke=ORANGE, sw=2.4)
     b += text(440, 446, "② 索引任务（地址＋边界）", 14.5, INK)
-    b += mtext(440, 472, ["A[i,k]: addr = 6·i + 1·k   i∈[0,4) ← A.shape[0]", "B[k,j]: addr = 3·k + 1·j   j∈[0,3) ← B.shape[1]", "C[i,j]: addr = 3·i + 1·j   k∈[0,6) ← 内维契约", "探针 (i=3,j=2,k=5): addr = 23 / 17 / 11", "vs numpy ravel_multi_index 全部 ✓"], 11.8, INK, lh=17.5)
+    b += mtext(440, 472, ["A[i,k]: addr = 6·i + 1·k   i∈[0,4), k∈[0,6)", "B[k,j]: addr = 3·k + 1·j   j∈[0,3), k∈[0,6)", "C[i,j]: addr = 3·i + 1·j   只用 i,j——k 不进 C 地址", "k 是归约循环: k∈[0,6) ← 内维契约 A.shape[1]==B.shape[0]", "探针 (i=3,j=2,k=5): 23 / 17 / 11 = ravel_multi_index ✓"], 11.8, INK, lh=17.5)
 
     # 便签 3：初始化任务
     b += srect(828, 418, 372, 178, fill=L_GREEN, stroke=GREEN, sw=2.4)
@@ -325,7 +325,7 @@ def img3() -> str:
     # 底部：设计备注
     b += srect(40, 626, 1160, 150, fill="white", stroke=SOFT, sw=2.0, dash="7 5")
     b += text(58, 654, "两条设计备注（衔接前后的天）", 14.5, SOFT)
-    b += mtext(58, 680, ["1. Day 83 终图剩下的 reshape((24,)→(4,6)) 在 Lowering 里免费：24 元素连续存储，重排只是", "   strides=[6,1] 的元信息改写，零搬运（Day 84 补讲 1 的 shares_memory=True 已证明）→ 选做挑战。", "2. Day 86 把 S2 从「规则表」变成真正的 ConversionPattern 骨架（ConversionPatternRewriter 的", "   原子提交、失败处理）——上面三张清单就是那天的填空题：类型/索引/初始化各就各位。"], 12.5, INK, lh=22)
+    b += mtext(58, 680, ["1. Day 83 终图剩下的 reshape(2,12→4,6) 在 Lowering 里免费：24 元素连续存储（输入 (2,12)），", "   重排只是 strides=[6,1] 的元信息改写，零搬运（Day 84 补讲 1 的 shares_memory=True 已证明）→ 选做挑战。", "2. Day 86 把 S2 从「规则表」变成真正的 ConversionPattern 骨架（ConversionPatternRewriter 的", "   原子提交、失败处理）——上面三张清单就是那天的填空题：类型/索引/初始化各就各位。"], 12.5, INK, lh=22)
     return svg_doc(W, H, b)
 
 
@@ -349,8 +349,8 @@ def img4() -> str:
     for t, m1, d1, d2, lc, lf, mark in cards:
         b += srect(40, y, 560, 96, fill=lf, stroke=lc, sw=2.4)
         b += text(58, y + 28, t, 14.5, INK)
-        for ln in m1:
-            b += text(58, y + 50, ln, 11.8, SOFT)
+        for k, ln in enumerate(m1):
+            b += text(58, y + 50 + k * 15, ln, 11.8, SOFT)
         b += text(58, y + 76, d1, 13, lc)
         b += text(300, y + 76, d2, 12, SOFT)
         b += text(566, y + 44, mark, 30, lc, "middle")
@@ -388,7 +388,7 @@ def img4() -> str:
         ("TP1 类型完整性", "strides vs 行主序计算值"),
         ("TP2 索引探针", "addr vs ravel_multi_index"),
         ("TP3 输出初始化", "三策略 vs 同序参考"),
-        ("TP4 合法性收敛", "full/partial 两种模式"),
+        ("TP4 合法性收敛", "标非法/unknown × 两种模式"),
         ("TP5 边界缝合", "to_tensor 物化钩子"),
         ("TP6 执行等价", "循环 IR vs 同序参考"),
     ]

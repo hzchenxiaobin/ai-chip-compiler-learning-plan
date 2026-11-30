@@ -27,14 +27,14 @@ Day 87 输出初始化·检查测试报告（真实运行）
 [PASS] IT4 动态维度保守路径
   A(?x6) @ B(6x3)（M 动态），full 模式：按预期失败
   签名转换后：%a : memref<?x6xf32, strided<[6, 1]>>（strides 仍可知）——类型转换不拒绝动态，拒绝发生在 Pattern 的 match
-  拒绝原因（只在 --debug 调试树）：动态维度（A('?', 6) @ B(6, 3)）：alloc 类型与循环边界无法编译期确定…保守路径，宁拒不猜（True）
+  拒绝原因（stdout 只给这句截断版；完整逐 op 文本在调试树，即 outputs/debug-log.txt）：动态维度（A('?', 6) @ B(6, 3)）：alloc 类型与循环边界无法编译期确定…保守路径，宁拒不猜（True）
   N 动态（A(4x6) @ B(6x?)），partial 模式：成功，显式残留 ['mini.matmul']（交给后续 Pass——动态版 Pattern 走 memref.dim ＋动态 alloc）
   保守路径的意义：宁可拒绝（图保持原样），也不生成边界靠猜的错误代码——「不生成错代码」优先于「生成代码」
 
 [PASS] IT5 事务性回归
   [HalfDone(benefit=2，先 create alloc＋%zero 再拒绝) → 回滚] ＋ [Init(benefit=1) → 接手]：成功，终图与只用 Init 的结果逐字相同：True
   只注册 HalfDone：full 失败，失败后 op 序列 = ['func.func', 'mini.matmul', 'func.return']（与转换前相同：True），半成品（alloc/%zero/循环）残留 = 无
-  —— 填了第一块肉之后，Day 86 的事务性承诺依然成立：失败不留痕
+  —— 填了第一块肉之后，Day 86 的事务性承诺依然成立：Pattern 级回滚不留痕（半成品 op 不残留；驱动器的签名转换在合法化前已生效、失败后不回滚，所以「与转换前相同」只对 op 序列成立）
 
 —— 检查测试 5/5 PASS ——
 

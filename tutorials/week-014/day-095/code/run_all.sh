@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run_all.sh —— 第 95 天：一键复现全部实验并记录真实输出
 # 用法：  bash run_all.sh
-# 产出：  outputs/ 下 6 份记录（策略表、suite、三个错误复现、IR 检查）
+# 产出：  outputs/ 下 9 份记录（策略表、整除对照、suite、三个错误复现、IR 检查、上游 tiling 两份）
 
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -10,22 +10,22 @@ MLIR_OPT="${MLIR_OPT:-/usr/lib/llvm-18/bin/mlir-opt}"
 
 mkdir -p "$OUT"
 
-echo "== [1/6] 编译 tiled_matmul =="
+echo "== [1/7] 编译 tiled_matmul =="
 g++ -O2 -std=c++17 -Wall -Wextra -o "$HERE/tiled_matmul" "$HERE/tiled_matmul.cpp" || exit 1
 
-echo "== [2/6] 主例：5x7x3, tile 2x4x2, 三种策略 =="
+echo "== [2/7] 主例：5x7x3, tile 2x4x2, 三种策略 =="
 "$HERE/tiled_matmul" 5 7 3 2 4 2 --all | tee "$OUT/strategy-table.txt"
 
 echo
-echo "== [3/6] 非整除/边界 shape 套件 =="
+echo "== [3/7] 非整除/边界 shape 套件 =="
 "$HERE/tiled_matmul" 5 7 3 2 4 2 --suite | tee "$OUT/shape-suite.txt"
 
 echo
-echo "== [4/6] 对照实验：完全整除 6x8x4 =="
+echo "== [4/7] 对照实验：完全整除 6x8x4 =="
 "$HERE/tiled_matmul" 6 8 4 2 4 2 --all | tee "$OUT/strategy-table-divisible.txt"
 
 echo
-echo "== [5/6] 三个错误复现 =="
+echo "== [5/7] 三个错误复现 =="
 for m in danger clamp-store off-by-one; do
   "$HERE/tiled_matmul" 5 7 3 2 4 2 --mode "$m" | tee "$OUT/err-$m.txt"
   echo

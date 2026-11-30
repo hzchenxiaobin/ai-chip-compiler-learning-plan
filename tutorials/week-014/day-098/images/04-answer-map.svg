@@ -110,5 +110,5 @@
   <!-- 底部备忘卡 -->
   <path class="box" d="M 62,442 Q 480,438 898,443 Q 900,464 898,486 Q 480,491 64,486 Q 60,464 62,442 Z" fill="#93C6A0" fill-opacity="0.24"/>
   <text x="480" y="462" text-anchor="middle" class="memo" font-weight="bold">背下来的话（6.2 节）：大 Tile 拿流量和开销换容量和尾巴；shape 一换，天平两边的砝码全换了</text>
-  <text x="480" y="482" text-anchor="middle" class="memo">——最优 Tile 是 shape 的函数，不是常数；区间 = 跨进程相位波动（tailcost 三连跑实测单格最多 −13%）</text>
+  <text x="480" y="482" text-anchor="middle" class="memo">——最优 Tile 是 shape 的函数，不是常数；区间 = 跨进程相位波动（tailcost 三连跑实测单格最多漂 23.5%）</text>
 </svg>

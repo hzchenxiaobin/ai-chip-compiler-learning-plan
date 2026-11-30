@@ -48,7 +48,7 @@
     <text x="212" y="152" class="note">每 8 行绕回同一组（32 × 8 = 256）</text>
     <text x="330" y="178" class="note">…行 16、行 24 也全挤回这 32 个组</text>
   </g>
-  <text x="40" y="224" class="conc">▸ 64 行的 C tile 挤进 32 个组：每组要住 8 行 × 4 线 = 32 条线，却只有 4 路 → 被挤出去的就是<b>冲突缺失</b></text>
+  <text x="40" y="224" class="conc">▸ 64 行 × 4 线 = 256 条线挤进 32 个组：每组 8 条（相差 8 的行才真正同组），加上同族的 B tile 每组 16 条，都超过 4 路 → 被挤出去的就是<b>冲突缺失</b></text>
 
   <!-- B: 2064B -->
   <text x="40" y="258" class="plab">B. 行距 2064B = 32.25 行（516 列 × 4B，16B 对齐）</text>
@@ -71,7 +71,7 @@
     <text x="757" y="284" text-anchor="middle" class="cell">行 7</text><text x="757" y="299" text-anchor="middle" class="cset">组 225¾</text>
 
     <path class="box" d="M 162,328 Q 198,325 232,329 Q 234,345 232,362 Q 198,365 164,362 Q 160,345 162,328 Z" fill="#93C6A0" fill-opacity="0.28"/>
-    <text x="197" y="342" text-anchor="middle" class="cell">行 8</text><text x="197" y="357" text-anchor="middle" class="cset">组 2¼</text>
+    <text x="197" y="342" text-anchor="middle" class="cell">行 8</text><text x="197" y="357" text-anchor="middle" class="cset">组 2</text>
     <text x="250" y="348" class="note">不再回到 0！组号错位累进（258 mod 256），行与行错开落组</text>
   </g>
   <text x="40" y="392" class="conc">▸ 撞组周期被打破，且 2064 是 16 的倍数 → NEON 128-bit 装载仍对齐：<b>516³ 白捡的行距红利</b></text>

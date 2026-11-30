@@ -23,7 +23,7 @@ assert sorted(order) == ["i", "j", "k"], f"order 必须是 i/j/k 的排列，拿
 
 类比：这就像点菜。冲着后厨喊"少盐少辣"是裸参数——后厨可能听错、可能漏记、也可能根本不做这道菜；菜单点单是配置——辣度一栏写着"微辣（默认）／中辣／重辣"，点单员会拒绝"辣度=超辣"（不认识的取值）、会把你点的每道菜记全（缺省补默认）、更不会把你点的菜静默划掉（点了不做的菜会明确告诉你"这道今天没有"）。对应到技术上是：`LoopOptions` 把"怎么循环"写成一份**可以逐项核对的数据**——字段有类型和合法值（菜单的选项栏）、有默认值（微辣是默认）、有校验（点单员）、有消费方标注（这道菜归哪个灶）。类比的边界：餐厅菜单不会因为客人不同而变，而编译配置是**按次生成、随流水线传递的对象**——它的"点单员"（四道门）不是人，是生成器之前的一套确定性检查。
 
-真实编译器里这是标准形态：LLVM 的 `-O2`、GCC 的 `-march=`、MLIR 的 `--pass-options='...'`（每个 Pass 用 `OptionValue` 声明自己的旗子，`mlir-opt` 负责解析与拒绝未知旗子）——**优化选择是配置数据，不是写死在代码里的常量**。今天我们在自己的仿真工程里做同构的最小版本。
+真实编译器里这是标准形态：LLVM 的 `-O2`、GCC 的 `-march=`、MLIR 给 Pass 传选项的两种写法——文本管线 `mlir-opt foo.mlir -pass-pipeline='builtin.module(...convert-func-to-llvm{use-bare-ptr-memref-call-conv=1})'`，或对单个已注册 Pass 直接给旗子 `mlir-opt foo.mlir -convert-func-to-llvm='use-bare-ptr-memref-call-conv=1'`（每个 Pass 在自己的类里用 `Option<>`／`ListOption<>` 声明旗子；管线里的 Pass 名或旗子名不认识，解析时当场报错）——**优化选择是配置数据，不是写死在代码里的常量**。今天我们在自己的仿真工程里做同构的最小版本。
 
 贯穿全文的例子还是那份 `mini.matmul`：`A(2,3) @ B(3,2) → C(2,2)`（种子 93）。同一份语义，改一个配置字段的值就是另一份 IR：
 
@@ -63,7 +63,7 @@ class LoopOptions:
     unroll: int = 1                                  # 展开因子；1 = 不展开
 ```
 
-三个默认值合起来是同一句话：**「什么都不做」**。这是默认值的第一设计原则——空配置跑出来的行为必须与 Day 89~92 完全一致（LO4c 用 op 序列逐项验证过）。第二原则是**字段类型全部不可变**（`tuple`／`None`／`int`）：Python 的可变默认值（如空列表）会 notorious 地在多个实例间共享，配置对象绝不能踩这个坑。
+三个默认值合起来是同一句话：**「什么都不做」**。这是默认值的第一设计原则——空配置跑出来的行为必须与 Day 89~92 完全一致（LO4c 用 op 序列逐项验证过）。第二原则是**字段类型全部不可变**（`tuple`／`None`／`int`）。可变默认值的坑要分两层说：函数／方法的默认值（如空列表）确实会 notorious 地在多次调用间共享；而 dataclass 自 Python 3.7 起更进一步——**类定义时**就直接拒绝可变默认值（`ValueError: mutable default ... use default_factory`），这一层轮不到我们踩。字段不可变的真正理由在另一处：`frozen` 只禁止给字段**重新赋值**，拦不住对可变字段的原地修改——类型全用 `tuple` 才从根上堵死，顺带让配置可哈希、可放进 dict 当键。
 
 一个最小例子（可以直接在 `code/` 目录下试）：
 
@@ -88,7 +88,7 @@ LoopOptions(order=('i', 'k', 'j'), tile=None, unroll=1)
 | ③形状门 | `validate_for_shape(m,k,n)` | 块比维度大（error）、不整除（warn）、动态 Shape（info） | 分级 findings |
 | ④消费门 | `consume_guard()` | **校验通过但今天的 lowering 不消费**（`tile`／`unroll`） | `OptionsNotConsumedError` |
 
-两个入口（构造器 `LoopOptions(...)` 与解析层 `parse()`／`from_dict()`）**共用同一段 `__post_init__` 校验**——不存在"字符串入口查得松"的旁路。真实编译器同样如此：`mlir-opt` 解析 `--pass-options` 与 Pass 构造用同一套 `OptionValue` 校验。
+两个入口（构造器 `LoopOptions(...)` 与解析层 `parse()`／`from_dict()`）**共用同一段 `__post_init__` 校验**——不存在"字符串入口查得松"的旁路。真实编译器同样如此：MLIR 的 Pass 选项"在构造 Pass 时逐实例解析"（官方文档原话："These options are parsed at pass construction time independently for each instance of the pass"），`-pass-pipeline='...{key=value}'` 文本入口与单个 Pass 的旗子入口走的都是同一份 `Option<>` 声明与校验。
 
 类比③④道门的分工：形状门像**上车前的安检**（行李超尺寸 = error 当场拦下；带了液体 = warn 提示要托运）；消费门像**检票口**（票是真的，但这趟车今天不发——明确告诉你哪天发车，而不是撕了票装没事）。类比的边界：安检和检票是人，会变通；这两道门是确定性代码，同一输入永远同一结论。
 
@@ -103,7 +103,7 @@ LoopOptions(order=('i', 'k', 'j'), tile=None, unroll=1)
 ''
 ```
 
-它要满足**往返性质**：`parse(to_config_string(o)) == o`（LO1c 验证）。这就是真实编译器"无 flag = 默认行为"的形式化：空配置串 `parse('')` 与 `LoopOptions()` 是同一个对象。而 `describe()` 是给**人**看的台账——编译器开跑前打印自己的配置，每个字段标注（默认值）或（显式设置）：审计时能分清"用户要的"和"程序默认的"。
+它要满足**往返性质**：`parse(to_config_string(o)) == o`（LO1c 验证）。这就是真实编译器"无 flag = 默认行为"的形式化：空配置串 `parse('')` 与 `LoopOptions()` 是两份**相等**的配置——`==` 成立（LO3b 验证的正是它），`is` 不成立（`parse` 每次都新建实例）；值相等就够了，"无 flag"要的本来就是行为相同，不是同一个对象。而 `describe()` 是给**人**看的台账——编译器开跑前打印自己的配置，每个字段标注（默认值）或（显式设置）：审计时能分清"用户要的"和"程序默认的"。
 
 ![默认值语义与最小规范形：省略 ≠ 显式平凡；parse 往返等价](images/05-default-semantics.svg)
 
@@ -129,13 +129,14 @@ LoopOptions(order=('i', 'k', 'j'), tile=None, unroll=1)
 
 ### 5.1 准备文件
 
-今天的目录结构（`loop_options.py` 是唯一新文件，其余是引用与产出）：
+今天的目录结构（新文件是 `loop_options.py` 和 `make_images.py`，其余是引用与产出）：
 
 ```text
 tutorials/week-014/day-093/
 ├── README.md                      # 本教程
 ├── code/
 │   ├── loop_options.py            # 今天的主角：LoopOptions + 四道门 + LO0~LO6（874 行）
+│   ├── make_images.py             # 生成 images/ 下 01~04 四张 SVG（05 为单独绘制的手工稿）
 │   └── outputs/                   # 真实运行产出（下文引用的表格都在这里）
 │       ├── options-table.txt      # 配置结构表（计划点名的交付物）
 │       ├── validate-battery.txt   # 17 个坏输入的真实报错
@@ -236,12 +237,12 @@ def consume_guard(self):
 ✗ 拒绝：order='ikm'：不认识 m  →  order 里出现不认识的循环变量 'm'（合法：i、j、k）
 ✗ 拒绝：tile=(True,2,2)：bool 冒充 int  →  tile_m 必须是正整数，拿到 True（bool）
 ✗ 拒绝：parse('foo=1')：未知键  →  不认识的配置项「foo」（合法键：order / tile / unroll）——拒绝猜测
-✗ 拒绝：parse('order=ikj,order=kij')：同一键两次  →  以哪个为准？拒绝猜测
+✗ 拒绝：parse('order=ikj,order=kij')：同一键两次  →  配置项「order」出现两次：'ikj' 和 'kij'——以哪个为准？拒绝猜测
 ```
 
 ![校验电池实测：17 个坏输入全被拒；好输入各有归宿](images/03-validation-gates.svg)
 
-**图 4**：左列是 17 个坏输入的真实归宿，按三组着色——类型门 6 例（序列／float／bool／分量数……）、取值门 5 例（未知变量／重复／非正……）、解析层 6 例（未知键／键重复／缺 `=`／坏值）；右列是"好输入各有归宿"：全默认、显式平凡、平凡块放行、动态跳过。这张图想说明的不是"17 这个数字"，而是**每一类坏输入都有专门为它设计的报错**——报错文本里带定位片段（哪个分量、合法值是什么、拿到的是什么），而不是一句"不是排列"。
+**图 4**：左列摘录 17 个坏输入中 8 例的真实报错——全部 17 例按门归属分三组：类型门 4 例（序列／float／bool……）、取值门 7 例（未知变量／重复／非正／分量数……）、解析层 6 例（未知键／键重复／缺 `=`／坏值）；右列是"好输入各有归宿"：全默认、合法 order 端到端、形状门全绿或 warn 后停在④门、平凡块放行并附注。这张图想说明的不是"17 这个数字"，而是**每一类坏输入都有专门为它设计的报错**——报错文本里带定位片段（哪个分量、合法值是什么、拿到的是什么），而不是一句"不是排列"。
 
 ### 5.4 修改一个参数再观察：配置是数据的直接证据
 
@@ -249,16 +250,33 @@ def consume_guard(self):
 
 ```text
 $ python3 loop_options.py --show "order=ikj,tile=2x2x3"
+配置串：'order=ikj,tile=2x2x3'
 LoopOptions（第 93 天 · 循环生成配置）
   order  = i-k-j（外→内；显式设置）
   tile   = 2x2x3（块尺寸 tile_m×tile_n×tile_k；显式设置）
   unroll = 1（展开因子；默认值）
+  最小规范形：order=i-k-j,tile=2x2x3
+
 形状感知校验（A(2,3)@B(3,2)，第③道门）：
   [ok] tile_m=2 整除 M=2：整除场景，Day 94 的首选测试点
+  [ok] tile_n=2 整除 N=2：整除场景，Day 94 的首选测试点
   [ok] tile_k=3 整除 K=3：整除场景，Day 94 的首选测试点
+
 ✗ tile=2x2x3 通过了校验（第①~③道门），但 Tiling 的 lowering 是 Day 94 的内容——今天拒绝运行，绝不静默忽略
 
 $ python3 loop_options.py --show "tile=1x1x1"
+配置串：'tile=1x1x1'
+LoopOptions（第 93 天 · 循环生成配置）
+  order  = i-j-k（外→内；默认值）
+  tile   = 1x1x1（块尺寸 tile_m×tile_n×tile_k；显式设置）
+  unroll = 1（展开因子；默认值）
+  最小规范形：tile=1x1x1
+
+形状感知校验（A(2,3)@B(3,2)，第③道门）：
+  [ok] tile_m=1 整除 M=2：整除场景，Day 94 的首选测试点
+  [ok] tile_n=1 整除 N=2：整除场景，Day 94 的首选测试点
+  [ok] tile_k=1 整除 K=3：整除场景，Day 94 的首选测试点
+
 ✓ 端到端（A(2,3)@B(3,2)，种子 93）：18 op；C 流量 0L+4S；与同序参考位等价 = True
   附注：tile=1x1x1 是平凡块（数学上等于不分块）：按「不启用」处理
 ```
@@ -332,3 +350,5 @@ $ python3 loop_options.py --show "tile=1x1x1"
 明天（Day 94）实现基础 Tiling：`TilingPattern` 出生后，④道门对 `tile` 字段放行——`tile=2x2x3` 这份今天被拒绝的配置将真正驱动三维循环分块；今天的形状门 findings（"整除场景，Day 94 的首选测试点"）就是明天的测试清单。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

@@ -235,7 +235,7 @@ def img2() -> str:
          ["%zero = 0.0（SSA 常量）", "iter_args(%acc = %zero)", "C：零读 · 零 fill · 每元素只写 1 次"],
          "未初始化读 0 次 · 位等价 · ＋0 B"),
         ("方案 A（fill）", BLUE, L_BLUE,
-         ["memref.fill %zero, %c（12 格写 0）", "初值 = load C[i,j]（读 fill 过的 0）", "C：1 fill · 1 读 · 1 写"],
+         ["linalg.fill ins(%zero) outs(%c)（12 格写 0）", "初值 = load C[i,j]（读 fill 过的 0）", "C：1 fill · 1 读 · 1 写"],
          "未初始化读 0 次 · 位等价 · ＋96 B"),
         ("什么都不做", RED, L_RED,
          ["没有 fill，也没有 %zero", "初值 = load C[i,j]（读垃圾 777…）", "C：未初始化读 ×12 · 结果被污染"],
@@ -313,14 +313,14 @@ def img3() -> str:
     b += mtext(798, 192, ["A(4,6) @ B(6,3)", "边界/类型编译期全知：", "%c4/%c3/%c6 常量＋", "alloc 4x3 定型"], 11, INK, lh=15)
     b += srect(994, 148, 190, 100, fill=L_RED, stroke=RED, sw=2.0)
     b += text(1006, 170, "动态 '?'（保守拒绝）", 12.5, RED)
-    b += mtext(1006, 192, ["A(?x6) @ B(6,3)", "M 编译期未知：alloc 类型", "写不出、%cM 无从产生", "→ 宁拒不猜"], 11, INK, lh=15)
+    b += mtext(1006, 192, ["A(?x6) @ B(6,3)", "M 编译期未知：静态 alloc", "产不出带 ? 的类型，%cM", "也无从产生 → 宁拒不猜"], 11, INK, lh=15)
     b += mtext(786, 276, ["签名转换不拦：tensor<?x6> → memref<?x6, strided<[6,1]>>", "（strides 仍可知）；拦截发生在 Pattern 的 match：", "",
                           "  } -> FAILURE : 动态维度（A('?', 6) @ B(6, 3)）：",
                           "    alloc 类型与循环边界无法编译期确定，本 Pattern",
                           "    只接静态 shape——保守路径，宁拒不猜"], 11, INK, lh=17)
     b += srect(786, 388, 398, 96, fill=L_BLUE, stroke=BLUE, sw=2.0)
-    b += mtext(798, 410, ["full：整体失败（点名 mini.matmul）；partial：显式残留，", "交给后续 Pass。", "真实编译器的分工：动态版 Pattern 用 memref.dim ＋",
-                          "动态 alloc；静态版专走常量快路径——拒绝也是调度手段。"], 11, INK, lh=16)
+    b += mtext(798, 410, ["full：整体失败（点名 mini.matmul）；partial：显式残留，", "交给后续 Pass——partial 容忍的是未标非法（unknown）的 op。",
+                          "真实编译器的分工：动态版 Pattern 用 memref.dim ＋动态", "alloc；静态版专走常量快路径——拒绝也是调度手段。"], 11, INK, lh=16)
 
     # 底部：今天的 IR 关键段
     b += srect(40, 530, 1160, 106, fill=L_GREEN, stroke=GREEN, sw=2.4)
@@ -358,8 +358,8 @@ def img4() -> str:
                          "  }",
                          "  return %c"], 12, INK, "start", 19)
     b += srect(54, 436, 260, 62, fill=L_GREEN, stroke=GREEN, sw=2.0)
-    b += text(66, 456, "今天已填：初始化（2 op）", 12.5, GREEN)
-    b += mtext(66, 474, ["%zero ＋ iter_args 升级", "骨架 10 ＋ 2 = 11 目标 op"], 11, INK, lh=15)
+    b += text(66, 456, "今天已填：初始化（＋1 op）", 12.5, GREEN)
+    b += mtext(66, 474, ["%zero 新增；iter_args/yield 升级", "骨架 10 ＋ 1 = 11 目标 op"], 11, INK, lh=15)
     b += srect(326, 436, 260, 62, fill=L_ORANGE, stroke=ORANGE, sw=2.0)
     b += text(338, 456, "Day 88 待填：访存＋累加（5 op）", 12.5, ORANGE)
     b += mtext(338, 474, ["load×2 ＋ mulf ＋ addf ＋ store", "11 ＋ 5 = 16 目标 op 收官"], 11, INK, lh=15)
@@ -371,8 +371,8 @@ def img4() -> str:
         ("IT1 初始化结构", "13 op；%zero 就位；iter_args(%acc=%zero)->(f32)；yield %zero"),
         ("IT2 占位语义", "解释执行：%acc 终值 0.0；C 零访问；未初始化读 0 次"),
         ("IT3 三策略内存语义", "B/A 位等价＋0 次垃圾读；none 12 次垃圾读＋误差 8.5e+02"),
-        ("IT4 动态保守路径", "A(?x6)：full 失败、原因进调试树；partial 显式残留"),
-        ("IT5 事务性回归", "回滚后终图与只用 Init 逐字相同；失败后 IR 与转换前一致"),
+        ("IT4 动态保守路径", "A(?x6)：full 失败；原因全文在调试树（stdout 只给截断版）；partial 残留"),
+        ("IT5 事务性回归", "Pattern 级回滚后终图与只用 Init 逐字相同；失败后 op 序列不变"),
     ]
     y = 132
     for t, m in dts:

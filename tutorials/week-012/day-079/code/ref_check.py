@@ -61,7 +61,8 @@ def quantize(x, dtype_name):
 def _monotone_uint(x, dtype_name):
     """IEEE 浮点位模式 -> 全体可表示数上的单调无符号整数编号。
 
-    规则（Goldberg 的经典折叠）：把位模式按无符号整数 u 读出（共 n 位），
+    规则（浮点数比较文献中的经典折叠技巧，可参见 Bruce Dawson
+    《Comparing Floating Point Numbers, 2012 Edition》一文）：把位模式按无符号整数 u 读出（共 n 位），
         符号位为 0（正数）: m = u + 2^(n-1)
         符号位为 1（负数）: m = 2^n - u   （用 (~u & mask) + 1 环绕计算）
     折叠后 m 随浮点值严格递增，两数的 ULP 距离 = |m(a) - m(b)|。
@@ -261,7 +262,7 @@ def exp4_near_zero():
     print("=" * 74)
     print("实验 4：近零残差 —— 相对误差爆炸，atol 兜底")
     print("-" * 74)
-    # 两个接近的大数相减，FP64 精确得到 1.0000000116860974e-07
+    # 两个接近的大数相减，math.fsum 精确求和得到 9.999999994736442e-08
     des = math.fsum([1.0000000, -0.9999999])
     act = np.float32(np.float32(1.0000000) - np.float32(0.9999999))
     print(f"  golden (fsum, FP64) = {des!r}")
@@ -272,7 +273,7 @@ def exp4_near_zero():
     print(f"  abs = {diff:.3e}   rel = {rel:.3e}   ulp = {ulp} 格")
     print(f"  纯 rtol 检查（1e-5）: {'PASS' if rel <= 1e-5 else 'FAIL'}  <- 相对误差 19%，误报")
     print(f"  纯 atol 检查（1e-6）: {'PASS' if diff <= 1e-6 else 'FAIL'}  <- 差 1.9e-8，物理上确实小")
-    print(f"  组合公式 atol+rtol*|d| = 1e-6 + 1e-13: "
+    print(f"  组合公式 atol+rtol*|d| = 1e-6 + 1e-12: "
           f"{'PASS' if diff <= 1e-6 + 1e-5 * abs(des) else 'FAIL'}  <- atol 兜住了近零")
     print(f"  ULP（阈值 4）: {'PASS' if ulp <= 4 else 'FAIL'}  <- 近零区刻度极细，数格子失去意义")
     print(f"  教训：可能接近 0 的结果（残差/差分），要靠 atol 兜底，别单用 rtol。")

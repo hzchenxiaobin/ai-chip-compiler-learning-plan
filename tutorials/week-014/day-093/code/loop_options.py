@@ -55,8 +55,8 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))  # Day 90 在第 13 周
 
 import order_pass as od   # noqa: E402  Day 92 工程——只取不改（LoopOrderPattern 的家）
 import shape_pass as sp   # noqa: E402  Day 90 工程——只取不改（IR 内核/执行器/EXPECTED_BODY）
@@ -499,7 +499,7 @@ def lo2_battery():
     print("\n—— LO2 参数校验电池：17 个坏输入逐个被拒（fail-closed） ——")
     ok, lines = run_battery(verbose=False)
     check("LO2 17 个坏输入全部被 OptionsValidationError 拒绝（报错含定位片段）", ok,
-          "类型门 6 例（序列/float/bool/分量数…）＋取值门 5 例（未知变量/重复/非正…）"
+          "类型门 4 例（序列/float/bool…）＋取值门 7 例（未知变量/重复/非正/分量数…）"
           "＋解析层 6 例（未知键/键重复/缺 =/坏值）；明细见 outputs/validate-battery.txt")
     (OUT / "validate-battery.txt").write_text(
         "\n".join(["LoopOptions 参数校验电池（真实运行）", env_line(), "",

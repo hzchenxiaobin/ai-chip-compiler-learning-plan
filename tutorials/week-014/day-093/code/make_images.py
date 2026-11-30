@@ -10,6 +10,9 @@
     03-validation-gates.svg  校验电池实测：17 个坏输入被拒 vs 好输入的四类归宿
     04-presets-results.svg   端到端实测：6 份配置 6 份 IR、1 个答案 ＋ fail-closed 实录
 
+注：images/05-default-semantics.svg（图 2，默认值语义与最小规范形）为单独
+绘制的手工稿，不在本脚本生成范围内。
+
 风格与 Day 78~92 保持一致：手绘抖动线条、马克笔笔触、米白背景、
 蓝/橙/绿/红四种柔和强调色、简单几何形状。
 图中文字与数字全部来自 loop_options.py 的真实运行结果（LO0~LO6）。
@@ -22,8 +25,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))
-sys.path.insert(0, str(HERE.parent.parent / "day-090" / "code"))
+sys.path.insert(0, str(HERE.parent.parent / "day-092" / "code"))          # week-014 内（第 14 周）
+sys.path.insert(0, str(HERE.parent.parent.parent / "week-013" / "day-090" / "code"))  # Day 90 在第 13 周
 
 import loop_options as lo   # noqa: E402  （真实数据来源）
 
@@ -470,16 +473,18 @@ def fig4():
         return lo.seq_compact(seq).replace("func.func → ", "").replace(" → func.return", "") \
             .replace("memref.", "").replace("arith.", "").replace("scf.", "")
 
-    b += mtext(bx + 16, by2 + 46,
+    b += mtext(bx + 16, by2 + 42,
                ["i-j-k（18 op，空配置）：",
                 *wrap(short_seq(BY["i-j-k"]["seq"]), 66)],
                10, INK, "start", 15)
-    b += mtext(bx + 16, by2 + 92,
+    b += mtext(bx + 16, by2 + 80,
                ["i-k-j（21 op，order=ikj）：",
                 *wrap(short_seq(BY["i-k-j"]["seq"]), 66)],
                10, INK, "start", 15)
-    b += mtext(bx + 16, by2 + 136,
-               ["差别：清零 nest＋3、体内多 1 个 load（读 C）、多 1 个 store（写回 C）。"], 10, SOFT, "start", 14)
+    b += mtext(bx + 16, by2 + 126,
+               ["差别（21−18=+3 守恒）：清零 nest＋3（for×2＋store）；",
+                "体内＋1 load（读 C）、−1 yield（iter_args 没了）；store 数不变。"],
+               10, SOFT, "start", 13.5)
 
     # —— 右下：数字卡片 ——
     by3 = by2 + 166

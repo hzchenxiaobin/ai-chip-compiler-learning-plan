@@ -44,7 +44,7 @@ scf.for %i = %c0 to %c4 step %c1 {
 
 把今天的路线压缩成五步（细节在 §3、§4 展开）：
 
-1. **接单**：驱动器先序遍历 IR（op 先于它 region 里的 op），撞见非法的 `mini.matmul`，按 benefit 从高到低找 Pattern 试；
+1. **接单**：驱动器先序遍历 IR（op 先于它 region 里的 op），撞见非法的 `mini.matmul`，按 benefit 从高到低找 Pattern 试（真实驱动器在试 Pattern 之前还会先试 Fold，fold 成功即视为合法化；本仿真没实现 fold）；
 2. **匹配**：Pattern 从 adaptor 里读操作数——已经是签名转换后的 `%a`/`%b`（memref），shape、内维契约都在类型里，不满足就 `notifyMatchFailure` 拒绝；
 3. **改写**：一切修改走 Rewriter 暂存——create 骨架 10 op ＋ `replaceOp`（`%mm` → `%c`）；
 4. **提交**：返回 success → commit：新建 op 顶替 root 位置，替换记账进全局映射；返回 failure → rollback，一笔勾销；
@@ -63,7 +63,7 @@ virtual LogicalResult matchAndRewrite(Operation *op, ArrayRef<Value> operands,
                                       ConversionPatternRewriter &rewriter) const;
 ```
 
-这个 `operands`（便利封装叫 **adaptor**）是**最近一次替换后的值**：配了 TypeConverter 时，这些值的类型就是合法化之后的类型。官方文档还写明一个容易忽略的行为：**如果操作数的类型无法合法化，Pattern 在 `matchAndRewrite` 被调用之前就失败**——你的 hook 根本不会被调，这不是你的锅，是类型表缺项。
+这个 `operands`（便利封装叫 **adaptor**）是**最近一次替换后的值**：配了 TypeConverter 时，这些值的类型就是合法化之后的类型。官方文档还写明一个容易忽略的行为：**如果操作数的类型无法合法化，Pattern 在 `matchAndRewrite` 被调用之前就失败**——你的 hook 根本不会被调，这不是你的锅，是类型表缺项。官方还有一条配套的边界：**adaptor 只保证类型，不保证值身份**——operands 里出现的未必是某次 `replaceOp` 传入的那个值，也可能是驱动器插入的临时 `builtin.unrealized_conversion_cast` 的结果（转换过程中通常又被折叠掉）。所以 Pattern 里别拿值的名字或指针当身份判断；本仿真用对象 id 做映射，恰好把这个坑掩盖了。
 
 **类比的边界**：柜员审单是独立判断，Pattern 的试单由驱动器调度——同一个 `mini.matmul`，驱动器按 benefit 从高到低逐条试，谁先返回成功用谁；你拒绝（notifyMatchFailure）后驱动器会换下一条规则，而不是把单子退给客户。所以 Pattern 写成"宁可拒绝、不要硬翻"是安全的。
 
@@ -73,11 +73,11 @@ virtual LogicalResult matchAndRewrite(Operation *op, ArrayRef<Value> operands,
 
 一句通俗解释：**Rewriter 是唯一合法的修改通道，而且自带会计制度——先记账（暂存），交易成功才结账（commit），撤单一笔勾销（rollback），IR 永远不停在"改了一半"的状态。**
 
-类比：银行转账的"待清算"状态。你发起的转账先挂账——账户余额没动、对方也没收到钱；交易成功（Pattern 返回 success），清算批量执行，所有划款一次生效；交易失败（返回 failure），挂账全部取消，两个账户都当无事发生。对应到技术上是三段式事务：`create`（新建 op）、`replaceOp`（结果替换＋擦除 root）、`eraseOp` 都只写进**暂存区**；commit 时新建 op 顶替 root 的位置、替换记入全局映射；rollback 时暂存丢弃，**失败不留痕**。
+类比：银行转账的"待清算"状态。你发起的转账先挂账——账户余额没动、对方也没收到钱；交易成功（Pattern 返回 success），清算批量执行，所有划款一次生效；交易失败（返回 failure），挂账全部取消，两个账户都当无事发生。对应到技术上是三段式事务：`create`（新建 op）、`replaceOp`（结果替换＋擦除 root）、`eraseOp` 在**本仿真**里都只写进暂存区；commit 时新建 op 顶替 root 的位置、替换记入全局映射；rollback 时暂存丢弃，**失败不留痕**（把 create 也暂存是仿真的简化——真实 MLIR 的 create 是立即插入 IR 的，见下方诚实声明）。
 
-为什么需要这么绕？因为 Pattern 会被反复调用、中途放弃是常态。如果 Pattern 直接改 IR，失败退出后就会留下"建了 alloc 但 matmul 还在"的半成品——下一个 Pattern 看到的就是脏现场。事务性保证：**每条 Pattern 看到的 IR 都是干净的**。
+为什么需要这么绕？因为 Pattern 会被反复调用、中途放弃是常态。如果 Pattern 直接改 IR，失败退出后就会留下"建了 alloc 但 matmul 还在"的半成品——下一个 Pattern 看到的就是脏现场。事务性保证：**失败 Pattern 的改动一笔勾销，不会漏给下一条 Pattern**（真实 MLIR 的 rollback 模式下，转换中途的 IR 本就是新旧混合的——新建 op 已插入、旧 op 与 uses 延迟替换——但那是延迟替换的有记账状态，不是失败 Pattern 留下的垃圾）。
 
-**与真实 MLIR 的差距（诚实声明）**：官方文档《Dialect Conversion》的"Immediate vs Delayed IR Modification"一节写得很细——真实 MLIR 的 rollback 模式（默认）把 `replaceOp`/`eraseOp`/`replaceAllUsesWith` **延迟到整个转换过程结束**才生效（被替换的 op 对后续 Pattern 仍可见），甚至能回滚"已经成功应用"的 Pattern（当合法化路径走进死胡同时，`ConversionConfig::allowPatternRollback`）；追求编译速度可以切 no-rollback 模式，所有修改立即生效。今天的仿真只做 **Pattern 级**事务（成功提交/失败丢弃）＋uses 的延迟替换（finalize 统一改），不模拟整条路径的回溯——够讲清楚"失败不留痕"，但别把仿真当 MLIR 本身。
+**与真实 MLIR 的差距（诚实声明）**：官方文档《Dialect Conversion》的"Immediate vs Delayed IR Modification"一节写得很细——真实 MLIR 的 rollback 模式（默认）把 `replaceOp`/`eraseOp`/`replaceAllUsesWith` **延迟到整个转换过程结束**才生效（被替换的 op 对后续 Pattern 仍可见），甚至能回滚"已经成功应用"的 Pattern（当合法化路径走进死胡同时，`ConversionConfig::allowPatternRollback`）；追求编译速度可以切 no-rollback 模式，所有修改立即生效。还有一处别从上文外推：真实 MLIR 的 `create`/insert 在两种模式下都是**立即**插入 IR 的——官方表格里被延迟的只有替换与擦除类操作（replaceOp/eraseOp/replaceAllUsesWith，且仅限 rollback 模式），并没有"把 create 攒进暂存区、commit 时统一插入"的机制，Pattern 失败时靠 undo 记录把已建 op 删掉。今天的仿真只做 **Pattern 级**事务（成功提交/失败丢弃，create 也走暂存）＋uses 的延迟替换（finalize 统一改），不模拟整条路径的回溯——够讲清楚"失败不留痕"，但别把仿真当 MLIR 本身。
 
 除了事务性，Pattern 还背着**三条契约**（官方文档《Pattern Rewriting》的 Restrictions 小节，原文核对）：
 
@@ -105,7 +105,7 @@ virtual LogicalResult matchAndRewrite(Operation *op, ArrayRef<Value> operands,
 
 ![两级失败处理与原子回滚：Pattern 级拒绝、驱动器级失败、回滚实验](images/03-failure-handling.svg)
 
-**图 3**：这张图回答"失败了怎么办"。**左上**是 Pattern 级：notifyMatchFailure → 驱动器换下一条 → IR 无痕，配的是今天真实的调试树片段（内维 6≠3 的拒绝原因，普通运行看不到）。**右上**是驱动器级：full 整体失败点名 `mini.conv` / partial 显式残留 `['mini.conv']`，附两种"无法合法化"的病因对照。**下半**是原子回滚的实测流程（DT6-A）：HalfDone 先 create 了 alloc 再拒绝 → rollback 丢弃 → Skeleton 接手 → 终图与只用 Skeleton 的结果**逐字相同**；反例 B 证明只注册 HalfDone 时失败后 IR 与转换前完全一样，反例 C 证明忘 replaceOp 会被契约抓住。底部的排障路线是今天练成的肌肉记忆：full 失败 → 看点名谁 → 有没有注册 Pattern → 有则开 --debug 看拒绝原因，没有则补规则/改目标/换 partial。
+**图 3**：这张图回答"失败了怎么办"。**左上**是 Pattern 级：notifyMatchFailure → 驱动器换下一条 → IR 无痕，配的是今天真实的调试树片段（内维 6≠3 的拒绝原因，普通运行看不到）。**右上**是驱动器级：full 整体失败点名 `mini.conv` / partial 显式残留 `['mini.conv']`，附两种"无法合法化"的病因对照。**下半**是原子回滚的实测流程（DT6-A）：HalfDone 先 create 了 alloc 再拒绝 → rollback 丢弃 → Skeleton 接手 → 终图与只用 Skeleton 的结果**逐字相同**；反例 B 证明只注册 HalfDone 时失败后 op 序列与转换前一致、骨架半成品零残留（注意：函数签名已被前置的 S1 签名转换改写，回滚撤销的只是 Pattern 的改动），反例 C 证明忘 replaceOp 会被契约抓住。底部的排障路线是今天练成的肌肉记忆：full 失败 → 看点名谁 → 有没有注册 Pattern → 有则开 --debug 看拒绝原因，没有则补规则/改目标/换 partial。
 
 ## 5. 动手实践：空 Lowering Pass 与它的诊断测试
 
@@ -128,7 +128,7 @@ tutorials/week-013/day-086/
 
 ### 5.2 编写代码：四个构件
 
-`lowering_pass.py` 约 900 行，四个构件对应 §3 的概念（完整代码见文件，这里讲关键段）。
+`lowering_pass.py` 约 900 行，四个构件对应 §3 的概念（完整代码见文件，这里讲关键段；摘录有删节，省略处以 `...` 或注释标出）。
 
 **构件一：最小 SSA IR（`Value`/`Op`/`TypeConverter`）。** 每个 op 有名字、操作数、结果、属性和 region（`body`）——`scf.for` 的循环体就是它的 body，`walk()` 做先序遍历（op 先于 region 内的 op，与真实驱动器一致）。TypeConverter 只做一件事：`tensor<4x6xf32>` → `memref<4x6xf32, strided<[6, 1]>>`（Day 85 任务清单①的类型表）。
 
@@ -140,12 +140,15 @@ def commit(self, root_op):                       # 驱动器在 Pattern 返回 s
     if txn.disposed is not root_op:              # 契约②：root 必须被 replace/erase
         self.rollback()
         raise PatternContractError(...)
-    nested = {id(d) for o in txn.created for d in o.descendants()}
-    top = [o for o in txn.created if id(o) not in nested]   # 只顶层的 op 顶替 root
-    body = self.driver.body_of(root_op)
-    idx = body.index(root_op)
-    body[idx:idx + 1] = top                      # 新建 op 顶替 root：替换＋擦除一步完成
-    self.global_replacements.update(txn.replacements)       # 记账（uses 延迟到 finalize）
+    if txn.replacements:                         # replaceOp 路径（else 分支走 eraseOp 路径
+                                                 #   直接移除 root，摘录略）
+        nested = {id(d) for o in txn.created for d in o.descendants()}
+        top = [o for o in txn.created if id(o) not in nested]   # 只顶层的 op 顶替 root
+        body = self.driver.body_of(root_op)
+        idx = body.index(root_op)
+        body[idx:idx + 1] = top                  # 新建 op 顶替 root：替换＋擦除一步完成
+        self.global_replacements.update(txn.replacements)       # 记账（uses 延迟到 finalize）
+    self.last_created = list(txn.created)        # 记下本次提交的 op（调试树打印 Insert 用）
     self._txn = None
 
 def rollback(self):                              # 失败：暂存全部丢弃 → 不留痕
@@ -158,7 +161,7 @@ def notifyMatchFailure(self, op, reason):        # Pattern 级失败：进调试
 
 `finalize()` 对应真实 MLIR rollback 模式的延迟替换：转换结束后按全局映射统一改所有 uses——`return` 的操作数从 `%mm` 换成 `%c` 就发生在这一步。
 
-**构件三：`ConversionDriver`——先序遍历＋两级失败。** `_legalize` 扫 body：合法 op 跳过（并进它的 region）；非法 op 交给 `_try_patterns`——按 benefit 从高到低逐条试，谁成功谁顶替原位置；全失败时 full 模式记下诊断整体失败、partial 模式记残留。`--debug` 打开的调试树刻意模仿 `-debug-only=dialect-conversion` 的格式（`Legalizing operation : ... { * Pattern : ... { ** Insert / ** Replace } -> SUCCESS } -> SUCCESS`），四个案例的真实输出在 `outputs/debug-log.txt`。
+**构件三：`ConversionDriver`——先序遍历＋两级失败。** `_legalize` 扫 body：合法 op 跳过（并进它的 region）；非法 op 交给 `_try_patterns`——按 benefit 从高到低逐条试，谁成功谁顶替原位置；全失败时 full 模式记下诊断整体失败、partial 模式记残留。`--debug` 打开的调试树刻意模仿 `-debug-only=dialect-conversion` 的格式（`Legalizing operation : ... { * Pattern : ... { ** Insert / ** Replace } -> SUCCESS } -> SUCCESS`）；真实输出里每个 op 还会先出现一个 `* Fold { } -> FAILURE : unable to fold` 块（驱动器先试 Fold 再试 Pattern，本仿真没实现 fold 所以没有这个块），四个案例的真实输出在 `outputs/debug-log.txt`。
 
 **构件四：`MatMulSkeletonPattern`——今天的空 Pass 本体。** match 四连问＋rewrite 建骨架：
 
@@ -170,7 +173,8 @@ def matchAndRewrite(self, op, adaptor, rewriter):
     ta, tb = adaptor.operands[0].type, adaptor.operands[1].type
     sa, sb = memref_shape(ta), memref_shape(tb)
     if sa is None or sb is None:
-        return rewriter.notifyMatchFailure(op, f"操作数还不是 memref（{ta} / {tb}）——检查签名转换")
+        return rewriter.notifyMatchFailure(
+            op, f"操作数还不是 memref（拿到 {ta} / {tb}）——检查签名转换/TypeConverter")
     if len(sa) != 2 or len(sb) != 2:
         return rewriter.notifyMatchFailure(op, f"只支持 2 维矩阵乘，拿到 A{sa} @ B{sb}")
     if sa[1] != sb[0]:
@@ -178,6 +182,7 @@ def matchAndRewrite(self, op, adaptor, rewriter):
             op, f"内维不匹配：A.shape[1]={sa[1]} ≠ B.shape[0]={sb[0]}，k 循环边界无从确定")
     M, K = sa; N = sb[1]
     # ---- rewrite：一切修改走 rewriter，先暂存 ----
+    # （cname 是文件里的嵌套函数：常量名 %c{v}，重名时追加 ' 去重，见 --shape 2 3 2 的 %c2/%c2'）
     alloc = rewriter.create("memref.alloc", result_names=["%c"],
                             result_types=[make_memref((M, N))],
                             comments=["骨架① 输出缓冲：Day 85 任务清单①的类型表"])
@@ -241,7 +246,7 @@ python3 lowering_pass.py
 —— 诊断测试 6/6 PASS ——
 ```
 
-骨架 IR 全文（`outputs/skeleton-ir.txt`，留白处用预留注释标出 Day 87/88 的填空题）：
+骨架 IR（节选自 `outputs/skeleton-ir.txt`——op 行与类型逐字一致，省略了 3 行头注释，独立成行的说明注释内联到了行尾；文件共 28 行，留白处用预留注释标出 Day 87/88 的填空题）：
 
 ```mlir
 func @main(%a: memref<4x6xf32, strided<[6, 1]>>, %b: memref<6x3xf32, strided<[3, 1]>>) -> memref<4x3xf32, strided<[3, 1]>> {
@@ -280,15 +285,15 @@ Legalizing operation : 'mini.matmul' {
 } -> SUCCESS
 ```
 
-值得盯一眼的细节：Pattern 应用前，调试树里 `mini.matmul` 的操作数仍显示 `%x, %w`——**延迟替换**的现场证据（uses 要到 finalize 才统一改，和真实 MLIR rollback 模式的行为一致）；而 Insert 出来的 10 个新 op 会被驱动器逐一"Legalizing"检查合法性，全绿才走到 SUCCESS。
+值得盯一眼的细节：Pattern 应用前，调试树里 `mini.matmul` 的操作数仍显示 `%x, %w`——**延迟替换**的现场证据（uses 要到 finalize 才统一改，和真实 MLIR rollback 模式的行为一致）。Insert 出来的 10 个新 op 也会被驱动器逐一"Legalizing"检查合法性，任何一个非法都会让整趟转换最终失败——但注意打印顺序：本仿真里这些 Legalizing 块出现在 pattern 块的 `} -> SUCCESS` **之后**（驱动器下一轮循环在顶替位置重新检查）；真实 MLIR 则是先在 pattern 块**内部**递归合法化生成的新 op、全绿才打印 `pattern applied successfully`（官方文档 Debugging 示例里 spirv.Return 的 Legalizing 块就在 pattern 块内、SUCCESS 之前）。
 
 ![实测结果：骨架 IR 与待填分工、DT1~DT6 全 PASS、回滚与换形状对照](images/04-results.svg)
 
-**图 4**：三个面板各证明一件事。**左边**是骨架 IR 的缩略与"待填分工"：骨架 10 op（alloc＋5 常量＋3 for＋yield 占位），Day 87 填 `%zero`＋iter_args 升级，Day 88 填 load×2＋mulf＋addf＋store——骨架 10 ＋ 待填 6 = 完整目标 16 op。**右上**是 DT1~DT6 六项 PASS，每项一行写明检查什么、怎么验。**右下**是两个对照实验的真实数据：只注册半途而废 Pattern 时失败后 IR 与转换前完全相同（失败不留痕）；换形状 `--shape 2 3 2` 时骨架 op 数不变、常量变成 {0,1,2,2,3}（两个"2"被去重成 %c2 和 %c2'）。
+**图 4**：三个面板各证明一件事。**左边**是骨架 IR 的缩略与"待填分工"：骨架 10 op（alloc＋5 常量＋3 for＋yield 占位），Day 87 填 `%zero`＋iter_args 升级，Day 88 填 load×2＋mulf＋addf＋store——骨架 10 ＋ 待填 6 = 完整目标 16 op。**右上**是 DT1~DT6 六项 PASS，每项一行写明检查什么、怎么验。**右下**是两个对照实验的真实数据：只注册半途而废 Pattern 时失败后 op 序列与转换前相同、骨架半成品零残留（失败不留痕指的是 Pattern 的改动；函数签名已被前置的 S1 签名转换改写）；换形状 `--shape 2 3 2` 时骨架 op 数不变、常量变成 {0,1,2,2,3}（两个"2"被去重成 %c2 和 %c2'）。
 
 ### 5.4 修改一个参数再观察：三件事各改一次
 
-**实验一：换形状。** `python3 lowering_pass.py --shape 2 3 2`（练习模式只打印，不覆盖产出），真实结果：
+**实验一：换形状。** `python3 lowering_pass.py --shape 2 3 2`（练习模式只打印，不覆盖产出），真实结果（节选：省略头注释与逐行注释，三重 for 压成一行）：
 
 ```text
 形状 A(2,3) @ B(3,2) -> C(2,2)
@@ -313,7 +318,7 @@ func @main(%a: memref<2x3xf32, strided<[3, 1]>>, %b: memref<3x2xf32, strided<[2,
 ## 6. 常见错误与排查
 
 **错误一：full 模式报"无法合法化"，但任何输出里都找不到原因。**
-现象：诊断只有一行 `无法合法化 'mini.matmul'：已注册的 Pattern 都拒绝了这次匹配`，为什么拒绝只字未提（DT5 的实况）。原因：Pattern 用 `notifyMatchFailure` 拒绝时，remark 默认不进普通输出——官方文档明说展示方式由驱动器决定，dialect conversion 把它放进 `-debug-only=dialect-conversion` 的调试树；这是设计（规则不匹配是常态，不能刷屏），但排障时就是盲区。定位：加 `--debug`（真实 MLIR 加 `-debug-only=dialect-conversion`）重跑，找 `* Pattern : ...` 块末尾的 `FAILURE : 原因`。修复：按原因修 match 条件（维度、内维契约……）；如果确实该有一条能兜底的规则，补 Pattern，而不是放宽现有规则的检查。
+现象：诊断只有一行 `无法合法化 'mini.matmul'：已注册的 Pattern 都拒绝了这次匹配`，为什么拒绝只字未提（DT5 的实况）。原因：Pattern 用 `notifyMatchFailure` 拒绝时，remark 默认不进普通输出——官方文档明说展示方式由驱动器决定，dialect conversion 把它放进 `-debug-only=dialect-conversion` 的调试树；这是设计（规则不匹配是常态，不能刷屏），但排障时就是盲区。定位：加 `--debug`（真实 MLIR 加 `-debug-only=dialect-conversion`）重跑，找 `* Pattern : ...` 块里的拒绝原因——格式有差别：本仿真把原因直接放在块末尾（`} -> FAILURE : 原因`）；真实 MLIR 的原因在块**内**的 `** Failure : 原因`（notifyMatchFailure 被调用时即打印），块末尾固定是 `} -> FAILURE : pattern failed to match` 不带原因，且 pattern 行打印的是 `'<root op> -> (<生成 op>)'` 而非 Pattern 名。修复：按原因修 match 条件（维度、内维契约……）；如果确实该有一条能兜底的规则，补 Pattern，而不是放宽现有规则的检查。
 
 **错误二：转换"成功"，但终图里 `mini.matmul` 还在（或它的结果悬空）。**
 现象：pass 报成功，op 序列却混着旧 op；或下游报"用了未定义的值"。原因：Pattern 忘了 `replaceOp`/`eraseOp`——违反契约②（root 必须 in-place/替换/擦除）。真实 MLIR 默认构建不查这条，坏的 IR 会安静地流到下游（开 `-DMLIR_ENABLE_EXPENSIVE_PATTERN_API_CHECKS=ON` 才会在运行时抓住）；今天的仿真把它做成硬失败（DT6-C 的真实诊断：`root op 'mini.matmul' 既未被 replaceOp 也未被 eraseOp`）。定位：看契约诊断；或对比转换前后 op 序列。修复：matchAndRewrite 的成功路径必须以 `rewriter.replaceOp(op, [...])`（或 eraseOp）收尾。
@@ -333,7 +338,7 @@ func @main(%a: memref<2x3xf32, strided<[3, 1]>>, %b: memref<3x2xf32, strided<[2,
 ### 选做挑战
 
 二选一（都不引入大量新知识）：
-（a）给 `mini.transpose` 写骨架 Pattern：match 问三个问题（2 个操作数？已是 memref？2 维？——transpose 不需要内维契约，注意和 matmul 的差别）；rewrite 建骨架（alloc 类型 `memref<NxM>`——行列互换、双重 for、yield 占位），用 `replaceOp` 收尾；构造一张含 `mini.transpose` 的图，验证它被转换、`mini.matmul` 骨架不受影响（两个 root 的 Pattern 互不干扰）。
+（a）给 `mini.transpose` 写骨架 Pattern：match 问三个问题（操作数恰好 1 个？已是 memref？2 维？——transpose 是单输入算子且不需要内维契约，注意和 matmul 四连问的差别）；rewrite 建骨架（alloc 类型 `memref<NxM>`——行列互换、双重 for、yield 占位），用 `replaceOp` 收尾；构造一张含 `mini.transpose` 的图，验证它被转换、`mini.matmul` 骨架不受影响（两个 root 的 Pattern 互不干扰）。
 （b）在 `MatMulSkeletonPattern` 的 match 里加一条"只接 K ≤ 8 的单"：`if K > 8: return rewriter.notifyMatchFailure(op, "K=10 超过骨架版的保守上限 8")`，构造 `A(4,10) @ B(10,3)` 的图，复现 DT5 的全套行为（full 失败、原因只在调试树、普通运行静默），再想想：这种"保守拒绝"在真实编译器里对应什么？（提示：小 shape 走特化路径、大 shape 交给更通用的 Pass——拒绝也是调度手段。）
 
 ## 8. 今日验收
@@ -354,3 +359,5 @@ func @main(%a: memref<2x3xf32, strided<[3, 1]>>, %b: memref<3x2xf32, strided<[2,
 
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

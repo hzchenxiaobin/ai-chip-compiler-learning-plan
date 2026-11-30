@@ -25,12 +25,12 @@
     <line x1="818" y1="151" x2="850" y2="151" stroke="#34322c" marker-end="url(#arr2)"/>
   </g>
   <text x="105" y="146" font-size="14" fill="#34322c" text-anchor="middle">进程启动</text>
-  <text x="105" y="165" font-size="11.5" fill="#6b675c" text-anchor="middle">calloc 分配 C</text>
-  <text x="310" y="140" font-size="14" fill="#5c2a26" text-anchor="middle" font-weight="bold">第 1 次运行（冷）</text>
-  <text x="310" y="158" font-size="11.5" fill="#7a4640" text-anchor="middle">C 首次缺页 256 页＋指令缓存冷</text>
-  <text x="310" y="175" font-size="11.5" fill="#7a4640" text-anchor="middle">＋分支预测器 / TLB 未热</text>
-  <text x="532" y="146" font-size="14" fill="#55503f" text-anchor="middle">预热 ×3</text>
-  <text x="532" y="165" font-size="11.5" fill="#6b675c" text-anchor="middle">带进稳态，全部丢弃</text>
+  <text x="105" y="165" font-size="11.5" fill="#6b675c" text-anchor="middle">固定种子生成 A·B</text>
+  <text x="310" y="140" font-size="14" fill="#5c2a26" text-anchor="middle" font-weight="bold">C 构造清零（vector）</text>
+  <text x="310" y="158" font-size="11.5" fill="#7a4640" text-anchor="middle">256 页首写缺页此刻付清</text>
+  <text x="310" y="175" font-size="11.5" fill="#7a4640" text-anchor="middle">——钱付在计时外</text>
+  <text x="532" y="146" font-size="14" fill="#55503f" text-anchor="middle">预热 ×3（全部丢弃）</text>
+  <text x="532" y="165" font-size="11.5" fill="#6b675c" text-anchor="middle">烧掉 icache·分支·TLB 的冷</text>
   <text x="734" y="146" font-size="14" fill="#1f3a56" text-anchor="middle" font-weight="bold">重复测量 ×21</text>
   <text x="734" y="165" font-size="11.5" fill="#3d5a76" text-anchor="middle">每个样本 = 有效计算＋噪声</text>
   <text x="893" y="140" font-size="13.5" fill="#25401a" text-anchor="middle" font-weight="bold">统计</text>
@@ -43,10 +43,11 @@
     <rect x="692" y="212" width="10" height="10" rx="3" fill="#8fb3d9" stroke="#4f7cae"/>
     <rect x="880" y="212" width="10" height="10" rx="3" fill="#a9c98f" stroke="#6f9455"/>
   </g>
-  <text x="214" y="222" font-size="12" fill="#7a4640">不计分</text>
+  <text x="214" y="222" font-size="12" fill="#7a4640">计时外</text>
   <text x="504" y="222" font-size="12" fill="#6b675c">不计分</text>
   <text x="710" y="222" font-size="12" fill="#3d5a76">计分</text>
   <text x="898" y="222" font-size="12" fill="#41582f">成绩单</text>
+  <text x="42" y="247" font-size="12.5" fill="#7a4640">cold 对照模式（outputs/cold.txt）：新进程＋calloc 只跑 1 次，C 首写缺页落在被计时的这一次里</text>
 
   <text x="42" y="268" font-size="16.5" fill="#34322c" font-weight="bold">一次样本的构成：你测到的“时间”里混着什么</text>
   <g filter="url(#rough)" stroke-width="2.4">
@@ -67,7 +68,7 @@
     <rect x="496" y="398" width="424" height="132" rx="10" fill="#f7efdd" stroke="#b5a87f" transform="rotate(0.5 708 464)"/>
   </g>
   <text x="62" y="424" font-size="14.5" fill="#34322c" font-weight="bold">本机实测（ikj-128，n=512，aarch64 GCC 9.4）</text>
-  <text x="62" y="448" font-size="12.5" fill="#55503f">· 一次内核 ≈ 19.8 ms，C 首次缺页 256 页 ≈ 0.4 ms（约 2%）</text>
+  <text x="62" y="448" font-size="12.5" fill="#55503f">· 一次内核 ≈ 19.8 ms；cold 模式 C 首写缺页 ≈ 0.4 ms（约 2%）</text>
   <text x="62" y="470" font-size="12.5" fill="#55503f">· 冷启动样本散布在暖中位数 ±4% 以内（单次样本不可当成绩）</text>
   <text x="62" y="492" font-size="12.5" fill="#55503f">· 内核越短，冷成本占比越大：n=5 主例 105 次 MAC 约 0.1 μs 量级，</text>
   <text x="62" y="512" font-size="12.5" fill="#55503f">  冷启动能完全盖过有效计算（数量级估算）</text>

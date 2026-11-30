@@ -31,17 +31,20 @@
 
 ### 3.2 索引任务（地址与边界）
 
-| 访问 | 多下标 | 线性地址公式 | 循环边界 | 边界来源 |
+| 访问 | 多下标 | 线性地址公式 | 相关循环边界 | 边界来源 |
 |---|---|---|---|---|
-| A[i,k] | (i,k) | 6·i + 1·k | i ∈ [0,4) | A.shape[0] |
-| B[k,j] | (k,j) | 3·k + 1·j | j ∈ [0,3) | B.shape[1] |
-| C[i,j] | (i,j) | 3·i + 1·j | k ∈ [0,6) | A.shape[1]==B.shape[0]（内维契约，Day 12/83 闸0 已验） |
+| A[i,k] | (i,k) | 6·i + 1·k | i ∈ [0,4)、k ∈ [0,6) | A.shape[0]、A.shape[1] |
+| B[k,j] | (k,j) | 3·k + 1·j | j ∈ [0,3)、k ∈ [0,6) | B.shape[1]、B.shape[0] |
+| C[i,j] | (i,j) | 3·i + 1·j | i ∈ [0,4)、j ∈ [0,3) | A.shape[0]、B.shape[1] |
+| 归约循环 k（只进 A、B 的地址） | — | — | k ∈ [0,6) | A.shape[1]==B.shape[0]（内维契约，Day 12/83 闸0 已验） |
+
+C[i,j] 的读和写只发生在 i、j 两层循环里——k 是归约维度，不进 C 的地址公式，边界单列一行。
 
 ### 3.3 输出初始化任务（alloc 不清零！）
 
 | 方案 | 做法 | 额外访存流量 | 位等价 |
 |---|---|---|---|
-| A：fill + 读改写 | `memref.fill(%c, 0.0)`，k 循环外先 load C[i,j] | +2×M×N×4 = 96 B | ✓（TP3 实测） |
+| A：fill + 读改写 | 先清零 C 再读改写，k 循环外先 load C[i,j]；清零在真实 MLIR 里是 `linalg.fill ins(%zero : f32) outs(%c : memref<4x3xf32>)`（destination-passing 风格——memref 方言没有 fill op，降到只含 scf/memref/arith 的终图时它再展开成一小段 store 循环） | +2×M×N×4 = 96 B | ✓（TP3 实测） |
 | B：iter_args（**选定**） | `%acc` 从常量 0.0 起步，C 每元素只写一次 | +0 B | ✓（TP3/TP6 实测） |
 | 什么都不做 | 读改写从垃圾值起步 | — | ✗ 未定义行为（探针 P2 实测翻车） |
 
@@ -52,7 +55,7 @@
 | ConversionTarget | 定义"什么算降级完成"（合法性清单） | `TARGET_LEGAL` 集合 |
 | TypeConverter | 类型降级 + 中途缝合（物化钩子） | §3.1 类型表 + to_tensor/to_memref |
 | ConversionPattern | 读源 op 语义，写等价目标 op 序列 | `PATTERNS["mini.matmul"]` |
-| 驱动器 | 反复改写直到没有非法 op，或整体失败 | `apply_conversion(full/partial)` |
+| 驱动器 | 反复改写直到收敛，或整体失败（partial 只容忍 unknown op） | `apply_conversion(full/partial)` |
 
 - **源 op（`mini.matmul`）的职责**：提供完整语义——操作数类型/shape、内维契约、结果类型，
   Pattern 靠这些决定怎么翻；转换完成后被替换、擦除，不再出现。
@@ -61,18 +64,23 @@
 
 ## 5. 合法性规则
 
-- 合法（终图允许）：arith.addf, arith.constant, arith.mulf, bufferization.to_memref, bufferization.to_tensor, func.func, func.return, memref.alloc, memref.fill, memref.load, memref.store, scf.for, scf.yield
+- 合法（终图允许）：arith.addf, arith.constant, arith.mulf, bufferization.to_memref, bufferization.to_tensor, func.func, func.return, memref.alloc, memref.load, memref.store, scf.for, scf.yield
 - 非法（必须消失）：mini.add, mini.conv, mini.matmul, mini.relu, mini.reshape, mini.transpose（整个 mini 方言标非法）
-- 驱动器两种模式：`full` = 只要剩一个非法 op 就整体失败（applyFullConversion）；
-  `partial` = 允许残留给后续 Pass（applyPartialConversion）。
+- unknown（既未标合法也未标非法）：partial 模式允许残留，full 模式不认。
+- 驱动器两种模式：`full` = 所有 op 必须合法化，否则整体失败（applyFullConversion）；
+  `partial` = 只容忍 unknown op 残留，显式非法的 op 无 Pattern 时两种模式都整体失败
+  （applyPartialConversion；另有 applyAnalysisConversion 只分析哪些 op 能被合法化，不改写）。
 
 ## 6. 边界与失败模式
 
 1. **物化钩子**：签名/外部契约还是 tensor 时，return 处用 `bufferization.to_tensor`
-   把 memref 缝回 tensor（源物化）；反向是 `to_memref`（目标物化）。不设钩子 →
+   把 memref 缝回 tensor（源物化）；反向是 `to_memref`（目标物化；LLVM main 已更名
+   `to_buffer`，截至 LLVM 20.x 仍叫 to_memref）。不设钩子 →
    "半 tensor 半 memref"的中途状态类型断裂（TP5）。
-2. **无 Pattern 的非法 op**：`mini.conv` 目前没有规则——full 模式整体失败并指名 op；
-   partial 模式显式残留（TP4）。**这是设计决定，不是 bug**。
+2. **无 Pattern 的非法 op**：`mini.conv` 目前没有规则——被 mini 方言的非法标记覆盖时，
+   full 与 partial 模式都整体失败并指名 op（TP4）。要把 op 留给后续 Pass，正确做法是
+   不把它标非法（保持 unknown），再用 partial 模式——那时它显式残留（TP4 豁免变体）。
+   **这是设计决定，不是 bug**。
 3. **静态 shape 前提**：循环边界全部编译期已知。若 shape 动态，常量边界换成
    `memref.dim`——今天不处理，留给动态 shape 专题。
 
@@ -83,7 +91,7 @@
 | TP1 | 类型表完整、strides 正确？ | 表 vs 行主序计算值 | 全部一致 |
 | TP2 | 索引公式算的地址对吗？ | 抽样 (i,j,k) vs `np.ravel_multi_index` | 全部相等 |
 | TP3 | 输出初值显式且正确？ | 三种策略执行 vs 同序参考 | 位等价 + 策略显式 |
-| TP4 | 转换收敛且失败模式正确？ | op 级仿真（主图 + conv 变体 × 两种模式） | 无残留非法 / 按预期失败 |
+| TP4 | 转换收敛且失败模式正确？ | op 级仿真（主图 + conv 变体 × 标非法/豁免 × 两种模式） | 无残留非法 / 三态按预期 |
 | TP5 | 边界缝合有钩子？ | to_tensor 插入 vs 无钩子诊断 | 有钩子合法、无钩子可诊断 |
 | TP6 | 执行结果等价？ | 解释执行循环 IR vs 同序 fp32 参考 | 逐位相等 |
 
@@ -110,8 +118,8 @@
 
 ## 9. 设计备注
 
-1. **与 Day 83/84 的衔接**：图优化终图剩下的 `reshape((24,)→(4,6))` 在 Lowering 里是
-   免费的——24 元素连续存储，重排成 (4,6) 只是"strides=[6,1] 的元信息改写"，
+1. **与 Day 83/84 的衔接**：图优化终图剩下的 `reshape(2,12→4,6)` 在 Lowering 里是
+   免费的——24 元素连续存储（输入 (2,12)），重排成 (4,6) 只是"strides=[6,1] 的元信息改写"，
    零数据搬运（Day 84 补讲 1 的 `shares_memory=True` 已证明）。
    对应规则：`mini.reshape` → 产出同存储的 memref 视图（选做挑战）。
 2. **Day 86 待办**：把 §2 的 S2 从"规则表"变成真正的 ConversionPattern 骨架
@@ -123,9 +131,12 @@
 // 生成自 lowering_design.py（Day 85）——mini.matmul 的循环表示
 // 形状 A(4,6) @ B(6,3) -> C(4,3)；循环边界全部来自静态 shape，编译期已知
 // 任务标注：[类型] [索引] [初始化] 对应设计文档 §3 的三张任务清单
+// 说明：这是示意 IR，不是可直接 parse 的真实 MLIR——为可读性省略了 load/store 的
+// 尾随类型标注（: memref<...>）等真实语法要求（return/签名类型也未带 strided），
+// 贴进 mlir-opt 会 parse 失败；真实写法以 MemRef/scf 方言文档为准。
 func @main(%a: memref<4x6xf32, strided<[6, 1]>>,
            %b: memref<6x3xf32, strided<[3, 1]>>) -> memref<4x3xf32> {
-  %c = memref.alloc() : memref<4x3xf32, strided<[3, 1]>          // [类型] 结果缓冲，48 B
+  %c = memref.alloc() : memref<4x3xf32, strided<[3, 1]>>          // [类型] 结果缓冲，48 B
   %zero = arith.constant 0.0 : f32
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index

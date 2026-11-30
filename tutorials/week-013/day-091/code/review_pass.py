@@ -84,7 +84,7 @@ def env_line():
 #    再由 RT2 逐行对账。每一行的值都来自「手算」而不是抄 IR。
 # ============================================================
 
-SKETCH_LOOPS = [          # 三重循环四要素（lb 含、ub 不含、step）
+SKETCH_LOOPS = [          # 三重循环四要素（lb 含、ub 不含、step、trip；trip 由公式导出）
     ("%i", 0, 2, "M = A 的行数 = 2"),
     ("%j", 0, 2, "N = B 的列数 = 2"),
     ("%k", 0, 3, "K = 内维契约 = A 列数 = B 行数 = 3"),
@@ -170,7 +170,8 @@ def rt2_sketch(func, pattern):
         lines.append(f"循环 {iv}：手画 [{lb},{ub}) step 1（{why}）｜"
                      f"IR 实测 [{spec.lb},{spec.ub}) step {spec.step}，"
                      f"trip = {trip_count(spec)}｜{'✓' if ok else '✗'}")
-    check("RT2a 三重循环四要素：手画 = IR（含 ub 来源）", all(rows_ok))
+    check("RT2a 三重循环四要素：手画 = IR（数字断言；ub 来源人工比对见 RT1c 明细）",
+          all(rows_ok))
 
     # ---- 行 2：下标配对 ----
     pairs_ok = []
@@ -196,7 +197,7 @@ def rt2_sketch(func, pattern):
         str_ok &= ok
         lines.append(f"地址 {mem}：手画 strides [{s0}, {s1}] → addr = {s0}·r + {s1}·c｜"
                      f"IR 类型实测 strided<[{rs[0]}, {rs[1]}]>｜{'✓' if ok else '✗'}")
-    # 24 次访存的线性地址逐条与手画公式对账
+    # 28 次访存（24 load＋4 store）的线性地址逐条与手画公式对账
     for kind, mem, idx, addr, val in log:
         s0, s1 = SKETCH_STRIDES[mem]
         addr_total += 1

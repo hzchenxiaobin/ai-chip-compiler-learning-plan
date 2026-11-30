@@ -210,7 +210,7 @@ def img_overview():
         (404, 508, 332, 118, GREEN_BG, GREEN, "minclamp 边界钳制", "上界 = min(起点+Tile, 维度)",
          ["MLIR/linalg tiling 同款思路", "主例真实数字：21 次 min / 0 空转", "每 tile 只付一次，摊到 105 个点上"]),
         (752, 508, 332, 118, CARD, LINE, "epilogue 分离尾部", "主循环整 tile + 尾部单独算",
-         ["2^3 = 8 份循环体（代价是代码膨胀）", "主例真实数字：8 区域全部非空 / 0 判断", "D96 的展开将放大这个代价"]),
+         ["2^3 = 8 份循环体（代价是代码膨胀）", "主例真实数字：8 区域全部非空 / 循环体内 0 判断", "D96 的展开将放大这个代价"]),
     ]
     for x, y, w, h, f, st, t, code, lines in strat:
         s.rrect(x, y, w, h, fill=f, stroke=st, sw=2.2)
@@ -343,9 +343,9 @@ def img_remainder():
           "    体内直接算，无 if",
           "实测：21 次 min，0 次空转"]),
         (790, 512, 330, 160, CARD, LINE, "epilogue：完整 tile 一个 nest，尾部单独写",
-         ["主 nest：只跑 i0∈{0,2} 的完整 tile", "尾部 nest：i0=4 起步，边界写死",
+         ["主 nest：只跑 i0∈{0,2} 的完整 tile", "尾部 nest：i0=4 起步，边界由维度参数算定",
           "2x2x2 = 8 份循环体",
-          "实测：8 个区域全部非空", "代码翻倍，运行时零判断"]),
+          "实测：8 个区域全部非空", "代码翻倍，循环体内零判断"]),
     ]
     for x, y, w, h, f, st, t, lines in cards:
         s.rrect(x, y, w, h, fill=f, stroke=st, sw=2.2)
@@ -490,7 +490,7 @@ def img_errors():
            fill=BLUE, anchor="start", bold=True)
     s.text(90, 614, "现象：correct=NO，max_abs_err=2.25，oob_touches=0（一次都没越界，安静地错）",
            size=9.8, fill=INK, anchor="start")
-    s.text(90, 634, "原因：min(i0+TM, M-1) 让 i0=4 的 tile 变成 [4, 4)——空循环；第 5 行整行没算（N、K 同理：列 7、k=2 消失）。",
+    s.text(90, 634, "原因：min(i0+TM, M-1) 让 i0=4 的 tile 变成 [4, 4)——空循环；第 5 行（i=4）整行没算（N、K 同理：第 7 列 j=6、k=2 消失）。",
            size=9.6, fill=INK, anchor="start")
     s.text(90, 656, "定位：inner_iters=48（4x6x2）而合法应为 105——步数骤降就是“有 tile 被算成了空”的信号。",
            size=9.6, fill=INK, anchor="start")

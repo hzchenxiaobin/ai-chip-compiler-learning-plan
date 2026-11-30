@@ -78,7 +78,7 @@
   <text x="656" y="243" font-size="14" fill="#25401a" text-anchor="middle">第 1 关：正确性门 —— 30/30 逐位相等才准计时</text>
   <text x="656" y="261" font-size="11.5" fill="#41582f" text-anchor="middle">错得飞快的版本没有参赛资格（错误版本往往更快）</text>
   <text x="656" y="307" font-size="14" fill="#5c2a26" text-anchor="middle">第 2 关：预热 ×3 + 重复测量 ×21</text>
-  <text x="656" y="325" font-size="11.5" fill="#7a4640" text-anchor="middle">首次运行的缺页 / 指令缓存冷成本不许混进成绩单</text>
+  <text x="656" y="325" font-size="11.5" fill="#7a4640" text-anchor="middle">首次运行的 icache / 分支预测冷成本不许混进成绩单</text>
   <text x="656" y="371" font-size="14" fill="#1f3a56" text-anchor="middle">第 3 关：中位数 + MAD，再看差距是否大于波动</text>
   <text x="656" y="389" font-size="11.5" fill="#3d5a76" text-anchor="middle">差距小于波动 = 没有结论（本机实测会出现 rank 翻转）</text>
 

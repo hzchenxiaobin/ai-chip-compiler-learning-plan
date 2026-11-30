@@ -52,7 +52,7 @@ func @main(%x: tensor<4x6xf32>, %w: tensor<6x3xf32>) -> tensor<4x3xf32> {
 
 一句通俗解释：**DialectConversion 是 MLIR 提供的一套"带验收标准的翻译流水线"**——你告诉它"终图必须长什么样"（什么 op 合法），它负责反复应用你的翻译规则，直到达标或宣布失败。
 
-类比：入境海关。ConversionTarget 是**通关清单**——清单上列的是"境内允许的物品"（目标 op），你的行李（源 op）要么被规则改造成允许的形态，要么整批被退回（full 模式失败）；TypeConverter 是**兑换点**——你的货币（类型）从旧币（tensor）换成新币（memref），而兑换进行到一半时，有人手里还是旧币、有人已经是新币，兑换点提供**临时兑换服务**（物化钩子）让交易能继续；驱动器是**清关员**——一遍遍扫行李，直到没有违禁品，或者给你开一张"某某物品无法处理"的退运单。对应到技术上是三个 MLIR 组件（都在 `mlir/Transforms/DialectConversion.h`）：`ConversionTarget` 用 `addIllegalDialect`/`addLegalOp` 声明合法性；`TypeConverter` 的 `convertType` 做类型映射，物化钩子负责转换中途的类型缝合；驱动器入口是 `applyFullConversion`（只要剩一个非法 op 就整体失败）和 `applyPartialConversion`（允许残留给后续 Pass）。
+类比：入境海关。ConversionTarget 是**通关清单**——清单上列的是"境内允许的物品"（目标 op），你的行李（源 op）要么被规则改造成允许的形态，要么整批被退回（full 模式失败）；TypeConverter 是**兑换点**——你的货币（类型）从旧币（tensor）换成新币（memref），而兑换进行到一半时，有人手里还是旧币、有人已经是新币，兑换点提供**临时兑换服务**（物化钩子）让交易能继续；驱动器是**清关员**——一遍遍扫行李，直到没有违禁品，或者给你开一张"某某物品无法处理"的退运单。对应到技术上是三个 MLIR 组件（都在 `mlir/Transforms/DialectConversion.h`）：`ConversionTarget` 用 `addIllegalDialect`/`addLegalOp` 声明合法性，合法性分三态——显式合法、显式非法、unknown（两者都没标）；`TypeConverter` 的 `convertType` 做类型映射，物化钩子负责转换中途的类型缝合；驱动器入口有三个：`applyFullConversion`（所有 op 必须合法化，否则整体失败）、`applyPartialConversion`（只容忍 unknown op 残留——显式非法的 op 没有规则时它同样整体失败，并不豁免）、`applyAnalysisConversion`（只分析哪些 op 能被合法化，不做任何改写）。
 
 **类比的边界**：海关是"逐件检查、不合格就退运"，DialectConversion 的改写是**原子的**——Pattern 通过 ConversionPatternRewriter 提交修改，中途状态的 IR 始终保持可验证（不会出现"删了 op 但还有人在用它"的悬空引用）。这条约束今天只立牌子，Day 86 写骨架时再展开。
 
@@ -78,11 +78,14 @@ func @main(%x: tensor<4x6xf32>, %w: tensor<6x3xf32>) -> tensor<4x3xf32> {
 
 **② 索引任务（地址与边界）**——线性地址 = Σ 下标 × 步长，边界全部编译期可知：
 
-| 访问 | 多下标 | 线性地址公式 | 所属循环边界 | 边界来源 |
+| 访问 | 多下标 | 线性地址公式 | 相关循环边界 | 边界来源 |
 |---|---|---|---|---|
-| A[i,k] | (i,k) | 6·i + 1·k | i ∈ [0,4) | A.shape[0] |
-| B[k,j] | (k,j) | 3·k + 1·j | j ∈ [0,3) | B.shape[1] |
-| C[i,j] | (i,j) | 3·i + 1·j | k ∈ [0,6) | A.shape[1]==B.shape[0]（内维契约） |
+| A[i,k] | (i,k) | 6·i + 1·k | i ∈ [0,4)、k ∈ [0,6) | A.shape[0]、A.shape[1] |
+| B[k,j] | (k,j) | 3·k + 1·j | j ∈ [0,3)、k ∈ [0,6) | B.shape[1]、B.shape[0] |
+| C[i,j] | (i,j) | 3·i + 1·j | i ∈ [0,4)、j ∈ [0,3) | A.shape[0]、B.shape[1] |
+| 归约循环 k（只进 A、B 的地址） | — | — | k ∈ [0,6) | A.shape[1]==B.shape[0]（内维契约） |
+
+C[i,j] 的读和写只发生在 i、j 两层循环里——k 是归约维度，不进 C 的地址公式，所以边界单列一行。
 
 抽样探针（i=3, j=2, k=5）：A 的地址 6×3+5=**23**，B 的 3×5+2=**17**，C 的 3×3+2=**11**——与 numpy `ravel_multi_index` 逐个比对相等（TP2 实测）。
 
@@ -90,7 +93,7 @@ func @main(%x: tensor<4x6xf32>, %w: tensor<6x3xf32>) -> tensor<4x3xf32> {
 
 | 方案 | 做法 | 额外访存流量 | 位等价（实测） |
 |---|---|---|---|
-| A：fill＋读改写 | `memref.fill(%c, 0.0)`，k 循环外先 load C[i,j] 再累加 | +2×M×N×4 = **96 B** | ✓ |
+| A：fill＋读改写 | 先清零 C 再读改写，k 循环外先 load C[i,j] 再累加；清零在真实 MLIR 里是 `linalg.fill ins(%zero : f32) outs(%c : memref<4x3xf32>)`（destination-passing 风格——memref 方言没有 fill 这个 op，降到只含 scf/memref/arith 的终图时它再展开成一小段 store 循环） | +2×M×N×4 = **96 B** | ✓ |
 | B：iter_args（**选定**） | 累加器是循环携带值，从常量 0.0 起步，C 每元素只写一次 | +**0** B | ✓ |
 | 什么都不做 | 读改写直接从垃圾值起步 | — | ✗ 未定义行为（探针 P2：max\|diff\| = 777.0001） |
 
@@ -100,7 +103,7 @@ func @main(%x: tensor<4x6xf32>, %w: tensor<6x3xf32>) -> tensor<4x3xf32> {
 
 ![DialectConversion 四角色协作：驱动器、合法性清单、TypeConverter，以及源 op 与目标 op 的职责](images/02-dialect-conversion.svg)
 
-**图 2**：按左右三块看。**左边**是源图（tensor 世界）和源 op 的职责——`mini.matmul` 负责把操作数类型、内维契约、结果类型交代完整，转换完成后被替换擦除；**中间**上下三个框是框架本体——驱动器（工作列表反复改写，full/partial 两种失败模式）、ConversionTarget（合法性清单，"降级完成"的定义）、TypeConverter（类型降级＋两个物化钩子，缝合"半 tensor 半 memref"的中途状态）；**右边**是目标 op 世界和它要满足的三条职责（合法、类型过 TypeConverter、数值等价）。底部红框是失败模式的真实输出：`mini.conv` 没有 Pattern 时，full 模式指名道姓地整体失败，partial 模式显式残留——失败要大声，不能悄悄吞掉。
+**图 2**：按左右三块看。**左边**是源图（tensor 世界）和源 op 的职责——`mini.matmul` 负责把操作数类型、内维契约、结果类型交代完整，转换完成后被替换擦除；**中间**上下三个框是框架本体——驱动器（工作列表反复改写，full/partial 两种模式：full 要求全部合法化，partial 只容忍 unknown 残留）、ConversionTarget（合法性清单，"降级完成"的定义）、TypeConverter（类型降级＋两个物化钩子，缝合"半 tensor 半 memref"的中途状态）；**右边**是目标 op 世界和它要满足的三条职责（合法、类型过 TypeConverter、数值等价）。底部红框是失败模式的真实输出：`mini.conv` 没有 Pattern、又被 mini 方言的非法标记覆盖时，full 与 partial 模式都指名道姓地整体失败——partial 真正容忍的是没被标非法的 unknown op（豁免非法标记后它才残留给后续 Pass）。失败要大声，不能悄悄吞掉。
 
 ![mini.matmul 到循环表示的 S0→S4 五步路线，配三张任务清单便签](images/03-lowering-steps.svg)
 
@@ -112,7 +115,7 @@ func @main(%x: tensor<4x6xf32>, %w: tensor<6x3xf32>) -> tensor<4x3xf32> {
 4. **S3 边界缝合**：如果外部契约（函数签名）还要求 tensor，return 处插入 `bufferization.to_tensor` 物化——把"半 tensor 半 memref"的中途状态缝上；
 5. **S4 合法性验收**：终图与非法集求交，空集才算降级完成；不空则 full 模式整体失败。
 
-底部两条设计备注各管一头：**向前衔接**——Day 83 终图剩下的 `reshape((24,)→(4,6))` 在 Lowering 里免费（连续存储重排只是 strides 元信息改写，零搬运，Day 84 补讲 1 已证明）；**向后铺垫**——Day 86 把 S2 从"规则表"变成真正的 ConversionPattern 骨架，今天的三张清单就是那天的填空题。
+底部两条设计备注各管一头：**向前衔接**——Day 83 终图剩下的 `reshape(2,12→4,6)` 在 Lowering 里免费（24 元素连续存储，输入 (2,12)，重排成 (4,6) 只是 strides 元信息改写，零搬运，Day 84 补讲 1 已证明）；**向后铺垫**——Day 86 把 S2 从"规则表"变成真正的 ConversionPattern 骨架，今天的三张清单就是那天的填空题。
 
 ## 5. 动手实践：把设计跑起来——测试计划＋探针
 
@@ -158,6 +161,7 @@ def addr(strides, idx):
 def execute_loop_ir(design, A, B):
     ...
     C = np.full((M, N), GARBAGE)      # memref.alloc：内容未定义（用 777 模拟垃圾）
+    Cf = C.ravel()                     # memref 的读法：同一块存储的一维视图
     if design.init == "fill_load":    # 方案 A：先 fill 0
         Cf[:] = np.float32(0.0)
     for i in range(M):
@@ -174,7 +178,7 @@ def execute_loop_ir(design, A, B):
     return C
 ```
 
-**构件三：`apply_conversion()`——驱动器仿真。** op 级工作列表：合法 op 跳过、有 Pattern 的非法 op 被替换成目标 op 序列、没 Pattern 的非法 op 在 full 模式整体失败、partial 模式显式残留（对应 `applyFullConversion` / `applyPartialConversion` 的语义差别）。
+**构件三：`apply_conversion()`——驱动器仿真。** op 级工作列表：合法 op 跳过、有 Pattern 的非法 op 被替换成目标 op 序列；没 Pattern 时按合法性三态分流——**显式非法**的 op 在 full 和 partial 模式**都**整体失败（partial 不豁免它），**unknown**（既没标合法也没标非法）的 op full 失败、partial 允许残留给后续 Pass——这正是 `applyFullConversion` / `applyPartialConversion` 的语义差别（真实 MLIR 还有第三个入口 `applyAnalysisConversion`，只分析哪些 op 能被合法化、不做改写，今天用不到）。
 
 **构件四：TP1~TP6＋`make_probes()`——测试计划与它的"疫苗试验"。** 六个检查各管一个角度（类型表 vs 行主序计算值、地址 vs `ravel_multi_index`、初值策略执行 vs 同序参考、合法性收敛、边界缝合、端到端位等价）；然后**故意埋三个 bug**（P1 把 B 的 strides 换成行主序的逆序、P2 忘初始化、P3 内维边界误用 N），看矩阵里谁变红——这是 Day 84 交过的方法论：清单全绿是结果，探针能红才是清单被验证过的证据。
 
@@ -202,9 +206,14 @@ python3 lowering_design.py
 
 [PASS] TP4 合法性收敛
   主图（3 op）full 模式：成功 → 14 op，残留非法 op = 无
-  含 mini.conv 变体 full 模式：按预期整体失败 → 无法合法化 'mini.conv'：
-    没有注册对应的 ConversionPattern（模式=full，整体失败）
-  含 mini.conv 变体 partial 模式：成功但显式残留 ['mini.conv']（交给后续 Pass）
+  含 mini.conv 变体（mini 方言标非法）full 模式：按预期整体失败 →
+    无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=full，整体失败）
+  含 mini.conv 变体（mini 方言标非法）partial 模式：按预期整体失败 →
+    无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=partial，整体失败）
+  豁免变体（mini.conv 未标非法=unknown）full 模式：按预期失败 →
+    无法合法化 'mini.conv'：未标合法（unknown）且无 ConversionPattern（模式=full，只认合法清单，整体失败）
+  豁免变体（mini.conv 未标非法=unknown）partial 模式：
+    成功但显式残留 ['mini.conv']（unknown op 才是 partial 允许残留的对象）
 
 [PASS] TP6 执行等价
   循环 IR vs 同序参考：np.array_equal = True（max|diff| = 0.0e+00）
@@ -241,7 +250,7 @@ func @main(%a: memref<4x6xf32, strided<[6, 1]>>,
 }
 ```
 
-（常量下标 `%c0..%c6` 来自静态 shape：4←A.shape[0]、3←B.shape[1]、6←内维契约，1←步长；完整文件含这些常量的定义与注释。）
+（常量下标 `%c0..%c6` 来自静态 shape：4←A.shape[0]、3←B.shape[1]、6←内维契约，1←步长；完整文件含这些常量的定义与注释。）另注意：这是**示意 IR**，不是可直接 parse 的真实 MLIR——为可读性省略了 load/store 的尾随类型标注（`: memref<...>`）等真实语法要求（return/签名类型也未带 strided），贴进 mlir-opt 会 parse 失败；真实写法以 MemRef/scf 方言文档为准。文件头部的说明注释已声明这一点。
 
 ![实测结果：输出初始化三策略对照与探针红绿矩阵](images/04-results.svg)
 
@@ -262,15 +271,15 @@ A′：什么都不做（探针 P2）:             max|diff| = 7.770001e+02  ←
 
 **实验二：换形状。** `python3 lowering_design.py --shape 2 3 2`（练习模式，只打印不覆盖产出），真实结果：TP1~TP6 依然 6/6 PASS，探针 P1 的错误 strides 变成 [1,2]（随形状取行主序逆序）依旧四项全红，流量账变成 2×M×N×4 = 32 B。观察点：**形状变了，三张任务清单跟着变，但清单的"栏目"不变**——这正是把设计做成 `Design` 数据类的好处。
 
-**实验三：埋一个没有 Pattern 的 op。** TP4 里的 `mini.conv` 变体：full 模式报 `无法合法化 'mini.conv'`，partial 模式成功但残留 `['mini.conv']`。观察点：**失败模式也是设计决定**——今天选 full（宁可整体失败，不留半成品图），因为后续 Day 87+ 还没有接手的 Pass；等 mini.conv 的规则写好了再谈 partial。
+**实验三：埋一个没有 Pattern 的 op。** TP4 里的 `mini.conv` 变体分两档：`mini.conv` 仍被 mini 方言的非法标记覆盖时，full 与 partial 模式**都**整体失败（显式非法没有规则，partial 也不豁免）；把非法标记豁免掉（`mini.conv` 变回 unknown）后，full 模式照旧失败，partial 模式成功但显式残留 `['mini.conv']`。观察点：**失败模式也是设计决定**——今天选 full（宁可整体失败，不留半成品图），因为后续 Day 87+ 还没有接手的 Pass；真要把某个 op 留给后续 Pass，正确做法是**不把它标非法**（保持 unknown）再用 partial，等 mini.conv 的规则写好了再谈。
 
 ## 6. 常见错误与排查
 
 **错误一：转换到一半，IR 里同时出现 tensor 和 memref，类型对不上。**
-现象：诊断信息类似 `type mismatch: return 期望 tensor<4x3xf32>，拿到 memref<4x3xf32>`（TP5 的"不设钩子"分支就是它的复刻）。原因：DialectConversion 是渐进的——S1 之后入口已是 memref，体内某些消费者（return、还没降级的 op）还要 tensor，**中途状态必然两种类型并存**；TypeConverter 的物化钩子（`to_tensor`/`to_memref`）就是为缝合它准备的，忘了注册就断裂。定位：看诊断指出的 op 和它两端的类型，判断需要哪个方向的物化。修复：在 TypeConverter 里补对应方向的物化钩子；真实 MLIR 里 bufferization 已经提供了 `bufferization.to_tensor`/`to_memref` 这对标准实现。
+现象：诊断信息类似 `type mismatch: return 期望 tensor<4x3xf32>，拿到 memref<4x3xf32>`（TP5 的"不设钩子"分支就是它的复刻）。原因：DialectConversion 是渐进的——S1 之后入口已是 memref，体内某些消费者（return、还没降级的 op）还要 tensor，**中途状态必然两种类型并存**；TypeConverter 的物化钩子（`to_tensor`/`to_memref`）就是为缝合它准备的，忘了注册就断裂。定位：看诊断指出的 op 和它两端的类型，判断需要哪个方向的物化。修复：在 TypeConverter 里补对应方向的物化钩子；真实 MLIR 里 bufferization 已经提供了 `bufferization.to_tensor`/`to_memref` 这对标准实现（注：`to_memref` 在 LLVM main 已更名为 `to_buffer`，截至 LLVM 20.x 的发行版仍叫 to_memref，本教程的仿真沿用 to_memref 命名）。
 
 **错误二：`applyFullConversion` 整体失败，报"无法合法化某个 op"。**
-现象：`无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（模式=full，整体失败）`（TP4 的真实输出）。原因：这个 op 被标为非法（比如整个 mini 方言 `addIllegalDialect`），但没有对应的改写规则——非法是"必须消失"，不是"自动消失"。定位：诊断会指名道姓，顺着 op 名字查 Pattern 注册表。修复：三选一——补 Pattern；这个 op 其实合法，从非法清单里移除；确实要留给后续 Pass，改用 `applyPartialConversion` 并确认下游有人接手。
+现象：`无法合法化 'mini.conv'：没有注册对应的 ConversionPattern（显式非法，模式=full，整体失败）`（TP4 的真实输出）。原因：这个 op 被标为非法（比如整个 mini 方言 `addIllegalDialect`），但没有对应的改写规则——非法是"必须消失"，不是"自动消失"，而且 partial 模式也不豁免显式非法的 op（它只容忍 unknown op）。定位：诊断会指名道姓，顺着 op 名字查 Pattern 注册表。修复：三选一——补 Pattern；这个 op 其实合法，从非法清单里移除；确实要留给后续 Pass，先把它从非法清单里移除（保持 unknown），再改用 `applyPartialConversion` 并确认下游有人接手。
 
 **错误三：结果整体偏了一个固定值（比如每个元素都偏 777）。**
 现象：TP3/TP6 报不等价，且 max|diff| 恰好是那个"像常数"的值（实测 777.0001——垃圾初值的残留）。原因：输出初始化任务漏了——`memref.alloc` 不清零，读改写从垃圾值起步。这是 tensor→memref 最典型的语义落差：tensor 值"生来有内容"，memref 只是"一块内存的读法"。定位：看错误是否**全局、系统性**（所有元素错、错法一致）——索引错通常只影响部分元素或错得杂乱。修复：回到任务清单③，显式选方案 A（fill）或方案 B（iter_args）。
@@ -290,7 +299,7 @@ A′：什么都不做（探针 P2）:             max|diff| = 7.770001e+02  ←
 
 ### 选做挑战
 
-为 `mini.reshape` 设计折叠规则，吃掉 Day 83 终图里剩下的 `reshape((24,)→(4,6))`：写出（a）匹配条件——总元素数相同且输入 memref 连续（offset 0、strides 行主序）；（b）译文——不搬运数据，产出同一块存储的新视图（base/offset 不变，shape 换成 (4,6)、strides 换成 [6,1]）；（c）一条验收检查——视图读出的 24 个数与原存储逐位相同（Day 84 补讲 1 的 `shares_memory=True` 已给过证据）。进阶：仿照 §3.4 给 `mini.conv` 列出三张任务清单的草稿（提示：索引任务多出"窗口滑动"，输出初始化任务与 matmul 同构）。
+为 `mini.reshape` 设计折叠规则，吃掉 Day 83 终图里剩下的 `reshape(2,12→4,6)`：写出（a）匹配条件——总元素数相同且输入 memref 连续（offset 0、strides 行主序，本例输入 (2,12)、strides [12,1]）；（b）译文——不搬运数据，产出同一块存储的新视图（base/offset 不变，shape 换成 (4,6)、strides 换成 [6,1]）；（c）一条验收检查——视图读出的 24 个数与原存储逐位相同（Day 84 补讲 1 的 `shares_memory=True` 已给过证据）。进阶：仿照 §3.4 给 `mini.conv` 列出三张任务清单的草稿（提示：索引任务多出"窗口滑动"，输出初始化任务与 matmul 同构）。
 
 ## 8. 今日验收
 
@@ -308,3 +317,5 @@ A′：什么都不做（探针 P2）:             max|diff| = 7.770001e+02  ←
 明天（Day 86）动工：把今天 S2 的"规则表"变成真正的 ConversionPattern 骨架——用 ConversionPatternRewriter 提交改写、处理转换失败，先搭出能跑通匹配与骨架的空 Lowering Pass 和诊断测试。今天的三张任务清单就是它的填空题：类型、索引、初始化，各就各位。
 
 <!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->
