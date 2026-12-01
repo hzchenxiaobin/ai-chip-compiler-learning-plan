@@ -49,7 +49,7 @@ def fig1():
     b.append(text(W/2, 34, "项目冻结检查：四维联合验收 7/7 全绿", 16, bold=True))
     dims = [
         ("A 正确性", "D134 测试集在位 ✓\nD135 随机报告在位 ✓\n200 组全对 ✓", "3/3", GREEN),
-        ("B 编译时间", "D123 时间线在位 ✓\n（~394ms 教学量级）", "1/1", BLUE),
+        ("B 编译时间", "D123 时间线在位 ✓\n（~390ms 教学量级）", "1/1", BLUE),
         ("C 运行性能", "D138 基准在位 ✓\n4 个 shape 基线 ✓", "2/2", ORANGE),
         ("D 文档", "day-113~138 README\n26/26 全在 ✓", "1/1", PURPLE),
     ]
@@ -120,7 +120,7 @@ def fig2():
     b.append(text(W/2, 356, "分界的判定问题：「这个不修，本版本能发吗？」", 12, bold=True))
     b.append(text(W/2, 380, "能发→future（显式排期：第 21 周起逐项做）｜不能发→must-fix（本版本内修完）", 10.5))
     b.append(text(W/2, 402, "清单的诚实性：must-fix=0 是因为四维全绿，不是因为「不想修」——每项 future 都有出处", 10.5, MUTED))
-    save("02-issues.svg", "".join(b), h=440)
+    save("03-issues.svg", "".join(b), h=440)
 
 def fig3():
     b = []
@@ -158,7 +158,7 @@ def fig3():
     b.append(hand_rect(60, 372, 960, 66, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, 396, "第 20 周的答案：调试的核心是定位最早语义破坏点——", 12, bold=True))
     b.append(text(W/2, 420, "测试金字塔是地基、随机是军团、二分是手术刀、最小用例是标本、性能回归是底线、冻结是新的起点", 10.5))
-    save("03-roadmap.svg", "".join(b), h=460)
+    save("02-roadmap.svg", "".join(b), h=460)
 
 if __name__ == "__main__":
     fig1()

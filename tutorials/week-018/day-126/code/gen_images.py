@@ -94,10 +94,10 @@ def fig1():
     days = [
         ("D120", "CLI 骨架 0.1.0", "四份合同\n25 项测试", GREEN),
         ("D121", "S1 接入 0.2.0", "五闸＋五开关\n11→5 节点", GREEN),
-        ("D122", "S2~S5 接入 0.3.0", "七 pass＋失败诊断\n11 个 stage 文件", BLUE),
+        ("D122", "S2~S5 接入 0.3.0", "八组 pass＋失败诊断\n12 个 stage 文件", BLUE),
         ("D123", "可观测层", "四级粒度＋改写记录\n＋时间线", BLUE),
         ("D124", "端到端！", "S2 点循环＋S6 验证\n12/12 bitwise", ORANGE),
-        ("D125", "对照实验", "四组×五指标\nkernel 级计时", RED),
+        ("D125", "对照实验", "四组×四指标\nkernel 级计时", RED),
     ]
     dw, dh, dgap = 160, 130, 16
     dx0 = (W - (dw*6 + dgap*5)) / 2
@@ -115,7 +115,7 @@ def fig1():
     # 中：版本能力对照
     b.append(text(W/2, 280, "0.1.0 → 0.3.0：能力清单的变化", 14, bold=True))
     caps = [
-        ("周一有的", ["--help/--version", "退出码 0/1/2", "16 条诊断", "manifest 9 字段", "六阶段骨架日志"], GREEN),
+        ("周一有的", ["--help/--version", "退出码 0/1/2", "16 条诊断", "manifest 11 字段", "六阶段骨架日志"], GREEN),
         ("周五有的", ["以上全部（合同零退化）", "＋五开关＋四级 dump", "＋真实管道到汇编", "＋12/12 bitwise 验证", "＋四组对照＋收益表"], ORANGE),
     ]
     for i, (title, items, color) in enumerate(caps):
@@ -129,18 +129,18 @@ def fig1():
     b.append(hand_rect(80, 480, 900, 90, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, 504, "本周新增测试：108 项 PASS 判定（25+25+25+12+11+10）", 13, bold=True))
     b.append(text(W/2, 528, "D120 合同 25｜D121 开关矩阵 25｜D122 失败诊断 25｜D123 可观测 12｜D124 端到端 11｜D125 对照 10", 10.5))
-    b.append(text(W/2, 550, "＋今天干净重建 5/5（从空 outputs/ 重跑核心链全绿）——可复现性不是文档口号", 10.5, fill="#4a7c59"))
+    b.append(text(W/2, 550, "＋今天干净重建 5/5（两个重建目录从空重跑核心链全绿）——可复现性不是文档口号", 10.5, fill="#4a7c59"))
     save("01-overview.svg", "".join(b), h=600)
 
 
 # ── 图 2：干净重建的方法论 ──
 def fig2():
     b = []
-    b.append(text(W/2, 34, "干净重建：可复现性的最终验收——删掉一切输出，从零再跑一遍", 16, bold=True))
+    b.append(text(W/2, 34, "干净重建：可复现性的最终验收——删掉重建目录，从零再跑一遍", 16, bold=True))
 
     # 流程
     steps = [
-        ("① 删", "outputs/ 清空\n重建目录移除", RED),
+        ("① 删", "rmtree 两个重建目录\ne2e-rebuild/＋ab-rebuild/", RED),
         ("② 跑", "S1→S2→S4/S5→S6\n四组对照，5 步", ORANGE),
         ("③ 验", "每步断言结构结论\n（节点数/胶水/bitwise）", BLUE),
         ("④ 绿", "5/5 PASS＋产物在位", GREEN),
@@ -157,13 +157,13 @@ def fig2():
             b.append(arrow(x + sw_ + 2, 115, x + sw_ + 22, 115, sw=1.6))
 
     # 重建五步实录
-    b.append(text(W/2, 210, "重建五步实录（rebuild-log.txt，总耗时 ~9 秒）", 14, bold=True))
+    b.append(text(W/2, 210, "重建五步实录（rebuild-log.txt，总耗时 ~5.3 秒）", 14, bold=True))
     rows = [
         ("S1 图优化", "0.0s", "11 → 5 节点（fused 在位）", GREEN),
         ("S2 循环生成", "0.0s", "34 行（bias 融 k=0 + relu 在位）", GREEN),
-        ("S4/S5 管道", "0.8s", "七 pass 全过，胶水 0", GREEN),
-        ("S6 端到端验证", "3.8s", "12/12 bitwise 一致", GREEN),
-        ("四组对照", "4.3s", "A/B/C/D 正确性全过", GREEN),
+        ("S4/S5 管道", "0.6s", "八 pass 全过，胶水 0", GREEN),
+        ("S6 端到端验证", "0.9s", "12/12 bitwise 一致", GREEN),
+        ("四组对照", "3.8s", "A/B/C/D 正确性全过", GREEN),
     ]
     y = 232
     for name, t, detail, color in rows:
@@ -199,7 +199,7 @@ def fig3():
         ("产出", "0.1.0→0.3.0：七阶段全真实\n一条命令图 IR→汇编→12/12"),
         ("测试", "108 项判定＋干净重建 5/5"),
         ("核心问题", "六天零件怎么「装」成编译器？\n答案：合同先行＋逐日接入＋每天回归"),
-        ("优化对照", "-O2 展开反例：慢 60%\n（fmul 1→6 但体积代价>收益）"),
+        ("优化对照", "-O2 展开反例：慢约 60%~70%\n（fmul 1→6 但体积代价>收益）"),
         ("讲不清的", "块循环 Tiling 的 minic 化\nJIT 路线接入、多算子支持集"),
     ]
     y = 106

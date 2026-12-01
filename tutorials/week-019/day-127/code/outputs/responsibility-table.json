@@ -9,15 +9,15 @@
   {
     "item": "Stride/布局确定",
     "owner": "COMPILE",
-    "evidence": "S2 签名 strided<[K,1]> 写死行主序（gen_loop_ir_full）",
-    "real": "TVM: layout 自由变换；cuDNN: 运行期选 NHWC/NCHW",
+    "evidence": "S2 签名写死行主序：A strided<[K,1]>、B strided<[N,1]>、bias strided<[1]>（e2e.py 逐参数生成）",
+    "real": "TVM: layout 编译期自由变换；cuDNN: 布局由调用方在张量描述符里指定、按给定布局选算法",
     "note": "D57~D68 的布局课在 minic 里退化为固定行主序——教学取舍"
   },
   {
     "item": "Tile 参数选择",
     "owner": "COMPILE",
-    "evidence": "CLI --tile 传入，manifest.tile 记录（但 D125 证明教学版不消费）",
-    "real": "TVM/Ansor: 搜索空间+代价模型；AutoTVM: 运行期 autotune",
+    "evidence": "CLI --tile 传入、manifest.tile 记录（minic S2 消费成 scf.for 步长——D122 产物 %cTM=2；D124~126 e2e 复刻路径不消费——D125 对照）",
+    "real": "TVM/Ansor: 搜索空间+代价模型；AutoTVM: 编译前离线调优（ApplyHistoryBest 应用最优配置）",
     "note": "D106~D111 的调优管道是它的真身"
   },
   {
@@ -30,7 +30,7 @@
   {
     "item": "内存分配（输出缓冲区）",
     "owner": "RUNTIME",
-    "evidence": "kernel 内 memref.alloc → malloc(48)，每次调用都分配（stage-5.ll: %20 = call @malloc）",
+    "evidence": "kernel 内 memref.alloc → malloc(48)，每次调用都分配（stage-5.ll: %39 = call ptr @malloc(i64 48)）",
     "real": "TVM: 运行时 TVMArray 从 allocators 拿；CUDA: cudaMalloc 或池",
     "note": "D118 挂账的 malloc 债务——D131 结清（分配器/池）"
   },
@@ -59,21 +59,21 @@
     "item": "验证（结果对不对）",
     "owner": "TEST",
     "evidence": "S6 golden bitwise（verify_e2e，12/12）",
-    "real": "真实系统：UT 层面做，运行期不做逐次验证（太慢）",
+    "real": "UT 层面做，运行期不做逐次验证（太慢）",
     "note": "验证是『开发期职责』不是运行期——但 CI 里它守着每次提交"
   },
   {
     "item": "Kernel 缓存（编译结果复用）",
     "owner": "NONE",
     "evidence": "每次 minic 调用都全管道重跑（无缓存）",
-    "real": "Triton: @lru_cache 按 (shape,dtype) 缓存；TVM: 本地磁盘缓存",
+    "real": "Triton: JIT 按特化键进程内缓存＋磁盘 cache dir；TVM: 磁盘 cache 按 key",
     "note": "D129 特化将引入『按 shape 缓存』的雏形"
   },
   {
     "item": "错误诊断与恢复",
     "owner": "COMPILE",
-    "evidence": "E1xx/E2xx 诊断体系（minic.py DIAG_CODES）",
+    "evidence": "E1xx/E2xx 诊断体系（minic.py DIAG_CODES）——诊断在编译期报出",
     "real": "运行期错误（OOM/超时）由 Runtime 兜底重试或降级",
-    "note": "编译期诊断已完备；运行期恢复（D130 回退）下周见"
+    "note": "诊断＝COMPILE 已完备；运行期恢复缺位——D130 回退补上（变 RUNTIME）"
   }
 ]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 144 天 3 张 SVG。种子 144。"""
+"""第 144 天 SVG：01/02/04 由本脚本生成（03 为手工绘制，无生成脚本）。种子 144。"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -44,9 +44,9 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "约束与失败路径：校验 5 负例＋边界 3 极端＋v2 生成器", 16, bold=True))
     cards = [
-        ("C1 v2 生成器", "块内边界设计（min 钳制）\n教学边界：完整 addi+minsi\n留 README 详述\n七 pass 全通 ✓", GREEN),
+        ("C1 v2 生成器", "块内边界设计（min 钳制）\nIR 未落地：点循环仍全局边界\naddi+minsi 表达留作业（§7）\n七 pass 全通 ✓（管道层）", GREEN),
         ("C2 参数校验", "5 个负例全拒收：\n零分量/负分量/非整数\n非元组/二元组\nE202 诊断带理由", RED),
-        ("C3 边界三极端", "tile=(1,1,1) 退化 ✓\ntile=shape 单块 ✓\ntile>shape 钳制 ✓\n3/3 不许崩", ORANGE),
+        ("C3 边界三极端", "tile=(1,1,1) 退化 ✓\ntile=shape 单块 ✓\ntile>shape 越界步长 ✓\n3/3 不许崩（管道不崩）", ORANGE),
     ]
     for i, (name, body, color) in enumerate(cards):
         x = 60 + i * 330
@@ -101,7 +101,7 @@ def fig3():
     b.append(hand_rect(60, 510, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 534, "集成的验收：v0.5.0 冻结版的全套测试（D139 四维）＋新扩展的测试都绿——", 11.5, bold=True))
     b.append(text(W/2, 554, "「集成不改旧」——旧路径（tile=None）的行为零变化是红线", 10.5))
-    save("03-integrate.svg", "".join(b), h=580)
+    save("04-integrate.svg", "".join(b), h=580)
 
 if __name__ == "__main__":
     fig1()

@@ -128,16 +128,16 @@ def fig1():
              ("测量纪律", "D107 · 3+7/3+21"),
              ("全测＋模型", "D108~110 · 实测/预筛")]
     for i, (nm, day) in enumerate(steps):
-        x = 52 + i * 150
-        b.append(hand_rect(x, 78, 138, 54, GRAYC, 0.5, INK, 1.2))
-        b.append(text(x + 69, 99, nm, 10.5, INK, "middle"))
-        b.append(text(x + 69, 118, day, 9.2, MUTED))
+        x = 52 + i * 128
+        b.append(hand_rect(x, 78, 122, 54, GRAYC, 0.5, INK, 1.2))
+        b.append(text(x + 61, 99, nm, 10.5, INK, "middle"))
+        b.append(text(x + 61, 118, day, 8.2, MUTED))
         if i < len(steps) - 1:
-            b.append(arrow(x + 140, 105, x + 149, 105, MUTED, 1.4))
-    b.append(hand_rect(52 + 6 * 150, 74, 138, 62, ORANGE, 0.75, INK, 1.8))
-    b.append(text(52 + 6 * 150 + 69, 96, "集成验收", 11.5, INK, "middle", True))
-    b.append(text(52 + 6 * 150 + 69, 114, "D111 今天", 10, INK))
-    b.append(text(52 + 6 * 150 + 69, 128, "一条命令收口", 9.2, MUTED))
+            b.append(arrow(x + 123, 105, x + 127, 105, MUTED, 1.4))
+    b.append(hand_rect(52 + 6 * 128, 74, 122, 62, ORANGE, 0.75, INK, 1.8))
+    b.append(text(52 + 6 * 128 + 61, 96, "集成验收", 11.5, INK, "middle", True))
+    b.append(text(52 + 6 * 128 + 61, 114, "D111 今天", 10, INK))
+    b.append(text(52 + 6 * 128 + 61, 128, "一条命令收口", 8.2, MUTED))
 
     # ---- 中排：今天的六站流水线 ----
     b.append(text(52, 172, "今天的一条流水线：mini.matmul 文本进去，冠军＋报告出来",
@@ -177,7 +177,7 @@ def fig1():
     b.append(hand_line(52, 482, 928, 483, BORDER, 2))
     card(b, 100, 496, 780, 118, "集成验收的判据：不是『更快』，是『每个环节都还认账』",
          ["① 前端拒收坏 shape、闸门拒收超预算 tile、门拒收坏内核——三层 fail-closed 全点火；",
-          "② 模型预筛省掉 97% 的实测（144→9 个），S4 资源闸门真剪掉 72 个超预算候选；",
+          "② 模型预筛砍掉 93.8~99.6% 的实测（每 shape 只实测 9 个），S4 资源闸门真剪掉 72 个超预算候选；",
           "③ 同进程对照给出 recall@5 命中的硬证据；冠军名次只在同进程内宣布（D107 纪律）。",
           "集成不改零件、只装零件——改过的零件要重新验收，这是今天最重要的工程规矩。"],
           ORANGE, 11, 10, 0.4)
@@ -238,7 +238,7 @@ def fig2():
         y = 146 + i * 27
         b.append(hand_rect(640, y - 12, 74, 21, GREEN, 0.55, INK, 1.2))
         b.append(text(677, y + 3, "实测 ✓", 9, INK))
-        b.append(text(440, y + 3, rk, 10, INK, hot))
+        b.append(text(440, y + 3, rk, 10, INK, "middle", hot))
         b.append(text(484, y + 3, cfg, 10, INK, "start", hot))
         b.append(text(592, y + 3, pred, 10, INK))
     b.append(text(660, 292, "名额规则：每个 (order,U) 家族只留最优 tile 变体", 9.8, INK,
@@ -266,7 +266,7 @@ def fig2():
             b.append(hand_rect(440, y - 13, 330, 24, ORANGE, 0.5, INK, 1.4))
         b.append(text(452, y + 4, cfg, 9.6, INK, "start", hot))
         b.append(text(598, y + 4, s1, 9.6, INK))
-        b.append(text(676, y + 4, s2, 9.6, INK, hot))
+        b.append(text(676, y + 4, s2, 9.6, INK, "middle", hot))
         b.append(text(748, y + 4, note, 8.8, MUTED, "start"))
 
     # ---- 底部：S4 的闸门真剪东西 + 账本 ----
@@ -324,7 +324,7 @@ def fig3():
     b.append(text(742, 74, "搜索时间账：bench Σwall 对比", 12, INK, "middle", True))
     b.append(text(742, 91, "（基线 = D108 全测逐条累加，跨进程参考）", 9.4, MUTED))
     bw = 250
-    bars = [("S1", 7966, 2858), ("S2", 36941, 9353), ("S3", 23685, 5878)]
+    bars = [("S1", 7966, 2858), ("S2", 36941, 9343), ("S3", 23685, 5883)]
     for i, (sid, base, guide) in enumerate(bars):
         y = 122 + i * 56
         b.append(text(568, y + 5, f"{sid} 基线", 9.2, MUTED, "end"))
@@ -351,7 +351,7 @@ def fig3():
     # ---- 右下：验收③ 近对互换现象 ----
     card(b, 520, 344, 408, 138, "验收③：近对互换——调优器对当下环境负责",
          ["本进程：ikj 15.70 vs kij 17.10（同进程，4 个 shape 一致）",
-          "D108 进程：kij 15.80 vs ikj 16.99 → 冠军互换",
+          "D108 进程：kij 15.80 vs ikj 17.07 → 冠军互换",
           "同日另一轮复现：kij 3/3 与 D108 同配置——近对随机器",
           "状态互换（D107 漂移 ~8.6%），两边读数各自自洽",
           "结论：冠军只在同进程内宣布；跨进程对照只作参考"],
@@ -366,7 +366,7 @@ def fig3():
          RED, 10.5, 9.2, 0.4)
     card(b, 520, 500, 408, 100, "自检：31/31 项断言（self-test.txt）",
          ["前端 8 项（坏 shape/bias/返回类型全被拒）",
-          "空间/闸门 8 项 · 模型 6 项 · 门/编译 3 项",
+          "空间/闸门 11 项 · 模型 6 项 · 门/编译 3 项",
           "端到端 32³ mini 文本 → 冠军一条调用跑完",
           "血统：results-d108.jsonl sha256 钉死才允许基线对照"],
          GREEN, 10.5, 9.2, 0.42)

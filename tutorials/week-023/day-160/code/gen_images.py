@@ -59,7 +59,7 @@ def fig1():
         b.append(text(x + 130, y + 48, "✓ 在位", 10, bold=True, fill="#4a7c59"))
     b.append(hand_rect(60, 400, 960, 70, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 426, "干净复现的意义：文档可用性的终极测试——", 12, bold=True))
-    b.append(text(W/2, 450, "不是「文档写好了」而是「新人按图索骥能跑通」——每个 ✓ 都是一份「能被验证」的承诺", 10.5))
+    b.append(text(W/2, 450, "不是「文档写好了」而是「新人按图索骥找得到」——每个 ✓ 都是一份「能被验证」的在位承诺（走查只查在位）", 10.5))
     save("01-walkthrough.svg", "".join(b), h=480)
 
 def fig2():

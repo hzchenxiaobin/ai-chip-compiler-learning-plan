@@ -235,7 +235,7 @@ def fig2():
     # 值域层
     b.append(hand_rect(600, 78, 334, 60, BLUE, 0.3, INK, 1.5))
     b.append(text(767, 98, "值域层拦在门外：tm=511", 10.5, INK, "middle", True))
-    b.append(text(767, 116, "奇数 → 三项 padding 税（D104 对齐扫描）", 9.5, MUTED))
+    b.append(text(767, 116, "奇数 → 搭档非 8 倍数时 A/C 交 padding 税", 9.5, MUTED))
     b.append(text(767, 132, "511 ∤ 512 → 凭空多一套尾部（D95）", 9.5, MUTED))
     # 参数层
     b.append(hand_rect(600, 188, 334, 74, GREEN, 0.3, INK, 1.5))

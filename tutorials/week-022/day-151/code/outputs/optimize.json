@@ -1,4 +1,28 @@
 {
+  "meta": {
+    "shape": "160x160x160",
+    "kernel": "naive / tiled matmul+bias+relu（教学版：点循环全局边界）",
+    "compile": {
+      "baseline_expB": "llc -O0",
+      "expA_expC": "llc -O2"
+    },
+    "rounds": {
+      "baseline_expA": 5,
+      "expB_expC": 3
+    },
+    "inner_calls": {
+      "baseline_expA": 2,
+      "expB_expC": 1
+    },
+    "env": {
+      "machine": "arm64 Darwin",
+      "python": "3.9.6",
+      "numpy": "1.26.4",
+      "llvm": "Homebrew LLVM 23.1.5",
+      "date": "2026-11-15"
+    },
+    "repro": "cd tutorials/week-022/day-151/code && ./run_all.sh"
+  },
   "baseline": {
     "ms": 29.52,
     "gflops": 0.278,

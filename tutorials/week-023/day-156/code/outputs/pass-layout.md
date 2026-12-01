@@ -11,6 +11,6 @@
 ## 限制
   只折 transpose(const)；transpose(动态) 保留
 ## 前后 IR 示例
-  前：%4=transpose %3 perm=[1,0]（%3 是 const）
-  后：%12=const shape=[6,3] values=[转置后的值]
-  出处：D121 闸2（D64/65 的语义）
+  前：%4 = transpose %1 perm=[1, 0]（%1 是 const shape=[3,6]）
+  后：%1 = const shape=[6,3] values=[转置后的值]（就地折叠——编号保持 %1）
+  出处：D121 闸2 冻结产物（sw-no-layout → sw-all-on）／语义 D64/65

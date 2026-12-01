@@ -1,6 +1,7 @@
-; 第 118 天路线 3：JIT——lli 解释执行入口。
+; 第 118 天路线 3：JIT——lli 入口（lli 默认把模块 JIT 编译到内存再执行；
+; --force-interpret 才是逐条解释；--jit-kind=mcjit 可选经典 MCJIT 引擎）。
 ; 与 gemm-3.ll 拼接成单模块（run_all.sh 完成 cat），lli 不产任何中间文件：
-; parse ->（可选 opt）-> MCJIT 编译到内存 -> 执行 main。
+; parse ->（可选 opt）-> JIT 编译到内存 -> 执行 main。
 ; 数据以全局常量内嵌（教学规模）；描述符在全局区构造后传给包装函数。
 @A = global [24 x float] [float 5.000000e-01, float -1.000000e+00, float 2.000000e+00, float 0.000000e+00, float 1.500000e+00, float -5.000000e-01,
                           float 1.000000e+00, float 1.000000e+00, float 1.000000e+00, float 1.000000e+00, float 1.000000e+00, float 1.000000e+00,
@@ -31,8 +32,11 @@ body:
   %cptr = load ptr, ptr @Cdesc                 ; 读回 kernel 填充的 malloc 指针
   %addr = getelementptr float, ptr %cptr, i64 %i
   %v = load float, ptr %addr
+  %vd = fpext float %v to double                ; printf 变参的 C 默认参数提升：
+                                                ; float 必须显式提升成 double，漏写在
+                                                ; Linux aarch64 上打印全 0.00（README 错误 5）
   %idx32 = trunc i64 %i to i32
-  call i32 (ptr, ...) @printf(ptr @.fmt, i32 %idx32, float %v)
+  call i32 (ptr, ...) @printf(ptr @.fmt, i32 %idx32, double %vd)
   %next = add i64 %i, 1
   br label %loop
 exit:

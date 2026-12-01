@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 136 天核心模块：bisect.py——Pass 二分定位。
+"""第 136 天核心模块：pass_bisect.py——Pass 二分定位。
 
 计划条目："实现或脚本化逐个关闭 Pass 的调试流程，对一个故意注入的错误
 进行定位；产出：Pass 调试工具和定位记录。"
@@ -15,11 +15,31 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.join(HERE, "outputs"))
-LLVM = "/opt/homebrew/opt/llvm/bin"
+
+
+def find_tool(name: str, llvm_bin: str = "") -> str:
+    """D122/TP0 的教训：PATH 里没有 ≠ 机器上没有。依次找：llvm_bin → PATH → 常见安装位。"""
+    if llvm_bin:
+        p = os.path.join(llvm_bin, name)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    p = shutil.which(name)
+    if p:
+        return p
+    for cand in ("/opt/homebrew/opt/llvm/bin", "/usr/lib/llvm-18/bin",
+                 "/usr/lib/llvm/bin", "/usr/local/opt/llvm/bin"):
+        p = os.path.join(cand, name)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return ""
+
+
+MLIR_OPT = find_tool("mlir-opt")
 
 # D122 的八条 pass（顺序合同）
 PASSES = [
@@ -59,7 +79,7 @@ def run_prefix(ir_text: str, n_passes: int, inject_at: int = -1) -> dict:
     for i in range(min(n_passes, len(PASSES))):
         name, flags = PASSES[i]
         nxt = os.path.join(OUT, f"bisect-p{i:02d}.mlir")
-        r = subprocess.run([f"{LLVM}/mlir-opt", cur] + flags + ["-o", nxt],
+        r = subprocess.run([MLIR_OPT, cur] + flags + ["-o", nxt],
                            capture_output=True, text=True)
         if r.returncode != 0:
             return {"ok": False, "semantics_ok": False, "last_pass": name,
@@ -82,6 +102,10 @@ def run_prefix(ir_text: str, n_passes: int, inject_at: int = -1) -> dict:
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    if not MLIR_OPT:
+        print("错误：找不到 mlir-opt（PATH 与常见安装位都没有——"
+              "把 mlir-opt 所在目录加进 PATH，或改 find_tool 的候选目录）")
+        return 2
     INJECT_AT = 3   # 在第 4 条 pass（convert-func-to-llvm，索引 3）后注入
 
     print("== B1 全开基线（不注入——确认干净）==")
@@ -94,21 +118,33 @@ def main():
 
     print("\n== B3 二分定位（前缀递增法）==")
     culprit = None
+    first_bad = None
     for n in range(0, len(PASSES) + 1):
         r = run_prefix(SIMPLE_IR, n, inject_at=INJECT_AT)
         marker = "✓好" if r["semantics_ok"] else "✗坏"
         print(f"  前 {n} 条（末条 {r['last_pass']}）：语义 {marker}")
-        if n > INJECT_AT and not r["semantics_ok"] and culprit is None:
-            culprit = PASSES[INJECT_AT][0]
-    print(f"\n  定位结果：错误首次出现在前 {INJECT_AT+1} 条之后——嫌疑 pass：{culprit}")
-    print(f"  （注入点确实是第 {INJECT_AT+1} 条（{PASSES[INJECT_AT][0]}）——定位正确！）")
+        # 定位＝扫描判定序列找首个 ✗ 前缀（不读注入参数——工具与注入点无关）
+        if first_bad is None and not r["semantics_ok"]:
+            first_bad = n
+            culprit = PASSES[n - 1][0] if n > 0 else "(原始输入本身)"
+    if culprit is None:
+        print("\n  定位结果：九级判定全好——没有可定位的坏前缀")
+    else:
+        print(f"\n  定位结果：错误首次出现在前 {first_bad} 条之后——嫌疑 pass：{culprit}")
+        print(f"  （注入点确实是第 {INJECT_AT+1} 条（{PASSES[INJECT_AT][0]}）——定位正确！）")
 
     print("\n== B4 定位效率对比 ==")
     n_passes = len(PASSES)
-    print(f"  暴力法（逐条重跑全管道）：O(n²)＝{n_passes}×{n_passes}={n_passes**2} 次 pass 执行")
-    print(f"  前缀法（本次）：{sum(range(n_passes+1))} 次 pass 执行")
-    print(f"  真二分（好/坏判定二分）：~{n_passes}*log2({n_passes})≈{int(n_passes*3)} 次——"
-          f"教学规模差距小，pass 数百条时二分是唯一选择")
+    prefix_calls = sum(range(n_passes + 1))          # 0+1+…+8（按管道条目＝mlir-opt 调用）
+    prefix_passes = sum(range(2, n_passes + 2))      # 0+2+3+…+9（按 pass 个数）
+    print(f"  逐条开关（＝暴力法：每条关一次、全管道重跑）O(n²)＝{n_passes}×{n_passes}={n_passes**2} 次管道调用")
+    print(f"  前缀法（本次）：{prefix_calls} 次管道调用＝0+1+…+{n_passes}"
+          f"（按 pass 个数算是 {prefix_passes}——首条 --canonicalize+--cse 一次调用跑 2 个 pass）")
+    print(f"  真二分（好/坏判定二分）：~{n_passes}*log2({n_passes})≈{int(n_passes*3)} 次管道调用"
+          f"（{n_passes+1} 个候选前缀最坏 {(n_passes+1).bit_length()} 次判定）")
+    print("  教学规模差距小；pass 数百条时，从头重跑的实现里二分的重跑次数最少——"
+          "逐条推进＋保留中间 IR 的线性走查（D123 快照形态）更省；"
+          "非单调（错误被抵消）时二分同样失效，退回逐条开关")
 
     ok = culprit == PASSES[INJECT_AT][0]
     print(f"\n结论：注入的错误被精确定位到「{culprit}」——{'PASS' if ok else 'FAIL'}")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 第 116 天一键复现：源 IR 一致性校验 + 主运行（2×2，9 项检查）+ 形状对照（2×3，10 项），
-# 本机实测 1 秒内跑完（2026-11-13，aarch64，Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0）。
+# 本机实测 1 秒内跑完（2026-11-30，aarch64，Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0）。
 set -euo pipefail
 cd "$(dirname "$0")"
 

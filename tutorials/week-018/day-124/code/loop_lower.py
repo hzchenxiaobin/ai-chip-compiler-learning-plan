@@ -4,7 +4,8 @@
 S2 循环生成：fused_matmul_bias_relu / matmul / add / relu / reshape /
            const → D117 的 gemm.mlir 风格（scf.for 三重循环＋memref）
 S3 Tiling： tile 参数 → 循环边界常量（min 钳制接住边界，D90 语义）
-S4 Lowering：调用真实 mlir-opt 七 pass 管道（D117 同款）＋ mlir-translate
+S4 Lowering：调用真实 mlir-opt 八组 pass 管道（1 条优化＋6 条转换＋1 条
+            清胶水，D117 同款）＋ mlir-translate
 S5 代码生成：llvm-as / llc（或直接 clang 消费 .ll）
 
 失败诊断（今天的主题之一，计划条目："Conversion 失败时如何保留诊断
@@ -186,7 +187,7 @@ def run_s45(loop_ir: str, out_dir: str, llvm_bin: str = "",
     open(cur, "w").write(loop_ir + "\n")
     stages.append(("S2", f"循环 IR 落盘 stage-2-loop.mlir"))
 
-    # S4：七 pass（每条 pass 单独跑——失败时能精确指认是哪条）
+    # S4：八组 pass（每条单独跑——失败时能精确指认是哪条）
     pass_idx = 3
     for name, flags in PASSES:
         nxt = os.path.join(out_dir, f"stage-4-{pass_idx:02d}-{name}.mlir")

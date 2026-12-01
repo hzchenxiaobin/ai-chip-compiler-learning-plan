@@ -4,10 +4,14 @@
 #
 #   路线 1（AOT-静态链接）: .ll + driver.c -> clang -> 可执行文件（进程外、一次编译反复运行）
 #   路线 2（AOT-共享库）  : .ll -> .o -> libgemm.dylib；python3 + ctypes 加载调用（进程外库、进程内调用）
-#   路线 3（JIT-lli）     : .ll + jit_main.ll -> lli 直接解释执行（无任何产物文件）
-#   路线 4（JIT-mcjit）   : .ll 由 C 驱动内嵌 LLVM MCJIT API 即时编译执行（真实 JIT 引擎路径）
+#   路线 3（JIT-lli）     : .ll + jit_main.ll -> lli JIT 编译到内存执行（无任何产物文件；
+#                           lli 默认 JIT，--force-interpret 才是解释器，--jit-kind=mcjit 可选经典引擎）
+#   路线 4（JIT-mcjit）   : .ll 由 C 驱动内嵌 LLVM MCJIT API 即时编译执行（lli 保留的经典引擎路径）
 #
-# 用法：./run_all.sh          # 在本机（macOS arm64）或 Linux aarch64 均可运行
+# 用法：./run_all.sh          # 在 macOS arm64 或 Linux aarch64 均可运行
+#   （需 clang/clang++/lli/llc 在同一 LLVM 安装里，路线 4 另需 LLVM 头文件与 libLLVM；
+#    Linux 侧已在 Ubuntu LLVM 18.1.8 上复验：路线 2/3/4 直接可跑，路线 1 等价路径
+#    llc -filetype=obj + gcc 亦 12/12）
 # 产物写进 outputs/，报告写 outputs/report.txt
 set -uo pipefail
 
@@ -57,9 +61,11 @@ sec "[TP1] 路线 1 AOT-静态：clang 编 .ll + driver.c -> 可执行文件"
   "$CLANG" "$GEMM_LL" "$HERE/driver.c" -o "$OUT/gemm_aot" -O2 2>"$OUT/aot-build.log"
   [ -x "$OUT/gemm_aot" ] && ok "编译链接成功（警告 -Woverride-module 见 build log，无害）" || bad "编译失败"
   "$OUT/gemm_aot" > "$OUT/aot-result.txt"
-  if diff -q "$OUT/aot-result.txt" <(grep -E '^C\[' "$OUT/golden.txt" | sed 's/^C\[/C[/') >/dev/null 2>&1 \
-     || "$OUT/gemm_aot" | tail -1 | grep -q "12/12"; then
-    ok "12/12 点与 golden 一致"
+  # 双裁判：外部裁判（输出逐行 diff golden.txt 的 C 行）＋ 驱动内嵌 golden 自检
+  #（练习 1 故意改错驱动内嵌的 golden 时，后者会把 PASS 变成 FAIL）
+  if diff -q <(grep -E '^C\[' "$OUT/aot-result.txt") <(grep -E '^C\[' "$OUT/golden.txt") >/dev/null 2>&1 \
+     && "$OUT/gemm_aot" | tail -1 | grep -q "12/12"; then
+    ok "12/12 点与 golden 一致（外部 diff＋驱动自检双判）"
   else
     bad "结果与 golden 不一致"
   fi
@@ -83,7 +89,7 @@ sec "[TP2] 路线 2 AOT-共享库：.ll -> .o -> libgemm.dylib/so；ctypes 调�
   grep -q "第二轮:.*12/12 点 bitwise 一致" "$OUT/so-result.txt" && ok "同一进程第二轮调用 12/12（kernel 无状态、可复用）" || bad "第二轮结果不一致"
 
 # ─────────────────────────────────────────────
-sec "[TP3] 路线 3 JIT-lli：jit_main.ll 拼 gemm-3.ll，lli 解释执行（零产物文件）"
+sec "[TP3] 路线 3 JIT-lli：jit_main.ll 拼 gemm-3.ll，lli JIT 编译到内存执行（零产物文件）"
   cat "$GEMM_LL" "$HERE/jit_main.ll" > "$OUT/jit_combined.ll"
   "$LLI" "$OUT/jit_combined.ll" > "$OUT/lli-result.txt" 2>&1
   if grep -q "C\[11\]=27.00" "$OUT/lli-result.txt"; then
@@ -99,7 +105,7 @@ sec "[TP3] 路线 3 JIT-lli：jit_main.ll 拼 gemm-3.ll，lli 解释执行（零
   fi
 
 # ─────────────────────────────────────────────
-sec "[TP4] 路线 4 JIT-MCJIT：C++ 驱动内嵌 LLVM JIT API（真实引擎路径，配 -O2）"
+sec "[TP4] 路线 4 JIT-MCJIT：C++ 驱动内嵌 LLVM JIT API（lli 保留的经典 MCJIT 引擎路径，配 -O2）"
   "$CLANGXX" "$HERE/mcjit_driver.cpp" -o "$OUT/mcjit_driver" \
     -I"$LLVM_BIN/../include" -L"$LLVM_BIN/../lib" \
     $( [ "$(uname)" = "Darwin" ] && echo "-Wl,-rpath,$LLVM_BIN/../lib" || echo "-Wl,-rpath,$LLVM_BIN/../lib" ) \
@@ -116,8 +122,10 @@ sec "[TP4] 路线 4 JIT-MCJIT：C++ 驱动内嵌 LLVM JIT API（真实引擎路�
 
 # ─────────────────────────────────────────────
 sec "[TP5] 执行语义实验：malloc 债务与 out 缓冲区误区"
-  # 实验设计：driver.c 的第 1 版错误示范——把 C 数组当 out 缓冲区传（传 &dc 而 dc.alloc=NULL）
-  # 期望：segfault 或读到 NULL。这正是 README 6.1 的常见错误。
+  # 实验设计：driver_wrong.c——把静态区 C 数组当 out 缓冲区传给包装。
+  # 实际行为：不崩溃（只打印、不解引用 dc.alloc）——C[0..2] 全 0（静态区
+  # BSS，kernel 从未写），dc.alloc 被包装覆盖为 kernel malloc 的堆指针。
+  # 这正是 README 错误 1 的现场。
   "$CLANG" "$GEMM_LL" "$HERE/driver_wrong.c" -o "$OUT/gemm_wrong" -O2 2>/dev/null
   if [ -x "$OUT/gemm_wrong" ]; then
     set +e
@@ -125,10 +133,9 @@ sec "[TP5] 执行语义实验：malloc 债务与 out 缓冲区误区"
     RC=$?
     set -e
     if [ "$RC" -ne 0 ]; then
-      ok "错误示范按预期崩溃（退出码 $RC）——@gemm 把结果写进自己 malloc 的缓冲区，外部 C 数组不会被写"
+      bad "错误示范异常崩溃（退出码 $RC）——按语义它不应崩（不解引用 dc.alloc）"
     else
-      # lli 下未崩则检查是否打印了 NULL 提示
-      grep -q "NULL\|0.00" "$OUT/wrong-result.txt" && ok "错误示范未崩但读到空指针/垃圾——语义正确的失败" || bad "错误示范未按预期失败"
+      grep -q "全 0：kernel 从未写这里" "$OUT/wrong-result.txt" && ok "错误示范未崩：C 数组全 0（kernel 从未写）、dc.alloc 已被换成 kernel malloc 的堆指针——语义正确的失败" || bad "错误示范输出不符预期"
     fi
   fi
 

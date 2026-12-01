@@ -6,6 +6,7 @@
       "M": 6,
       "K": 4,
       "N": 16,
+      "data_seed": 2026111500,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -13,6 +14,7 @@
       "M": 8,
       "K": 14,
       "N": 5,
+      "data_seed": 2026111501,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -20,6 +22,7 @@
       "M": 11,
       "K": 7,
       "N": 12,
+      "data_seed": 2026111502,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -27,6 +30,7 @@
       "M": 7,
       "K": 3,
       "N": 3,
+      "data_seed": 2026111503,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -34,6 +38,7 @@
       "M": 8,
       "K": 14,
       "N": 6,
+      "data_seed": 2026111504,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -41,6 +46,7 @@
       "M": 5,
       "K": 6,
       "N": 4,
+      "data_seed": 2026111505,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -48,6 +54,7 @@
       "M": 4,
       "K": 8,
       "N": 6,
+      "data_seed": 2026111506,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -55,6 +62,7 @@
       "M": 4,
       "K": 13,
       "N": 3,
+      "data_seed": 2026111507,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -62,6 +70,7 @@
       "M": 8,
       "K": 5,
       "N": 16,
+      "data_seed": 2026111508,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -69,6 +78,7 @@
       "M": 14,
       "K": 9,
       "N": 15,
+      "data_seed": 2026111509,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -76,6 +86,7 @@
       "M": 13,
       "K": 16,
       "N": 4,
+      "data_seed": 2026111510,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -83,6 +94,7 @@
       "M": 16,
       "K": 14,
       "N": 8,
+      "data_seed": 2026111511,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -90,6 +102,7 @@
       "M": 3,
       "K": 3,
       "N": 7,
+      "data_seed": 2026111512,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -97,6 +110,7 @@
       "M": 12,
       "K": 10,
       "N": 6,
+      "data_seed": 2026111513,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -104,6 +118,7 @@
       "M": 2,
       "K": 3,
       "N": 9,
+      "data_seed": 2026111514,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -111,6 +126,7 @@
       "M": 15,
       "K": 9,
       "N": 15,
+      "data_seed": 2026111515,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -118,6 +134,7 @@
       "M": 8,
       "K": 15,
       "N": 7,
+      "data_seed": 2026111516,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -125,6 +142,7 @@
       "M": 11,
       "K": 15,
       "N": 11,
+      "data_seed": 2026111517,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -132,6 +150,7 @@
       "M": 9,
       "K": 14,
       "N": 11,
+      "data_seed": 2026111518,
       "note": "k 少一圈的 golden vs 正确 kernel"
     },
     {
@@ -139,6 +158,7 @@
       "M": 6,
       "K": 9,
       "N": 13,
+      "data_seed": 2026111519,
       "note": "k 少一圈的 golden vs 正确 kernel"
     }
   ]

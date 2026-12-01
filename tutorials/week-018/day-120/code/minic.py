@@ -4,9 +4,11 @@
 今天只做「设计＋合同」，不做全部集成（那是 D121~D125 的活）：
   1. 参数解析：输入/输出目录/优化级别/tile/dump/verify/emit
   2. 帮助文本：--help 是 CLI 的第一份合同（用户读的第一行文档）
-  3. 诊断体系：E1xx CLI 错误（参数层）/ E2xx 编译错误（管道层）/ W1xx 警告
-     每条诊断带：代码、位置（哪个文件哪一行）、原因、修复建议
-  4. 退出码合同：0 成功 / 1 编译失败 / 2 用法错误（与 clang/gcc 同族）
+   3. 诊断体系：E1xx CLI 错误（参数层）/ E2xx 编译错误（管道层）/ W1xx 警告
+      E 码每条带：代码、位置（哪个文件哪一行）、原因、修复建议；
+      W 码一行提示（无修复建议，不改变退出码）
+   4. 退出码合同：0 成功 / 1 编译失败 / 2 用法错误（与 argparse 同族：
+      argparse 的用法错误也退出 2；注意 clang/gcc 的用法错误退出 1）
   5. 管道骨架：six 阶段占位（S1 图优化→S2 循环生成→S3 Tiling→S4 LLVM
      Lowering→S5 代码生成→S6 验证），今天 S1~S6 只有骨架日志与阶段检查，
      真实集成从明天开始（D121 接图优化）
@@ -62,7 +64,7 @@ DIAG_CODES = {
              "逐点对照 golden；先看 max_abs_err 的大小判断是布局错还是计算错"),
     # W1xx：警告（不改变退出码）
     "W101": "tile {value} 大于 shape {shape}：整块退化为单 tile（不影响正确性）",
-    "W102": "-O0 下 --tile 仍会生效（Tiling 属于 O2+；O0 的 tile 仅写日志）",
+    "W102": "-O0 下 --tile 不生效（Tiling 属于 O2+；O0 的 tile 仅写日志）",
     "W103": "--emit dump 会保留全部中间产物，磁盘占用 ≈ 每阶段 10~100 KB",
 }
 
@@ -89,7 +91,8 @@ class Diagnostic:
 
 
 # ──────────────────────────────────────────────────────────
-# 退出码合同（与 clang/gcc 同族，脚本可编程消费）
+# 退出码合同（0/1/2 三态，用法错误 2——与 argparse/grep/diff 同族，
+# 脚本可编程消费；clang/gcc 的用法错误与编译错误一律退出 1）
 # ──────────────────────────────────────────────────────────
 EXIT_OK = 0        # 编译成功且（若要求）验证通过
 EXIT_COMPILE = 1   # 编译/验证失败（输入或管道问题——重试无意义除非改输入）
@@ -213,7 +216,7 @@ def run_pipeline(opts: Options) -> int:
     真实集成排期：D121 S1（图优化＋开关）；D122 S2~S5（循环/Tiling/
     Lowering/CG＋失败诊断）；D123 dump 全量；D124 S6 验证；D125 开关对照。
     """
-    # 输入预检（今天唯一真实执行的部分）：读入并数 op
+    # 输入预检（今天唯一真实执行的部分）：读入并数非注释行
     try:
         src = open(opts.input).read()
     except OSError as e:
@@ -221,9 +224,9 @@ def run_pipeline(opts: Options) -> int:
         print(d.render(), file=sys.stderr)
         return EXIT_COMPILE
     n_lines = len(src.splitlines())
-    n_ops = sum(1 for ln in src.splitlines()
-                if ln.strip() and not ln.strip().startswith("//"))
-    opts.stage_log.append(("S0", f"读入 {opts.input}：{n_lines} 行、约 {n_ops} 条 op"))
+    n_nc = sum(1 for ln in src.splitlines()
+               if ln.strip() and not ln.strip().startswith("//"))
+    opts.stage_log.append(("S0", f"读入 {opts.input}：{n_lines} 行、非注释 {n_nc} 行"))
 
     if opts.opt_level >= 2:
         opts.stage_log.append(("S3", f"tile=({opts.tile[0]},{opts.tile[1]},"

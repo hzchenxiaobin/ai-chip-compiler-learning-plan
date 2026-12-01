@@ -75,7 +75,7 @@ PYEOF
   grep -q "结构无变化" "$R" && ok "无操作 pass 也如实记录（'结构无变化'）" || bad "缺无变化记录"
 
 # ── TP3 时间线：哪个阶段最贵 ──
-sec "[TP3] 时间线：11 个计时点进 manifest"
+sec "[TP3] 时间线：11 个计时点落盘 timeline.txt"
   "$PY" - <<'PYEOF' | tee -a "$R"
 from graph_passes import parse_graph, run_s1
 from loop_lower import gen_loop_ir
@@ -112,9 +112,10 @@ assert slowest["ms"] > 0, "耗时为负？"
 print(f"    最慢：{slowest['note']}")
 PYEOF
 
-# ── TP5 minic 集成：--dump-ir 升级为四级 ──
-sec "[TP5] minic 集成：--dump-ir=off/stages/passes/full"
-  # 修改版 minic 今天先用环境观察方式；验证 CLI 形态已备
+# ── TP5 四级粒度枚举：可编程消费（minic 的 CLI 接线是后续日的工作） ──
+sec "[TP5] 四级粒度枚举可编程消费（minic 的 --dump-ir CLI 接线待后续日）"
+  # minic 的 --dump-ir 仍是 D122 的布尔开关（store_true）；四级粒度今天
+  # 以 Observability.LEVELS 提供可编程消费，CLI 形态的升级留给后续日
   "$PY" -c "
 from observability import Observability
 o = Observability('passes', '/tmp/x')

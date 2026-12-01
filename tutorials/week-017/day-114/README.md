@@ -1,6 +1,6 @@
 # 第 114 天：设计最终 Lowering 路径——循环 IR 进海关前，先把"翻译手册"写成可执行的清单
 
-> **今日目标**：完成本教程后，你能做到五件事——用自己的话讲清 TypeConverter 在最终 Lowering 里管什么（把 `index` 换成 `i64`、把 `memref` 换成 5 字段描述符结构体、把不认识的类型挡在门外）、ConversionTarget 的"终态合法性"和"本 Pass 合法性"差在哪（终态：终图只允许 `llvm.*`）；独立填出 `mini`／循环／内存三类 Operation 的转换目标清单，并说清每一行"目标 op 序列"和"暂不支持"的理由；用同一段 Pattern 注册表分别跑 **全量转换** 和 **部分转换**，预测并解释两种模式下残留 op 的差别（缺 `scf.for` 模式时残留几个、缺 `memref` 模式时又如何），读懂残留报告；独立运行 `final_lowering.py` 复现类型表、合法性清单、目标形态与真机验证（llvmlite 22.1.0 JIT 执行 GEMM 与参考逐位一致），以及三个探针的真实失败数字。
+> **今日目标**：完成本教程后，你能做到五件事——用自己的话讲清 TypeConverter 在最终 Lowering 里管什么（把 `index` 换成 `i64`、把 `memref` 换成 5 字段描述符结构体、把不认识的类型挡在门外）、ConversionTarget 的"终态合法性"和"本 Pass 合法性"差在哪（终态：终图只允许 `llvm.*`）；独立填出 `mini`／循环／内存三类 Operation 的转换目标清单，并说清每一行"目标 op 序列"和"暂不支持"的理由；用同一段 Pattern 注册表分别跑 **全量转换** 和 **部分转换**，预测并解释两种模式下残留 op 的差别（缺 `scf.for` 模式时残留几个、缺 `memref` 模式时又如何），读懂残留报告；独立运行 `final_lowering.py` 复现类型表、合法性清单、目标形态与真机验证（llvmlite 0.50.0 内嵌 LLVM 22.1.0，JIT 执行 GEMM 与参考逐位一致），以及三个探针的真实失败数字。
 > **预计时间**：学习 40 分钟＋实践 50 分钟
 > **前置准备**：Python 3.11＋numpy＋llvmlite（本文环境：aarch64 Linux，Python 3.11.4，numpy 1.26.4，llvmlite 0.50.0 内嵌 LLVM 22.1.0，与 D113 同机）。本机没有安装 MLIR——与 D57~D113 一致，用 Python 复刻 MLIR DialectConversion 的角色分工（TypeConverter／ConversionTarget／ConversionPattern／驱动器），但**目标形态本身用真 LLVM（llvmlite）验证**。内容上需要：D85 的"四角色"结论（第一次 Lowering 的施工图）、D86~D105 的循环与内存表示（今天的输入就是它们的产物）、D113 的 LLVM Dialect 语法与三条导出规则（R1 重编号、R2 常量内联、R3 块参数变 phi）。
 > **今日产出**：`code/final_lowering.py`（类型表＋合法性清单＋模式注册表＋两种驱动＋测试与探针，全部可运行）、`code/loop_ir.mlir`（输入源 IR）、`code/variants/residual.mlir`（残留对照输入）、`code/outputs/design-doc.md`（最终 Lowering 设计文档）、`code/outputs/legality-checklist.md`（合法性清单——今日主产出）、`code/outputs/llvm-dialect-target.mlir`（目标形态样板）、`code/outputs/gemm.ll`（真机验证用 LLVM IR）、`code/outputs/conversion-report.txt`（检查＋对照实验报告）＋本文 4 张手绘图。
@@ -11,7 +11,7 @@ D113 结束时，你读过了"目标语言"的样本：一个 `llvm.func @step`�
 
 和 D85 面对完全相同的处境：动工写 Pass 之前，先把翻译手册写成清单。D85 当时要翻译的是 `mini.matmul` → 三重循环＋内存，那是**第一次 Lowering**；今天要翻译的是循环 IR（`scf.for`＋`memref`＋`arith`）→ LLVM 方言，这是**最终 Lowering**。两次翻译用的是同一套 MLIR 框架（DialectConversion 的四个角色），要回答的是同样四个问题：**终图什么算合法（ConversionTarget）？类型怎么换（TypeConverter）？每条 op 翻译成什么（ConversionPattern）？翻不完的怎么办（驱动器）**。区别只在答案的具体内容——第一次 Lowering 把 `tensor` 换成 `memref`，最终 Lowering 把 `memref` 换成 5 字段描述符结构体；第一次的终态允许 `scf`/`memref`，最终 Lowering 的终态**只允许 `llvm.*`**。
 
-为什么不能直接开始写代码？因为最终 Lowering 的四个答案比第一次更"卡脖子"：**类型上**，`index` 在 LLVM 方言里根本不存在（LLVM 方言只认内置兼容类型），`memref` 必须变成 `(allocated_ptr, aligned_ptr, offset, sizes[], strides[])` 五字段结构体——字段顺序记错一个，所有地址全错；**合法性上**，"合法"分两层——每个 Pass 自己的合法集（比如只转 `scf` 的 Pass 允许 `memref` 留着）和整条管道的终态合法集，混为一谈就会在 D117 导出时才发现漏了一个模式；**失败模式上**，MLIR 给了三种驱动模式（full／partial／greedy），"残留 op"在 full 模式下是整批退回，在 partial 模式下是留着＋打报告——选哪种、残留报告给谁看，是今天要定的事。任何一处含糊，D115 写函数转换、D116 写算子转换时就会返工。
+为什么不能直接开始写代码？因为最终 Lowering 的四个答案比第一次更"卡脖子"：**类型上**，`index` 在 LLVM 方言里根本不存在（LLVM 方言只认内置兼容类型），`memref` 必须变成 `(allocated_ptr, aligned_ptr, offset, sizes[], strides[])` 五字段结构体——字段顺序记错一个，所有地址全错；**合法性上**，"合法"分两层——每个 Pass 自己的合法集（比如只转 `scf` 的 Pass 允许 `memref` 留着）和整条管道的终态合法集，混为一谈就会在 D117 导出时才发现漏了一个模式；**失败模式上**，MLIR 给了三种转换模式（full／partial／analysis——analysis 只分析哪些 op 可合法化、不做实际重写），"残留 op"在 full 模式下是整批退回，在 partial 模式下是留着＋打报告——选哪种、残留报告给谁看，是今天要定的事。任何一处含糊，D115 写函数转换、D116 写算子转换时就会返工。
 
 今天的贯穿例子沿用整条流水线的老朋友：`A(4,6) @ B(6,3) → C(4,3)`，行主序，f32，静态 shape。它的循环形态就是 D85 设计、D86~D105 实现、D111 验收过的那份 IR（今天正式化为 `loop_ir.mlir`）：
 
@@ -61,23 +61,25 @@ llvm.func @gemm(%a: !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)
              -> !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
 ```
 
-两个 `memref` 参数各换成一个 5 字段结构体**按值传参**——这决定了 D115 要实现的 ABI：每个 memref 参数在调用约定上就是一个 56 字节的聚合值（2×8B 指针＋8B 偏移＋2×8B sizes＋2×8B strides）。
+两个 `memref` 参数各换成一个 5 字段结构体，字段合计 **56 字节**（2×8B 指针＋8B 偏移＋2×8B sizes＋2×8B strides）。但 **ABI 的真实方向要记准**：真实 MLIR 默认（struct 调用约定）把函数签名里的 memref **参数展开成 7 个非聚合标量**——allocated 指针、aligned 指针、offset、2×size、2×stride（合计同样 56 字节）；**返回值**才按值传整个结构体（`TypeConverter.cpp`：`structFuncArgTypeConverter` 的注释写明 "In signatures, Memref descriptors are expanded into lists of non-aggregate values"）。上面的 `llvm.func @gemm` 样板把参数写成按值结构体，是教学样板的写法；D115 实现时按真实 ABI 对齐。
 
 ### 3.2 ConversionTarget：终态合法性与"本 Pass 合法性"不是一张清单
 
 一句通俗解释：**ConversionTarget 是终图的准入清单**——降级结束时允许出现哪些 Operation，其余一律非法。
 
-类比：装修验收单。整屋验收（终态）写的是"只允许实木地板＋白墙"；但水电阶段（中间 Pass）的验收单允许裸露线管——**每张验收单都合法，但不能拿水电的单子当整屋的单子用**。对应到技术上是：真实 MLIR 的最终管道是多个 Pass 串成的（`convert-scf-to-cf` → `convert-arith-to-llvm` → `convert-memref-to-llvm` → `convert-cf-to-llvm` → `convert-func-to-llvm`），每个 Pass 有自己的 ConversionTarget（`scf→cf` 那个 Pass 允许 `memref`/`arith` 原地不动），而**终态目标**只有一份：终图里只允许 `llvm.*`。今天的清单把两层分开写：模式级（每条 Pattern 覆盖哪些源 op）＋终态级（18 个源 op 每一个在终图里的身份）。类比边界：验收单比 MLIR 宽松的一点是——装修漏一项可以补，MLIR 的 full 转换是**原子的**：终态非法 op 只要剩一个，整批退回，没有"先收 90% 房款"。
+类比：装修验收单。整屋验收（终态）写的是"只允许实木地板＋白墙"；但水电阶段（中间 Pass）的验收单允许裸露线管——**每张验收单都合法，但不能拿水电的单子当整屋的单子用**。对应到技术上是：真实 MLIR 的最终管道是多个 Pass 串成的（`convert-scf-to-cf` → `convert-arith-to-llvm` → `finalize-memref-to-llvm`（旧名 `convert-memref-to-llvm`，现名已改） → `convert-cf-to-llvm` → `convert-func-to-llvm`，顺序不唯一——上游测试常把 `convert-func-to-llvm` 排在 `convert-cf-to-llvm` 之前），每个 Pass 有自己的 ConversionTarget（`scf→cf` 那个 Pass 允许 `memref`/`arith` 原地不动），而**终态目标**只有一份：终图里只允许 `llvm.*`。今天的清单把两层分开写：模式级（每条 Pattern 覆盖哪些源 op）＋终态级（18 个源 op 每一个在终图里的身份）。类比边界：验收单比 MLIR 宽松的一点是——装修漏一项可以补，MLIR 的 full 转换是**原子的**：终态非法 op 只要剩一个，整批退回，没有"先收 90% 房款"。
 
 今天的终态声明一句话就能写完：**`llvm.*` 一族合法；`mini`／`scf`／`memref`／`arith`／`func` 五个方言整个非法**。但清单的功夫在细节——每个非法 op 都要挂三样东西：翻成什么（目标 op 序列）、谁来翻（模式名）、翻不了时怎么说（残留原因）。这就是 `legality-checklist.md` 的行结构，也是"列出 mini、循环和内存相关 Operation 的转换目标"这句实践要求的落点。
 
 ### 3.3 部分转换：残留不是失败，是账本
 
-一句通俗解释：**partial conversion（部分转换）允许翻不完**——翻不动的 op 留在原地，驱动器给它打一份"残留报告"，整体算成功；**full conversion（全量转换）不许翻不完**——只要剩一个非法 op 就整体失败。
+一句通俗解释：**partial conversion（部分转换）允许翻不完**——翻不动的 op 留在原地，驱动器给它打一份"残留报告"，整体算成功；**full conversion（全量转换）不许翻不完**——只要剩一个非法 op 就整体失败。（"翻不动也成功"是本教程教学仿真的**宽版** partial，真实 MLIR 的边界更严，见本节第二段的准确边界。）
 
-类比：搬家清单。full 模式是"一件没搬完不发车"——发车前逐项核对，缺一件就取消整趟；partial 模式是"先搬能搬的，剩下的记在账上下次搬"。对应到技术上是 MLIR 驱动器的两种入口：`applyFullConversion` 用于"这个阶段必须降干净"的场合（D117 导出 LLVM IR 前，终图必须只剩 `llvm.*`——否则 mlir-translate 直接报错）；`applyPartialConversion` 用于"渐进式施工"的场合（D115 只实现函数转换，`scf`/`memref` 的模式还没写，partial 让今天的工作可交付，同时把没翻的 op 记录在案）。真实 MLIR 还有一个细节要在今天就立好规矩：转换中途新旧类型交界处，TypeConverter 会插入 `unrealized_conversion_cast` 当临时胶水，管道最后由 `reconcile-unrealized-casts` 统一清理——所以残留清单里除了"没模式的 op"，还会出现"转换胶水"，两种都要入账。类比边界：搬家账本比残留报告宽容的一点是——搬家晚一天没人管；残留 op 挂账不销账，D117 导出时它还是会在门口炸——所以 partial 的成功定义必须配一条纪律：**残留清单要么清零、要么逐项写明归属**。
+类比：搬家清单。full 模式是"一件没搬完不发车"——发车前逐项核对，缺一件就取消整趟；partial 模式是"先搬能搬的，剩下的记在账上下次搬"。对应到技术上是 MLIR 驱动器的两种入口：`applyFullConversion` 用于"这个阶段必须降干净"的场合（D117 导出 LLVM IR 前，终图必须只剩 `llvm.*`——否则 mlir-translate 直接报错）；`applyPartialConversion` 用于"渐进式施工"的场合——D115 只实现函数转换、`scf`/`memref` 的模式还没写时，那个 Pass 的 ConversionTarget **只把本次要转的 op 标非法**、其余 op 保持合法（真实 `convert-scf-to-cf` 正是如此：只把 scf 的循环 op 标非法、其余 op 标动态合法，再跑 partial），当天的工作就可交付。真实 MLIR 还有一个细节要在今天就立好规矩：转换中途新旧类型交界处，TypeConverter 会插入 `unrealized_conversion_cast` 当临时胶水，管道最后由 `reconcile-unrealized-casts` 统一清理——所以残留清单里除了"没模式的 op"，还会出现"转换胶水"，两种都要入账。类比边界：搬家账本比残留报告宽容的一点是——搬家晚一天没人管；残留 op 挂账不销账，D117 导出时它还是会在门口炸——所以 partial 的成功定义必须配一条纪律：**残留清单要么清零、要么逐项写明归属**。
 
-最小例子（今天实验 A 的真实结果，5.3 节有完整报告）：同一份 18 op 的源 IR、同一段模式注册表，**扣掉 `scf` 一族模式**再跑——partial 模式：14/18 转换成功，残留 4 个（3×`scf.for`＋1×`scf.yield`），每个残留带原因"模式未注册（排期见清单：C1 尚未实现）"，整体 SUCCESS；full 模式：同一个配置，FAIL，原因栏列出同样 4 个 op，一个不多。**残留清单一字不差，语义完全相反——这就是今天要建立的直觉。**
+**准确边界（真实 MLIR vs 本仿真）**：真实 MLIR 的 partial 只容忍**未被显式标记为非法**的 op 留下（官方文档："A partial conversion will allow pre-existing operations that were not explicitly marked as 'illegal' to remain unconverted"；`DialectConversion.cpp` 的注释："Partial conversions allow conversions to fail iff the operation was not explicitly marked as illegal"）——显式非法且翻不动的 op 会让 partial **同样整体失败**，报 `failed to legalize operation 'scf.for' that was explicitly marked illegal`。真实 partial 也不产出残留报告：未合法化的 op 最多经 `ConversionConfig::unlegalizedOps` 收集，驱动器默认只给你一条失败诊断。今天的仿真把这层判定简化掉了：五个方言整体标非法，翻不动的 op 仍可记账成功——这是一版**加宽的 partial**，为的是把"账本"做成可观察的实验。读真实代码时把"整体非法"换回"每个 Pass 只标本次要转的 op"，两边就能对上。
+
+最小例子（今天实验 A 的真实结果，5.3 节有完整报告）：同一份 18 op 的源 IR、同一段模式注册表，**扣掉 `scf` 一族模式**再跑——partial 模式：14/18 转换成功，残留 4 个（3×`scf.for`＋1×`scf.yield`），每个残留带原因"模式未注册（排期见清单：C1 尚未实现）"，整体 SUCCESS；full 模式：同一个配置，FAIL，原因栏列出同样 4 个 op，一个不多。**残留清单一字不差，语义完全相反——这就是今天要建立的直觉**（这条直觉在宽版 partial 里成立；换成真实 MLIR 的严格 partial，这份数字会变——显式非法的 `scf.for` 翻不动时 partial 也 FAIL，见上文准确边界）。
 
 
 ## 4. 图解核心机制
@@ -128,7 +130,7 @@ tutorials/week-017/day-114/
 cd tutorials/week-017/day-114/code && ./run_all.sh        # 约 10 秒
 ```
 
-**诚实声明**：本机没有 MLIR 工具链（与 D57~D113 一致）。`final_lowering.py` 是对 MLIR DialectConversion 的**教学仿真**——四角色、full/partial 语义、描述符字段都对照真实 MLIR 的文档与行为建模；但目标形态样板不是真实 `mlir-opt` 的输出。作为补偿，样板结构被**真 LLVM**（llvmlite）验证：parse＋verify＋MCJIT 编译＋执行，结果逐位正确——设计本身经过了真机，只是产出它的机器是教学版。
+**诚实声明**：本机没有 MLIR 工具链（与 D57~D113 一致）。`final_lowering.py` 是对 MLIR DialectConversion 的**教学仿真**——四角色、full 语义、描述符字段都对照真实 MLIR 的文档与行为建模；partial 在这里是**加宽版**：真实 MLIR 的 partial 只容忍未被显式标记为非法的 op 留下、也不产出残留报告（见 §3.3 的准确边界），本仿真让"整体非法＋扣模式"的配置也能记账成功，为的是把账本做成可观察的实验。目标形态样板不是真实 `mlir-opt` 的输出。作为补偿，样板结构被**真 LLVM**（llvmlite）验证：parse＋verify＋MCJIT 编译＋执行，结果逐位正确——设计本身经过了真机，只是产出它的机器是教学版。
 
 ### 5.2 编写代码
 
@@ -149,7 +151,7 @@ def conv_type(self, ty: str) -> dict:
     raise TypeConversionError(f"{ty}：未知类型，兑换表拒收")
 ```
 
-**驱动器**是今天概念的核心实现——full 和 partial 共用同一段逐 op 记账逻辑，唯一区别是最后那行 `ok` 的判定（`final_lowering.py` 的 `drive`）：
+**驱动器**是今天概念的核心实现——full 和 partial 共用同一段逐 op 记账逻辑，唯一区别是最后那行 `ok` 的判定（`final_lowering.py` 的 `drive`；partial 的"翻不动也成功"是仿真加宽，真实边界见 §3.3）：
 
 ```python
 def drive(root, patterns, conv, mode):
@@ -173,7 +175,7 @@ def drive(root, patterns, conv, mode):
             "ok": (mode == "partial") or len(residuals) == 0}   # ← 唯一的区别
 ```
 
-**M1 模式**的发射（一条 load 的 10 条目标 op），字段编号直接写在 extractvalue 的 position 里——P1 探针就是改这里相邻的 `[4,0]/[4,1]` 的填充顺序：
+**M1 模式**的发射（一条 load 的 10 条目标 op），字段编号直接写在 extractvalue 的 position 里——注意 P1 探针改的**不是这里**：M1 只是按正常顺序从 `[4,0]/[4,1]` 读出两条 strides；P1 反转的是 M3（`emit_alloc`）往 `[4,0]/[4,1]` **填入** strides 的顺序（7 次 insertvalue 的后两次），读端于是读回错值：
 
 ```python
 def emit_mem_access(self, op, alias, is_store):
@@ -224,12 +226,12 @@ python3 final_lowering.py            # 或 ./run_all.sh
 三个值得驻足的真实数字：
 
 - **18 → 69，膨胀 3.8 倍**：18 个源 op 变成 69 条目标 op（10 个基本块）。其中 12 条是常量（在 LLVM IR 文本里按 R2 内联，不占槽位）、7 条是描述符填充的 insertvalue、30 条是三次访存的地址计算与 load/store。**Lowering 不增加信息，它把隐式的信息（strides、对齐、循环控制）摊开成显式的 op**——这就是"信息显式化的代价"，也是 D119 复盘要反过来问"每层丢了什么"的伏笔；
-- **211 步解释器＝真机一次调用**：numpy 逐 op 仿真走 211 步、llvmlite MCJIT 编译后一次调用，两者与逐项参考（每步 f32 舍入、k 序累加）**都逐位一致**——说明描述符字段、地址公式、phi 接线的设计全对。与 BLAS 的 3.05e-05 差距是累加序不同，只作参考（D107/D112 的纪律：不同口径不硬比）；
-- **残留清单一字不差，语义相反**：实验 A 里 partial 和 full 列出的残留完全相同（3×`scf.for`＋1×`scf.yield`，原因都是"模式未注册（排期见清单：C1 尚未实现）"），一个 SUCCESS 一个 FAIL——§3.3 的直觉现在有了可复现的证据。
+- **211 步解释器＝真机一次调用**：numpy 逐**基本块**仿真走 211 步（口径：基本块执行次数，≈2×M×N×K＋各层循环的固定开销——不是逐 op 计数，若按 op 计仅 k_body 的约 24 条 op×72 次就超 1700）、llvmlite MCJIT 编译后一次调用，两者与逐项参考（每步 f32 舍入、k 序累加）**都逐位一致**——说明描述符字段、地址公式、phi 接线的设计全对。与 BLAS 的 3.05e-05 差距是累加序不同，只作参考（D107/D112 的纪律：不同口径不硬比）；
+- **残留清单一字不差，语义相反**：实验 A 里 partial 和 full 列出的残留完全相同（3×`scf.for`＋1×`scf.yield`，原因都是"模式未注册（排期见清单：C1 尚未实现）"），一个 SUCCESS 一个 FAIL——§3.3 的直觉现在有了可复现的证据（在宽版 partial 的仿真语义里；真实严格 partial 下两者会一起 FAIL，见 §3.3 准确边界）。
 
 ![真实运行结果对照：全量转换、两种驱动、探针与对照实验的实际数字](images/03-example.svg)
 
-**图 4**：三个面板各讲一件事——**面板①②**：全量转换的膨胀账（18→69、10 块）和两条执行路径的逐位一致（解释器 211 步、真机 JIT，均 `bitwise True`），右上是换形状 2×3×2 的对照（同样全绿，strides 与 malloc 字节数随 shape 自动重算）；**面板④**：两种驱动的对照实验 A（partial 14/18 SUCCESS / full 同配置 FAIL）和对照实验 B（tensor 图 0/3，三种残留原因：两条"类型转换失败"＋一条"非法方言"）；**面板⑤**：三个探针的真实失败数字——P1 填反 strides：有限部分 max|diff|=120.0132，另有 **2 个元素根本没被写**（malloc 的未初始化内存在仿真里是 NaN，直接暴露）；P3 iter_args 断线：max|diff|=191.1975（每个 (i,j) 只剩最后一项乘积）；P2 index 残留：目标形态 23 处 index 类型，被静态类型检查拦截。**注意 P1 的 NaN**：它把 D87/D96 的老教训带到了新层面——描述符错误不只是"值错"，还会让某些元素永远不被写，而未初始化内存不会自己报告自己。
+**图 4**：三个面板各讲一件事——**面板①②**：全量转换的膨胀账（18→69、10 块）和两条执行路径的逐位一致（解释器 211 步（基本块执行次数）、真机 JIT，均 `bitwise True`），右上是换形状 2×3×2 的对照（同样全绿，strides 与 malloc 字节数随 shape 自动重算）；**面板④**：两种驱动的对照实验 A（partial 14/18 SUCCESS / full 同配置 FAIL）和对照实验 B（tensor 图 0/3，三种残留原因：两条"类型转换失败"＋一条"非法方言"）；**面板⑤**：三个探针的真实失败数字——P1 填反 strides：有限部分 max|diff|=120.0132，另有 **2 个元素根本没被写**（malloc 的未初始化内存在仿真里是 NaN，直接暴露）；P3 iter_args 断线：max|diff|=191.1975（每个 (i,j) 只剩最后一项乘积）；P2 index 残留：目标形态 23 处 index 类型，被静态类型检查拦截。**注意 P1 的 NaN**：它把 D87/D96 的老教训带到了新层面——描述符错误不只是"值错"，还会让某些元素永远不被写，而未初始化内存不会自己报告自己。
 
 ### 5.4 修改一个参数再观察
 
@@ -267,8 +269,33 @@ python3 final_lowering.py            # 或 ./run_all.sh
 
 拿 `final_lowering.py` 做两件事（输入输出都写清楚，不提供完整答案）：
 
-1. **补一行清单**：`memref.dealloc` 在今天的源 IR 里没出现（D105 的计划式内存不生成逐点释放）。请在 `PATTERNS` 里给它补一行：模式号 M4、目标序列（提示：对称于 M3——`llvm.call @free`，但**不需要**构造描述符）、排期"本周不做"。然后回答：如果源 IR 里真出现 dealloc，驱动器会把它记成残留还是转换？（验证方法：在 `loop_ir.mlir` 副本的 `return` 前加一行 `memref.dealloc %c : memref<4x3xf32, strided<[3, 1]>>`，然后想想驱动器会怎么处置它——`PATTERN_FOR_KIND` 里没有它的映射，答案就在残留报告里；真想让它转换，就给它登记一个模式再跑对照。）
-2. **预测再验证**：先笔算 `--shape 3 4 2` 时三个数字——C 的 malloc 字节数、A 描述符的 strides、解释器步数（提示：步数 ≈ 10×(M×N×K) 量级再加每层循环的固定开销）——再运行 `python3 final_lowering.py --shape 3 4 2 --tag s342` 对答案。步数对不上没关系，说明你的量级模型里缺了哪一项，把它找出来。
+1. **补一行清单**：`memref.dealloc` 在今天的源 IR 里没出现（D105 的计划式内存不生成逐点释放）。请在 `PATTERNS` 里给它补一行：模式号 M4、目标序列（提示：对称于 M3——`llvm.call @free`，但**不需要**构造描述符）、排期"本周不做"，并在 `PATTERN_FOR_KIND` 里补 `"dealloc": "M4"`。然后回答：如果源 IR 里真出现 dealloc，驱动器会把它记成残留还是转换？（验证方法：脚本每次用 `make_source_ir` 重新生成源 IR、并不读取 `loop_ir.mlir` 文件，所以验证直接走驱动器入口——在 `code/` 目录运行：）
+
+```bash
+python3 - <<'PY'
+import final_lowering as fl
+src = fl.make_source_ir(4, 6, 3).replace(
+    "  return %c",
+    "  memref.dealloc %c : memref<4x3xf32, strided<[3, 1]>>\n  return %c")
+rep = fl.drive(fl.parse_source(src),
+               {"F1", "R1", "A1", "A2", "A3", "C1", "M1", "M2", "M3"},
+               fl.TypeConverter(), "partial")
+print(f"op 总数 {rep['total']}，转换 {len(rep['converted'])}，"
+      f"残留 {len(rep['residuals'])}，结论 {'SUCCESS' if rep['ok'] else 'FAIL'}")
+for b, r in rep["residuals"]:
+    print(" ", b, "->", r)
+PY
+```
+
+   真实运行输出（登记 M4 之前——答案就在残留账本里）：
+
+```text
+op 总数 19，转换 18，残留 1，结论 SUCCESS
+  memref.dealloc %c -> 模式未注册（排期见清单：— 尚未实现）
+```
+
+   把 `"M4"` 加进上面的模式集再跑一次（或用 full 模式对照）：登记后同一份输入 19/19 全转换、残留清零——登记前后的差别就是"账本上的一行"与"零"的差别。
+2. **预测再验证**：先笔算 `--shape 3 4 2` 时三个数字——C 的 malloc 字节数、A 描述符的 strides、解释器步数（提示：步数＝基本块执行次数，≈2×(M×N×K) 量级再加每层循环的固定开销）——再运行 `python3 final_lowering.py --shape 3 4 2 --tag s342` 对答案。步数对不上没关系，说明你的量级模型里缺了哪一项，把它找出来。
 
 ### 选做挑战
 
@@ -285,6 +312,7 @@ python3 final_lowering.py            # 或 ./run_all.sh
 
 ## 9. 一句话总结与明天预告
 
-今天的闭环：**问题**——D113 读完了目标语言，但"怎么翻"还没定案；**机制**——同一个 DialectConversion 四角色再走一遍：类型兑换表（index→i64、memref→五字段描述符、tensor 拒收）、终态合法集（只允许 llvm.*）、9 条模式的翻译手册、full/partial 两种执法；**实践**——18 op 的 GEMM 循环 IR 全量转换成 69 op 的目标形态（膨胀 3.8 倍），numpy 解释器 211 步与 llvmlite 真机 JIT 双双与参考逐位一致，三个探针（strides 填反、index 漏兑换、iter_args 断线）全部被检查咬住，两个对照实验（扣模式、喂 tensor 图）把 partial 的账本和管道顺序纪律变成了可复现的证据；**验证**——7/7 PASS，产出清单、样板、报告三类文件。明天 D115 进入实现：把清单第一段的 F1/R1/A1（函数签名与类型转换）落成真代码——对照实验 B 的"两道闸"就是它的验收标准，DataLayout 与 ABI 的细节（今天 56 字节按值传参的伏笔）届时展开。
+今天的闭环：**问题**——D113 读完了目标语言，但"怎么翻"还没定案；**机制**——同一个 DialectConversion 四角色再走一遍：类型兑换表（index→i64、memref→五字段描述符、tensor 拒收）、终态合法集（只允许 llvm.*）、9 条模式的翻译手册、full/partial 两种执法；**实践**——18 op 的 GEMM 循环 IR 全量转换成 69 op 的目标形态（膨胀 3.8 倍），numpy 解释器 211 步与 llvmlite 真机 JIT 双双与参考逐位一致，三个探针（strides 填反、index 漏兑换、iter_args 断线）全部被检查咬住，两个对照实验（扣模式、喂 tensor 图）把 partial 的账本和管道顺序纪律变成了可复现的证据；**验证**——7/7 PASS，产出清单、样板、报告三类文件。明天 D115 进入实现：把清单第一段的 F1/R1/A1（函数签名与类型转换）落成真代码——对照实验 B 的"两道闸"就是它的验收标准，DataLayout 与 ABI 的细节（今天 56 字节描述符传参方向的伏笔——参数展开成 7 个非聚合标量、返回值按值传结构体）届时展开。
 
 <!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

@@ -143,15 +143,15 @@ def main():
     total_async = (t_done - t0) * 1000
     print(f"  两个 30ms kernel 总耗时 {total_async:.0f}ms（stream 内串行——同 GPU 语义）")
     print(f"  launch 开销：{(t_launch2-t0)*1000:.2f}ms vs 执行 {total_async:.0f}ms")
-    print(f"  → 调用方从「等 60ms」变「等 0.1ms＋自由 60ms」——异步的全部收益")
+    print(f"  → 调用方从「等 60ms」变「等 {(t_launch2-t0)*1000:.2f}ms＋自由 60ms」——异步的全部收益")
 
-    # 双 stream 并行
+    # 双 stream 并行（p1 用新 event——ev1 在单 stream 实验已置位，复用会让 wait 变空操作）
     s2 = Stream("stream1")
-    ev3 = Event("k3_done")
+    ev_p1, ev_p2 = Event("p1_done"), Event("p2_done")
     t0 = time.perf_counter()
-    s.launch(busy_kernel, (30, "p1"), ev1)
-    s2.launch(busy_kernel, (30, "p2"), ev3)
-    ev1.wait(); ev3.wait()
+    s.launch(busy_kernel, (30, "p1"), ev_p1)
+    s2.launch(busy_kernel, (30, "p2"), ev_p2)
+    ev_p1.wait(); ev_p2.wait()
     total_par = (time.perf_counter() - t0) * 1000
     print(f"\n  双 stream 并行：两个 30ms kernel 总 {total_par:.0f}ms（<60ms——真并行）")
     print(f"  → 单 stream 串行、多 stream 并行——GPU 的执行模型")
@@ -179,7 +179,7 @@ def main():
     s.shutdown(); s2.shutdown()
     print("\n  E2 数据汇总：")
     print(f"    同步串行 60ms ｜ 异步单 stream ~60ms（串行）｜ 异步双 stream ~{total_par:.0f}ms（并行）")
-    assert total_par < 55, "双 stream 应接近 30ms"
+    assert total_par < total_sync, "双 stream 并行应快于串行基线"
     print("    双 stream 加速比：%.1fx" % (60.0 / total_par))
 
 

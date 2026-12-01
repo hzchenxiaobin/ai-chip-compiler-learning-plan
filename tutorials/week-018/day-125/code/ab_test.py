@@ -7,14 +7,14 @@
   组 A「无优化」    --no-fuse（融合关）——图合法、S2 可展开；
                      清理保留（QDQ/reshape 是管道前提不是优化）
   组 B「仅图优化」  默认 S1（融合开）＋Lowering 侧不跑 LLVM -O2
-  组 C「图+Tiling」 组 B ＋ tile 参数生效（tile 循环壳——教学版朴素
-                     循环下 tile 影响编译期产物规模）
+  组 C「图+Tiling」 组 B ＋ tile 显式配置（教学版朴素循环不消费 tile——
+                     tile 只是 Variant 的配置字段，不进任何生成环节）
   组 D「完整优化」  组 C ＋ LLVM -O2（opt 后端优化：展开/向量化机会）
 
 每组的观测维度（对照实验的记录口径）：
   · 正确性：12/12 bitwise（四组必须全过——性能对照的前提）
   · 产物规模：.ll 行数 / SSA 数 / 指令计数（编译期可测的"优化痕迹"）
-  · 性能：kernel 级计时——同进程反复调用 N 次取中位数（D118 挂账的
+  · 性能：kernel 级计时——同进程反复调用 N 次取均值（D118 挂账的
     口径今天兑付：进程级计时全是 fork+exec 噪声，kernel 级才是真数）
 
 诚实声明（教学规模的边界）：
@@ -44,7 +44,7 @@ class Variant:
     label: str         # 无优化/仅图优化/图+Tiling/完整优化
     no_fuse: bool = False
     llvm_o2: bool = False
-    tile: tuple = (2, 3, 6)     # 教学默认（=shape，即无 tile 效果）
+    tile: tuple = (2, 3, 6)     # 教学默认（S2 朴素循环不读它——未被消费的配置字段）
 
 
 VARIANTS = [
@@ -130,10 +130,6 @@ int main(void) {
        直接给 µs：total*1000 µs / N */
     printf("kernel_us_per_call %.3f\n", total * 1000.0 / N);
     printf("calls %d total_ms %.2f\n", N, total);
-    /* 正确性顺带核对（每 1000 次抽一次） */
-    int bad = 0;
-    for (int k = 0; k < 12; k++)
-        if (dc.alloc[k] != dc.alloc[k]) bad++;   /* NaN 检查——教学 golden 在 driver A 里 */
     return 0;
 }
 """
@@ -141,7 +137,7 @@ int main(void) {
 
 def kernel_timing(ll_path: str, out_dir: str, llvm_bin: str = "",
                   n_calls: int = 20000) -> dict:
-    """同进程 kernel 级计时：返回 µs/次 中位口径。"""
+    """同进程 kernel 级计时：返回 µs/次 均值口径。"""
     clang = find_tool("clang", llvm_bin)
     a_str = ", ".join(f"{v}f" for row in A_DATA for v in row)
     b_str = ", ".join(f"{v}f" for row in B_DATA for v in row)

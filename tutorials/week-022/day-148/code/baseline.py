@@ -8,6 +8,11 @@
   B1 选型     候选 shape 扫描——选出"明显慢"的那个
   B2 基线     多轮计时（中位数口径）＋GFLOPS＋环境记录
   B3 复现     一条命令重现（含全部参数）
+
+bench 前的正确性门：kernel 输出对照 numpy 参考 np.maximum(A@B+bias,0)
+——算得对是测得准的前提（D124/D125 的对照纪律）。
+工具链查找走 find_tool（PATH＋常见安装位回退）；链接在无 clang 的
+机器上回退 gcc -shared——非 macOS 也能跑（性能数字属新环境）。
 """
 from __future__ import annotations
 
@@ -15,13 +20,15 @@ import ctypes
 import json
 import os
 import platform
+import shutil
 import subprocess
+import sys
 import time
 
 import numpy as np
 
 import graph_passes as gp
-from loop_lower import run_s45
+from loop_lower import find_tool, run_s45
 from e2e import gen_loop_ir_full
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +57,22 @@ def md1(a):
     d = Desc1(); d.alloc = d.aligned = a.ctypes.data; d.off = 0
     d.sh[0] = a.shape[0]; d.st[0] = 1
     return d
+
+
+def link_shared(obj: str, so: str):
+    """链接 lib.so：有 clang 用 clang（macOS 保留 ld64 的 -undefined
+    dynamic_lookup——冻结产物的原始口径）；无 clang 的机器回退 gcc -shared。"""
+    clang = find_tool("clang", LLVM)
+    if clang:
+        cmd = [clang, "-shared"]
+        if sys.platform == "darwin":
+            cmd += ["-undefined", "dynamic_lookup"]
+    else:
+        cc = shutil.which("gcc") or shutil.which("cc")
+        if not cc:
+            raise RuntimeError("E205 链接器未找到（clang/gcc 均不可用）")
+        cmd = [cc, "-shared"]
+    subprocess.run(cmd + [obj, "-o", so], check=True)
 
 
 def build_naive(M, K, N):
@@ -93,10 +116,10 @@ def build_naive(M, K, N):
         return None, ir
     so = os.path.join(d, "lib.so")
     obj = so.replace(".so", ".o")
-    subprocess.run([f"{LLVM}/llc", r["ll"], "-O0", "-filetype=obj", "-relocation-model=pic",
+    llc = find_tool("llc", LLVM)
+    subprocess.run([llc, r["ll"], "-O0", "-filetype=obj", "-relocation-model=pic",
                     "-o", obj], check=True)
-    subprocess.run([f"{LLVM}/clang", "-shared", "-undefined", "dynamic_lookup",
-                    obj, "-o", so], check=True)
+    link_shared(obj, so)
     os.remove(obj)
     lib = ctypes.CDLL(so)
     lib._mlir_ciface_main_kernel.restype = None
@@ -105,13 +128,32 @@ def build_naive(M, K, N):
 
 
 def bench(lib, M, K, N, rounds=5, inner=3):
-    """kernel 级计时：rounds 轮×inner 次取中位（D125 口径）。"""
+    """kernel 级计时：rounds 轮×inner 次取中位（D125 口径）。
+
+    计时前先过正确性门：kernel 输出对照 numpy 参考
+    np.maximum(A@B+bias, 0)（f32 容差——BLAS 求和序与 kernel 的
+    k 序累加有 ulp 级差）——算得对是测得准的前提。
+    """
     rng = np.random.default_rng(148)
     A = rng.standard_normal((M, K)).astype(np.float32)
     B = rng.standard_normal((K, N)).astype(np.float32)
     bias = rng.standard_normal(N).astype(np.float32)
     da, db, dbias = md2(A), md2(B), md1(bias)
     sink = np.zeros(1, dtype=np.float32)
+    # 正确性门（bench 的前提）
+    dc = Desc2()
+    lib._mlir_ciface_main_kernel(ctypes.byref(dc), ctypes.byref(da),
+                                 ctypes.byref(db), ctypes.byref(dbias))
+    if not dc.alloc:
+        raise RuntimeError("正确性门未过：kernel 返回空指针")
+    C = np.ctypeslib.as_array(
+        ctypes.cast(dc.alloc, ctypes.POINTER(ctypes.c_float)),
+        shape=(M, N)).copy()
+    ref = np.maximum(A @ B + bias, 0.0)
+    max_err = float(np.abs(C - ref).max())
+    if not np.allclose(C, ref, rtol=1e-4, atol=1e-4):
+        raise RuntimeError(f"正确性门未过：max|C-ref|={max_err:.2e}"
+                           f"（参考 np.maximum(A@B+bias,0)）")
     # 预热
     for _ in range(2):
         dc = Desc2()
@@ -130,7 +172,7 @@ def bench(lib, M, K, N, rounds=5, inner=3):
     med = times[len(times)//2]
     flops = 2 * M * K * N
     gflops = flops / (med / 1000) / 1e9
-    return med, gflops
+    return med, gflops, max_err
 
 
 def main():
@@ -143,7 +185,7 @@ def main():
         if lib is None:
             print(f"  {M}x{K}x{N}: 编译失败")
             continue
-        med, gf = bench(lib, M, K, N, rounds=3, inner=1)
+        med, gf, _ = bench(lib, M, K, N, rounds=3, inner=1)
         results[(M, K, N)] = (med, gf)
         print(f"  {M}x{K}x{N}: {med:.1f} ms｜{gf:.3f} GFLOPS")
     # 选最慢且可重复的
@@ -153,20 +195,26 @@ def main():
     print("\n== B2 基线：多轮计时（中位数）＋GFLOPS＋环境 ==")
     M, K, N = chosen
     lib, ir = build_naive(M, K, N)
-    med, gf = bench(lib, M, K, N, rounds=7, inner=3)
+    med, gf, cerr = bench(lib, M, K, N, rounds=7, inner=3)
+    cc = find_tool("clang", LLVM) or find_tool("llc", LLVM)
     env = {
         "machine": f"{platform.machine()} {platform.system()}",
         "python": platform.python_version(),
-        "llvm": subprocess.run([f"{LLVM}/clang", "--version"],
+        "llvm": subprocess.run([cc, "--version"],
                                capture_output=True, text=True).stdout.split("\n")[0],
         "date": time.strftime("%Y-%m-%d %H:%M"),
     }
+    print(f"  正确性：max|C-ref| = {cerr:.1e}（f32 容差内 ✓）")
     print(f"  中位数：{med:.2f} ms｜GFLOPS：{gf:.4f}")
     print(f"  环境：{env['machine']}｜{env['llvm']}")
     baseline = {
         "shape": f"{M}x{K}x{N}", "median_ms": round(med, 2),
         "gflops": round(gf, 4), "kernel": "naive matmul+bias+relu（无 tile）",
-        "rounds": 7, "inner_calls": 3, "env": env,
+        "compile": "llc -O0",
+        "rounds": 7, "inner_calls": 3,
+        "correctness": {"ref": "np.maximum(A@B+bias, 0)",
+                        "max_abs_err": round(cerr, 8)},
+        "env": env,
         "repro": f"cd tutorials/week-022/day-148/code && python3 baseline.py",
     }
     json.dump(baseline, open(os.path.join(OUT, "baseline.json"), "w"),

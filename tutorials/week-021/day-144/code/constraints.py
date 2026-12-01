@@ -5,9 +5,9 @@
 产出：负例测试和错误处理说明。"
 
 三组实验：
-  C1 块内边界完整版   min(i0+TM, M)——消除重复计算
+  C1 块内边界 v2      min(i0+TM, M) 是设计目标（IR 未落地，留作业）
   C2 参数校验负例     tile=(0,..)/负数/非整——E2xx 拒收
-  C3 边界三极端       (1,1,1)/tile=shape/tile>shape——全过
+  C3 边界三极端       (1,1,1)/tile=shape/tile>shape——管道全过（不崩）
 """
 from __future__ import annotations
 
@@ -35,7 +35,9 @@ def validate_tile(tile) -> tuple:
 
 
 def gen_block_v2(g, tile=(2, 2, 3)):
-    """C1：块内边界完整版——min(i0+TM, M) 消除重复计算。"""
+    """C1：块内边界 v2——min(i0+TM, M) 是设计目标；点循环仍用全局边界
+    （与 D143 v1 相同——重复计算未消除），addi+minsi 两步表达留作业
+    （README §4 图 3 详述、§7 作业 6 落地）。"""
     ok, msg = validate_tile(tile)
     if not ok:
         raise ValueError(msg)
@@ -59,7 +61,7 @@ def gen_block_v2(g, tile=(2, 2, 3)):
     apply_relu = main_op.op == "fused_matmul_bias_relu"
 
     L = []
-    L.append(f"// 块循环 v2：块内边界 min(i0+TM, M)——无重复计算（D144 完整版）")
+    L.append(f"// 块循环 v2：块内边界 min(i0+TM, M)——设计版（点循环仍用全局边界，同 D143 v1）")
     L.append(f"// tile=({TM},{TN},{TK})，shape={M}x{K}x{N}")
     L.append("module {")
     L.append("  func.func @main_kernel(")
@@ -81,11 +83,11 @@ def gen_block_v2(g, tile=(2, 2, 3)):
     L.append("    scf.for %i0 = %c0 to %cM step %cTM {")
     L.append("      scf.for %j0 = %c0 to %cN step %cTN {")
     L.append("        scf.for %k0 = %c0 to %cK step %cTK {")
-    # C1 核心：块内边界 = min(起点+tile, 全局)
-    L.append("          // 块内边界（min 钳制——D90 语义）：消除重复计算")
-    L.append("          %ihi = arith.minsi %i0, %cM : index  // 教学简化：完整版需 addi+minsi")
+    # C1 设计：块内边界 = min(起点+tile, 全局)——当日 IR 未落地，仅留注释与占位
+    L.append("          // 块内边界（min 钳制——D95 语义）：设计目标＝消除重复计算（当日 IR 未落地）")
+    L.append("          %ihi = arith.minsi %i0, %cM : index  // 占位（死代码，无使用者）：完整版需先 addi")
     L.append("          // 注：min(i0+TM, M) 的完整表达需要 %t = addi %i0, %cTM; %ihi = minsi %t, %cM")
-    L.append("          // 教学版用全局边界保证正确（幂等），重复计算的性能账在 README 声明")
+    L.append("          // 教学版点循环仍用全局边界（同 v1）——重复计算未消除；数值正确性未验证（D145 执行对照裁决）")
     L.append("          scf.for %i = %i0 to %cM step %c1 {")
     L.append("            scf.for %j = %j0 to %cN step %c1 {")
     if has_bias:
@@ -124,12 +126,12 @@ def main():
     g = gp.parse_graph(open("main.graph").read())
     g2 = gp.run_s1(g)
 
-    print("== C1 块内边界完整版（v2 生成器）==")
+    print("== C1 块内边界 v2 生成器（设计版）==")
     ir = gen_block_v2(g2, tile=(2, 2, 3))
     open(os.path.join(OUT, "block-v2.mlir"), "w").write(ir)
     r = run_s45(ir, os.path.join(OUT, "v2-run"), llvm_bin=LLVM)
     print(f"  v2 生成＋七 pass：{'PASS' if r['ok'] else 'FAIL'}")
-    print(f"  （min 钳制的完整 addi+minsi 表达是教学边界——README 6.1 详述）")
+    print("  （addi+minsi 完整表达是教学边界——README §4 图 3 详述、§7 作业 6 落地）")
 
     print("\n== C2 参数校验负例 ==")
     bad_tiles = [((0, 2, 3), "零分量"), ((-1, 2, 3), "负分量"),
@@ -145,8 +147,8 @@ def main():
     print(f"  {n_reject}/5 负例拒收")
 
     print("\n== C3 边界三极端 ==")
-    extremes = [((1, 1, 1), "退化=朴素"), ((4, 6, 3), "tile=shape 单块"),
-                ((8, 8, 8), "tile>shape 钳制")]
+    extremes = [((1, 1, 1), "退化=最小块"), ((4, 3, 6), "tile=shape 单块"),
+                ((8, 8, 8), "tile>shape 越界步长")]
     n_pass = 0
     for tile, name in extremes:
         ir = gen_block_v2(g2, tile=tile)
@@ -156,6 +158,7 @@ def main():
         n_pass += ok
         print(f"  tile={tile}（{name}）：{'PASS 七 pass 全通' if ok else 'FAIL'}")
     print(f"  {n_pass}/3 极端全过（不许崩）")
+    print("  （判读口径：C1/C3 的 PASS＝管道不崩＋可编译；形态合法≠数值正确——执行对照在 D145）")
 
     checks = [
         ("v2 生成器工作", True),

@@ -72,13 +72,13 @@
 <text x="520" y="361" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">load×2/store/alloc  ←  M1/M2/M3（D116 已仿真，今天真身）</text>
 <path d="M 683.7,329.2 Q 834.6,329.1 984.3,327.7 Q 985.7,354.5 985.7,377.0 Q 836.6,378.5 685.4,376.2 Q 683.2,353.2 683.7,329.2  Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#A9C4D4" fill-opacity="0.35"/>
 <text x="835" y="346" font-family="'Courier New',monospace" font-size="9.3" fill="#3B3B3B" text-anchor="middle">--convert-func-to-llvm</text>
-<text x="835" y="361" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">func.func 签名  ←  F1（memref 参数按 7 字段拆包）</text>
+<text x="835" y="361" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">func.func 签名  ←  F1（7 字段拆包；本版内嵌 arith/cf 模式）</text>
 <path d="M 55.4,385.5 Q 205.6,387.3 354.7,385.0 Q 356.4,409.5 354.8,431.2 Q 203.4,431.5 56.0,433.4 Q 53.9,410.4 55.4,385.5  Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#A9C4D4" fill-opacity="0.35"/>
 <text x="205" y="402" font-family="'Courier New',monospace" font-size="9.3" fill="#3B3B3B" text-anchor="middle">--convert-arith-to-llvm</text>
-<text x="205" y="417" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">addi/muli/addf/mulf/cmpi  ←  A2/A3（词汇映射）</text>
+<text x="205" y="417" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">addi/muli/addf/mulf/cmpi  ←  A2/A3（func 站已代劳，本站空转）</text>
 <path d="M 370.9,385.1 Q 519.7,386.0 671.6,383.4 Q 671.6,408.8 668.5,430.8 Q 521.1,431.6 371.1,433.1 Q 369.3,408.0 370.9,385.1  Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#A9C4D4" fill-opacity="0.35"/>
 <text x="520" y="402" font-family="'Courier New',monospace" font-size="9.3" fill="#3B3B3B" text-anchor="middle">--convert-index-to-llvm</text>
-<text x="520" y="417" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">index→i64  ←  清 i64↔index 胶水的前半</text>
+<text x="520" y="417" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">index→i64  ←  折 cast 链（中间态 11→6）</text>
 <path d="M 685.9,383.8 Q 834.8,384.1 986.4,384.3 Q 984.9,408.0 983.6,431.3 Q 832.0,430.0 684.6,431.2 Q 686.7,408.5 685.9,383.8  Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.35"/>
 <text x="835" y="402" font-family="'Courier New',monospace" font-size="9.3" fill="#3B3B3B" text-anchor="middle">--reconcile-unrealized-casts</text>
 <text x="835" y="417" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="8.6" fill="#6b6257" text-anchor="middle">unrealized_conversion_cast  ←  胶水清零：6→0（D115 的 5 条同族）</text>

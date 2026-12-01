@@ -88,7 +88,11 @@ class RuntimeWithFallback:
 
     def run(self, A, B):
         """分发链：校验→特化→（异常）回退动态→（失败）上抛。"""
-        self._validate(A, B)                    # ① E301 fail-fast
+        try:
+            self._validate(A, B)                # ① E301 fail-fast
+        except RtError:
+            self.stats["rejected"] += 1         # 拒收也计数——可观测性覆盖每一级
+            raise
 
         key = (A.shape[0], A.shape[1], B.shape[1])
         da, db = make_desc(A), make_desc(B)

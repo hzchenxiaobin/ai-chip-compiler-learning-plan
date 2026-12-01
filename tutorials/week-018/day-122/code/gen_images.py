@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """生成第 122 天（minic S2~S5）的 3 张手绘 sketch 风 SVG 图。
 
-数字来自 outputs/report.txt 真实运行（2026-11-14，macOS arm64，
-Python 3.9.6，Homebrew LLVM 23.1.5）。固定随机种子 122。
+数字来自 outputs/report.txt 真实运行（2026-11-30，Linux aarch64，
+Python 3.11.4，Ubuntu LLVM 18.1.8）。固定随机种子 122。
 """
 from __future__ import annotations
 
@@ -96,11 +96,11 @@ def fig1():
 
     # 六阶段流
     stages = [
-        ("S0", "读入", "38 行计数\n+扩展名校验", GREEN),
+        ("S0", "读入", "15 行计数\n+扩展名校验", GREEN),
         ("S1", "图优化", "11→5 节点\n（D121 五闸）", GREEN),
         ("S2", "循环生成", "fused→scf.for\nM/NK 推断自图", BLUE),
-        ("S3", "Tiling", "tile 进步长\nmin 钳制", BLUE),
-        ("S4", "LLVM Lower", "七 pass 管道\n（D117 同款）", ORANGE),
+        ("S3", "Tiling", "tile 进步长\nmin 钳步长", BLUE),
+        ("S4", "LLVM Lower", "八组 pass 管道\n（D117 同款）", ORANGE),
         ("S5", "代码生成", "translate→.ll\nllc→.s", RED),
     ]
     sw_, sh_, sgap = 158, 100, 14
@@ -139,7 +139,7 @@ def fig1():
 
     # 底部：数字
     b.append(text(W/2, 560, "真机证据（25 PASS / 0 FAIL）", 14, bold=True))
-    stats = [("11 个", "stage 文件按序\n落盘（TP2）"), ("0 条", "胶水残留\n（reconcile 干净）"),
+    stats = [("12 个", "stage 文件按序\n落盘（TP2）"), ("0 条", "胶水残留\n（reconcile 干净）"),
              ("退出码 1", "E202/E204 失败\n如实分级"), ("stderr 全文", "pipeline-error.txt\n落盘（TP5）")]
     cw, chh, cgap = 210, 76, 20
     cx0 = (W - (cw*4 + cgap*3)) / 2
@@ -166,14 +166,14 @@ def fig2():
     fails = [
         ("失败 A：E202（S2 循环生成）", 
          "触发：图中出现不支持的算子\n（conv2d / vector.* / ...）",
-         "诊断：E202 带节点 id＋算子名＋支持集\n现场：stage-1 终图落盘（可复查）\n退出码 1",
+         "诊断：E202 带节点 id＋算子名＋支持集\n现场：--dump-ir 时 stage-1 落盘（可复查）\n退出码 1",
          "「进海关前就拦下」——还没花\nS4/S5 的编译成本", BLUE),
         ("失败 B：E204（S4 某条 pass）",
-         "触发：vector.reduce 残账（D114\n暂不支持清单第 4 条）",
-         "诊断：E204 带失败 pass 名＋首行报错\n现场：pipeline-error.txt（stderr 全文）\n＋失败前的 stage 文件全保留",
+         "触发：过时算子名 vector.reduce（D114\n清单第 4 条）——mlir-opt 读入文件\n即报 unknown op（解析期，非 pass 拒收）",
+         "诊断：E204 带失败 pass 名＋stderr 首行\n现场：pipeline-error.txt（stderr 全文）\n＋失败前的 stage 文件全保留",
          "「指认到条」——八条 pass 哪条\n失败一清二楚", ORANGE),
-        ("失败 C：E205（S5 代码生成）",
-         "触发：mlir-translate / llc 失败\n（如胶水残留、目标不支持）",
+        ("失败 C：E205（工具链）",
+         "触发：translate/llc 失败（胶水残留、\n目标不支持）或工具缺失（含 mlir-opt）",
          "诊断：E205 带工具名\n现场：.ll 若已生成则保留\n退出码 1",
          "「最后一公里」——D117 四个\n错误存档的工程化", RED),
     ]
@@ -222,7 +222,7 @@ def fig3():
     # 左：D117 gemm.mlir 双路对照
     b.append(hand_rect(50, 60, 480, 300, fill=BLUE, opacity=0.3))
     b.append(text(290, 84, "D117 的 gemm.mlir 走两条路（TP8 实测）", 13, bold=True))
-    b.append(text(290, 110, "路径 A（D117 冻结）：lower.sh 七 pass + translate", 10.5, anchor="start"))
+    b.append(text(290, 110, "路径 A（D117 冻结）：lower.sh 八组 pass + translate", 10.5, anchor="start"))
     b.append(text(290, 128, "  → gemm-3.ll（62 SSA / 4 phi / 21 iv）", 10, anchor="start", mono=True, fill=MUTED))
     b.append(text(290, 152, "路径 B（今天）：minic S4 管道（同一命令序列）", 10.5, anchor="start"))
     b.append(text(290, 170, "  → stage-5.ll", 10, anchor="start", mono=True, fill=MUTED))
@@ -231,10 +231,10 @@ def fig3():
     checks = [
         "✓ _mlir_ciface_gemm 包装在位（emit_c_interface）",
         "✓ malloc 调用在位（M3 模式：alloc→call）",
-        "✓ 七 pass 全过、胶水 0（reconcile 干净）",
-        "✓ LLVM 18（D117）与 23（本机）语义同构",
-        "  （文本差异：undef→poison、gep 加 inbounds nuw",
-        "   ——D118 实验 A 与 D119 跨版本对账的结论）",
+        "✓ 八组 pass 全过、胶水 0（reconcile 干净）",
+        "✓ 与 D117 冻结 gemm-3.ll 逐字节一致（同为 LLVM 18）",
+        "  （LLVM 18 与 23 文本有差：undef→poison、malloc 实参",
+        "   gep→48——语义同构，D118 实验 A / D119 已验的结论）",
     ]
     for j, line in enumerate(checks):
         b.append(text(100, 232 + j*17, line, 9.5, anchor="start"))
@@ -244,11 +244,11 @@ def fig3():
     b.append(text(790, 84, "main.graph 的 stage-5.ll 解剖（今天的主线产物）", 13, bold=True))
     parts = [
         ("define @main_kernel(...)", "签名：3 个 strided memref（a/b/bias）", GREEN),
-        ("  14 个裸参数", "3 memref × 7 字段拆包（D115 ABI）", GREEN),
-        ("  call @malloc(48)", "输出缓冲区（M3：alloc→malloc）", BLUE),
-        ("  三重循环体", "tile 壳＋点循环（scf→cf→llvm 落地）", BLUE),
-        ("define @_mlir_ciface_main_kernel", "sret 三指针包装（D116/117 合同）", ORANGE),
-        ("  (ptr, ptr, ptr)", "C 合同：out, a, b(+bias)", ORANGE),
+        ("  19 个裸参数", "a/b 各 7 字段＋bias rank1 5 字段（D115 ABI）", GREEN),
+        ("  call @malloc(...)", "输出缓冲区（M3：alloc→malloc，12×f32＝48B）", BLUE),
+        ("  7 条 insertvalue", "拼装返回描述符；三重 scf.for 在 pass 1 就被删", BLUE),
+        ("define @_mlir_ciface_main_kernel", "sret 四指针包装（D116/117 合同＋bias）", ORANGE),
+        ("  (ptr, ptr, ptr, ptr)", "C 合同：out, a, b, bias", ORANGE),
     ]
     y = 108
     for code, desc, color in parts:
@@ -261,8 +261,8 @@ def fig3():
     b.append(text(W/2, 396, "S2 循环生成的三个关键决策", 14, bold=True))
     decisions = [
         ("① shape 从图推断", "const 的 shape 属性 / arg 的 tensor 类型 / reshape 的 new_shape\n——不猜：三个来源各管一段，推断不出就 E202", GREEN),
-        ("② tile 直接进步长", "scf.for %i0 = 0 to M step TM——min(TM,M) 钳制接边界\n（教学简化：点循环展开留注释，数值由 S6 把关）", BLUE),
-        ("③ bias 融在 k=0 圈", "fused_matmul_bias_relu 的 bias 语义 = D85~90 任务单的「k=0 加 bias」\n——图优化（D121 融合）与循环生成（今天）的合同对齐", ORANGE),
+        ("② tile 直接进步长", "scf.for %i0 = 0 to M step TM——生成期 min(TM,M) 只钳步长\n（尾块逐点 min 与点循环都留注释——数值由 S6 把关）", BLUE),
+        ("③ bias 融在 k=0 圈", "bias 写进 k=0 圈的累加初值：语义出自 D121 融合合同，\n初值机制是 D85 任务单的 iter_args（0.0→bias 起步，D124 落地）", ORANGE),
     ]
     y = 416
     for title, body, color in decisions:

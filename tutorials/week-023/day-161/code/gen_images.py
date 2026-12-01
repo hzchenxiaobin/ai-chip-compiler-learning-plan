@@ -14,7 +14,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "images")
 def jit(m=1.6): return random.uniform(-m, m)
 def hand_rect(x, y, w, h, fill=BG, opacity=0.65, stroke=INK, sw=1.4):
     pts = [(x + jit(), y + jit()), (x + w + jit(), y + jit()),
-           (x + w + jit(), y + h + jit()), (x + jit(), y + h + jet() if False else jit())]
+           (x + w + jit(), y + h + jit()), (x + jit(), y + h + jit())]
     d = f"M {pts[0][0]:.1f},{pts[0][1]:.1f} "
     for i in range(4):
         a, b = pts[i], pts[(i+1) % 4]
@@ -54,7 +54,7 @@ def fig1():
     # 对照
     b.append(hand_rect(60, 170, 460, 180, fill=RED, opacity=0.2))
     b.append(text(290, 196, "整理前（作者视角）", 12.5, bold=True))
-    lines1 = ["50 个 outputs/ 目录", "产出在但没地图", "新人＝考古现场", "「我知道在哪」"]
+    lines1 = ["101 个 outputs/ 目录", "产出在但没地图", "新人＝考古现场", "「我知道在哪」"]
     y = 222
     for line in lines1:
         b.append(text(290, y, line, 10.5))
@@ -90,7 +90,7 @@ def fig2():
     b.append(hand_rect(60, 520, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 544, "五问过一遍的结论：五份文档黑话已注释、跳步有出处列缓解、口径三件套齐备", 11, bold=True))
     b.append(text(W/2, 566, "（「删除只对自己有意义的表述」不是删内容——是把私人知识翻译成公共语言）", 10.5))
-    save("02-newcomer.svg", "".join(b), h=590)
+    save("03-newcomer.svg", "".join(b), h=590)
 
 def fig3():
     b = []
@@ -114,7 +114,7 @@ def fig3():
     b.append(hand_rect(60, 650, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 674, "面试转化的原则：标准回答＝结论＋机制＋项目例子＋限制——四段式", 12, bold=True))
     b.append(text(W/2, 696, "「项目例子」全部来自本仓库的实测（数字/IR/反例）——这是 22 周积累的面试价值", 10.5))
-    save("03-week24.svg", "".join(b), h=720)
+    save("02-week24.svg", "".join(b), h=720)
 
 if __name__ == "__main__":
     fig1()

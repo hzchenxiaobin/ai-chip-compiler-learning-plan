@@ -88,14 +88,17 @@ def fig2():
     b = []
     b.append(text(W/2, 34, "三个关键转换的现场（文档的证据段）", 16, bold=True))
     scenes = [
-        ("②→③ scf→cf", "scf.for %k = 0 to K\n  iter_args(%acc=%bj)",
-         "cf.br ^header(%c0, %bj)\n^header(%k, %acc):\n  cond_br → body/latch", GREEN),
-        ("④→⑤ translate R3", "^merge(%m: i32)\n  llvm.return %m",
-         "10:\n  %11 = phi [%7,%6],[%9,%8]\n  ret i32 %11", ORANGE),
-        ("⑤→⑥ llc", "%53 = load float, ptr %52\n%58 = fmul %53, %57",
-         "ldr s0, [x1, x8, lsl#2]\nfmul s1, s0, s2", RED),
+        ("②→③ scf→cf", "scf.for %k = %c0 to %cK step %c1\n  iter_args(%acc = %bj) -> (f32)",
+         "cf.br ^bb5(%c0, %4 : index, f32)\n^bb5(%5: index, %6: f32):\n  cf.cond_br %7, ^bb6, ^bb7", GREEN,
+         "出处：D124 e2e-run/stage-2-loop.mlir ↔ stage-4-04-convert-scf-to-cf.mlir"),
+        ("④→⑤ translate R3", "llvm.br ^bb5(%27, %51 : i64, f32)\n^bb5(%52: i64, %53: f32):\n  // 2 preds: ^bb4, ^bb6",
+         "58:\n  %59 = phi i64 [ %75, %62 ], [ 0, %54 ]\n  %60 = phi float [ %74, %62 ], [ %57, %54 ]", ORANGE,
+         "出处：D124 e2e-run/stage-4-10-reconcile-unrealized-casts.mlir ↔ stage-5.ll"),
+        ("⑤→⑥ llc", "%67 = load float, ptr %66, align 4\n%73 = fmul float %67, %72",
+         "ldr s2, [x19, x14]\nfmul s2, s2, s3", RED,
+         "出处：D124 e2e-run/stage-5.ll ↔ stage-5.s"),
     ]
-    for i, (title, before, after, color) in enumerate(scenes):
+    for i, (title, before, after, color, src) in enumerate(scenes):
         y = 60 + i * 180
         b.append(text(290, y + 16, f"{title}（前）", 11, bold=True))
         b.append(hand_rect(60, y + 24, 460, 130, fill=RED, opacity=0.18))
@@ -106,7 +109,8 @@ def fig2():
         for j, line in enumerate(after.split("\n")):
             b.append(text(590, y + 50 + j*22, line, 9.5, mono=True, anchor="start"))
         b.append(arrow(524, y + 89, 558, y + 89, sw=1.6))
-    save("02-scenes.svg", "".join(b), h=610)
+        b.append(text(W/2, y + 170, src, 8, fill=MUTED))
+    save("03-scenes.svg", "".join(b), h=610)
 
 def fig3():
     b = []
@@ -129,7 +133,7 @@ def fig3():
     b.append(hand_rect(60, y + 10, 960, 70, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, y + 36, "Lowering 文档的两类读者：", 12, bold=True))
     b.append(text(W/2, y + 58, "新人（顺着六阶段读懂「数据怎么变」）＋维护者（查「哪个转换动了哪层」——debug 时的地图）", 10.5))
-    save("03-conservation.svg", "".join(b), h=y + 100)
+    save("02-conservation.svg", "".join(b), h=y + 100)
 
 if __name__ == "__main__":
     fig1()

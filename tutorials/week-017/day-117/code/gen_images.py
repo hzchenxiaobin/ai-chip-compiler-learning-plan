@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """生成第 117 天的 3 张手绘 sketch 风 SVG 技术图（Excalidraw-like）。
+（第 4 张 images/04-reconcile-straighten.svg 为手工对照图，不在本脚本内。）
 
 风格与 D110~D116 一致：白板涂鸦感——带抖动的贝塞尔手绘路径、马克笔笔触、
 3～4 种柔和强调色（蓝/橙/绿/红）＋米白背景、简单几何形状、手写感字体。
-所有数字来自 outputs/ 的真实冻结运行（report.txt，2026-11-13，
-aarch64 Linux，Ubuntu LLVM 18.1.8，Python 3.11.4）。
+所有数字来自 outputs/ 的真实冻结运行（report.txt，2026-11-13 首次冻结、
+2026-11-30 修订 TP8 的 SSA 计数口径后同环境重跑；aarch64 Linux，
+Ubuntu LLVM 18.1.8，Python 3.11.4）。
 固定随机种子 117，图可复现。
 """
 
@@ -167,9 +169,9 @@ def fig1():
     rows = [
         ("--convert-scf-to-cf", "scf.for×3＋scf.yield×1", "C1（D116 欠账 4 条，今天清零）", RED),
         ("--finalize-memref-to-llvm", "load×2/store/alloc", "M1/M2/M3（D116 已仿真，今天真身）", BLUE),
-        ("--convert-func-to-llvm", "func.func 签名", "F1（memref 参数按 7 字段拆包）", BLUE),
-        ("--convert-arith-to-llvm", "addi/muli/addf/mulf/cmpi", "A2/A3（词汇映射）", BLUE),
-        ("--convert-index-to-llvm", "index→i64", "清 i64↔index 胶水的前半", BLUE),
+        ("--convert-func-to-llvm", "func.func 签名", "F1（7 字段拆包；本版内嵌 arith/cf 模式）", BLUE),
+        ("--convert-arith-to-llvm", "addi/muli/addf/mulf/cmpi", "A2/A3（func 站已代劳，本站空转）", BLUE),
+        ("--convert-index-to-llvm", "index→i64", "折 cast 链（中间态 11→6）", BLUE),
         ("--reconcile-unrealized-casts", "unrealized_conversion_cast", "胶水清零：6→0（D115 的 5 条同族）", RED),
     ]
     for i, (cmd, ops, note, col) in enumerate(rows):
@@ -214,7 +216,7 @@ def fig2():
     b.append(hand_line(280, 44, 740, 45, ORANGE, 3))
 
     # 左侧：C1 落地
-    b.append(text(48, 74, "① 一层 scf.for → 四个块（gemm-1-scf-to-cf.mlir 原文）", 12.5, INK, "start", True))
+    b.append(text(48, 74, "① 一层 scf.for → 四个块（概念模型；实际输出 body＋回跳同在 ^bb6，三循环共 9 块）", 12.5, INK, "start", True))
     b.append(hand_rect(55, 86, 240, 64, RED, 0.35, INK, 1.6))
     b.append(text(175, 108, "scf.for %k = %lb to %c6", 10.3, INK, "middle", mono=True))
     b.append(text(175, 124, "iter_args(%acc = %cst) -> f32", 10.3, INK, "middle", mono=True))
@@ -224,7 +226,7 @@ def fig2():
         (70, 188, "init（进入）", "cf.br ^bb5(%c0, %cst", "  : index, f32)", "把初值打包跳进 header"),
         (70, 262, "header ^bb5(%4: index, %5: f32)", "// 2 preds: ^bb4, ^bb6", "cmpi slt %4, %c6", "cond_br → body / 出口"),
         (70, 336, "body ^bb6", "load×2 · mulf · addf", "addi %4, %c1", "干活＋自增"),
-        (70, 410, "latch（回跳）", "cf.br ^bb5(%11, %10", "  : index, f32)", "新值送回 header"),
+        (70, 410, "latch（回跳）", "cf.br ^bb5(%11, %10", "  : index, f32)", "新值送回 header（实际与 body 同在 ^bb6）"),
     ]
     for x, y, name, l1, l2, note in blocks:
         b.append(hand_rect(x, y, 210, 62, BLUE, 0.4, INK, 1.5))
@@ -243,7 +245,7 @@ def fig2():
     b.append(text(287, 394, "＝.ll 里的 phi", 9, RED, "start"))
 
     b.append(hand_rect(55, 488, 500, 60, GREEN, 0.32, INK, 1.6))
-    b.append(text(305, 508, "导出后（gemm-3.ll 第 46~47 行，原文）：", 10.5, INK, "middle", True))
+    b.append(text(305, 508, "导出后（gemm-3.ll 第 48~49 行，原文）：", 10.5, INK, "middle", True))
     b.append(text(305, 526, "%46 = phi i64 [ %60, %49 ], [ 0, %44 ]", 10, INK, "middle", mono=True))
     b.append(text(305, 540, "%47 = phi float [ %59, %49 ], [ 0.000000e+00, %44 ]  ← %acc 的真身", 10, INK, "middle", mono=True))
     b.append(text(305, 558, "R3（块参数→phi）在真工具上兑现——D113 的三条导出规则全部命中", 9.3, MUTED, "middle"))
@@ -273,19 +275,19 @@ def fig2():
 
     b.append(hand_rect(588, 366, 380, 58, ORANGE, 0.3, INK, 1.5))
     b.append(text(778, 386, "attributes { llvm.emit_c_interface }", 9.8, INK, "middle", mono=True))
-    b.append(text(778, 404, "→ mlir-translate 自动生成 C 包装：", 9.5, INK, "middle"))
-    b.append(text(778, 418, "define void @_mlir_ciface_gemm(ptr, ptr, ptr)", 9.3, INK, "middle", mono=True))
-    b.append(text(778, 436, "D116 手写包装的真工具版——D118 按 C 合同调它", 9, MUTED, "middle"))
+    b.append(text(778, 404, "→ convert-func-to-llvm 生成 C 包装（方言层）：", 9.5, INK, "middle"))
+    b.append(text(778, 418, "llvm.func @_mlir_ciface_gemm", 9.3, INK, "middle", mono=True))
+    b.append(text(778, 436, "导出时 mlir-translate 照实翻译成 define——D118 按 C 合同调它", 9, MUTED, "middle"))
 
     # 底部：胶水
     b.append(text(48, 588, "③ 胶水 6→0：reconcile-unrealized-casts 的账（管道中间态实测）", 12.5, INK, "start", True))
     b.append(hand_rect(55, 600, 290, 64, RED, 0.32, INK, 1.6))
     b.append(text(200, 622, "i64 → index  × 3", 10.5, INK, "middle", True))
-    b.append(text(200, 640, "cf 块的归纳变量在等 index 收尾", 9.3, MUTED, "middle"))
+    b.append(text(200, 640, "func 转换物化，折链后无使用者", 9.3, MUTED, "middle"))
     b.append(text(200, 654, "（D115 的 5 条 i64→index 同族）", 9, MUTED, "middle"))
     b.append(hand_rect(360, 600, 290, 64, RED, 0.32, INK, 1.6))
     b.append(text(505, 622, "struct → memref  × 3", 10.5, INK, "middle", True))
-    b.append(text(505, 640, "签名重建的描述符值在等消费方", 9.3, MUTED, "middle"))
+    b.append(text(505, 640, "func 转签名物化，同样无使用者", 9.3, MUTED, "middle"))
     b.append(text(505, 654, "（D115 的 3 条 desc↔memref 同族）", 9, MUTED, "middle"))
     b.append(arrow(655, 632, 700, 632, INK, 2, label="reconcile"))
     b.append(hand_rect(705, 600, 250, 64, GREEN, 0.4, INK, 1.6))
@@ -335,7 +337,7 @@ def fig3():
     b.append(text(270, 324, "先优化/不优化两条路：.ll diff 为空（逐字节一致）", 9.6, GREEN, "middle", True))
     b.append(hand_rect(525, 226, 430, 108, ORANGE, 0.3, INK, 1.6))
     b.append(text(740, 248, "opt -O2（LLVM 优化器的世界）", 11, INK, "middle", True))
-    b.append(text(740, 270, "SSA 62 → 67 条；fmul 1 → 18·fadd 1 → 18", 9.8, INK, "middle"))
+    b.append(text(740, 270, "SSA 62 → 119 条；fmul 1 → 18·fadd 1 → 18", 9.8, INK, "middle"))
     b.append(text(740, 288, "小循环被展开：指令变多、循环开销与分支变少", 9.4, MUTED, "middle"))
     b.append(text(740, 306, "malloc 标注 noalias＋dereferenceable_or_null(48)", 9.4, MUTED, "middle"))
     b.append(text(740, 324, "对比：MLIR 折叠常量·LLVM 展开循环——两层优化各管一段", 9.4, MUTED, "middle"))
@@ -345,7 +347,7 @@ def fig3():
     b.append(hand_rect(55, 374, 900, 92, GREEN, 0.3, INK, 1.8))
     b.append(text(505, 396, "14/18＋残账 C1×4＋胶水 5 条（D116 结束时）", 11, INK, "middle", True))
     b.append(arrow(505, 404, 505, 418, INK, 2))
-    b.append(text(505, 436, "18/18：C1×4（scf.for×3＋scf.yield×1）由 --convert-scf-to-cf 转掉；i64↔index 胶水由 index 转换＋reconcile 清零", 10.2, INK))
+    b.append(text(505, 436, "18/18：C1×4（scf.for×3＋scf.yield×1）由 --convert-scf-to-cf 转掉；胶水由 index 站折链（11→6）＋reconcile 清零（6→0）", 10.2, INK))
     b.append(text(505, 456, "tight 版（18 op）过同一条管道：纯 LLVM 方言 74 op·残账 0·胶水 0——两个源在同一条真管道上都清零", 10.2, INK))
 
     # 面板⑤：四个错误
@@ -358,7 +360,7 @@ def fig3():
         (511, "忘 reconcile", "胶水 6 条留在纯度门口",
          "LLVM Translation failed", "导出层抓"),
         (739, "pass 顺序错", "func 先于 scf/memref 跑",
-         "failed to legalize", "中途翻车"),
+         "failed to legalize", "reconcile 站报错"),
     ]
     for x, name, cause, msg, where in errs:
         b.append(hand_rect(x, 508, 216, 96, RED, 0.3, INK, 1.5))
@@ -366,12 +368,12 @@ def fig3():
         b.append(text(x + 108, 548, cause, 8.8, MUTED, "middle"))
         b.append(text(x + 108, 566, "“" + msg + "”", 8.4, RED, "middle", mono=True))
         b.append(text(x + 108, 586, where, 8.8, INK, "middle"))
-    b.append(text(505, 626, "共同教训：多 pass 手排顺序＝让每个转换 pass 自带类型转换器——胶水在 pass 之间堆积，顺序错一处就翻车；", 9.8, INK))
+    b.append(text(505, 626, "共同教训：多 pass 手排顺序＝让每个转换 pass 自带类型转换器——胶水在 pass 之间堆积，顺序错时收尾的 reconcile 把活跃胶水判非法；", 9.8, INK))
     b.append(text(505, 644, "一次成型（--convert-to-llvm 或 Toy 教程的单一 full conversion）能躲开大部分顺序问题，但 alloc 的 identity 检查躲不开", 9.8, INK))
 
     b.append(text(505, 684, "三组文件入口：gemm.mlir＋gemm-0-optimized.mlir（组1）·gemm-2-llvm-dialect.mlir（组2）·gemm-3.ll（组3）", 10, INK, "middle", True))
     b.append(text(505, 704, "双线验证：llvm-as＋opt -passes=verify＋llc（18.1.8）＋llvmlite parse/verify（22.1）全部通过", 9.6, MUTED, "middle"))
-    b.append(text(505, 724, "复现：cd code && ./run_all.sh —— 22/22 PASS（2026-11-13 冻结）", 9.6, GREEN, "middle", True))
+    b.append(text(505, 724, "复现：cd code && ./run_all.sh —— 22/22 PASS（2026-11-13 冻结，2026-11-30 同环境重跑仍 22/22）", 9.6, GREEN, "middle", True))
 
     save("03-example.svg", b)
 

@@ -44,7 +44,7 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "两份标答：Tile 的三角决定与瓶颈判断的 Roofline 三分支", 16, bold=True))
     qs = [
-        ("Tile 由什么决定", "三角：容量/复用/边界（D101~151）", "五项记账＋闸门拒收＋0.3× 反例"),
+        ("Tile 由什么决定", "三角：容量/复用/边界（D101~151）", "五项记账＋闸门拒收＋0.4× 反例"),
         ("如何判断计算或访存瓶颈", "Roofline AI＋拐点（D150）", "两屋顶都远→第三种：执行效率"),
     ]
     for i, (q, ev, note) in enumerate(qs):
@@ -55,16 +55,16 @@ def fig1():
         b.append(text(540, y + 86, note, 10, fill=MUTED))
     b.append(hand_rect(60, 360, 960, 60, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 384, "两题的共同点：都有实测框架——三角有五项记账、瓶颈有 Roofline", 11.5, bold=True))
-    b.append(text(W/2, 406, "第三种瓶颈（执行效率）是本仓库的独特发现——D150 的实测贡献", 10.5))
+    b.append(text(W/2, 406, "第三种瓶颈（执行效率）是本仓库自己的实测故事——D150 发现＋D151 验证", 10.5))
     save("01-two-answers.svg", "".join(b), h=430)
 
 def fig2():
     b = []
     b.append(text(W/2, 34, "Tile 三角的三个约束：各自的决定作用", 16, bold=True))
     cases = [
-        ("片上容量", "D101/104", "五项记账≤256KiB｜128³ 328KB 拒收", GREEN),
-        ("数据复用", "D72/D151", "ΔB 账本｜tile 复用的收益与反例", BLUE),
-        ("边界代价", "D90/D143", "min 钳制｜余数 tile 的额外开销", ORANGE),
+        ("片上容量", "D101/104", "五项记账≤262,144 B｜128³ fp32·双缓冲 328,192 B 拒收", GREEN),
+        ("数据复用", "D72/D150/D151", "ΔB 账本（融合口径）｜块内复用：D150 H2＋D151 反例", BLUE),
+        ("边界代价", "D95/D143", "min 钳制｜余数 tile 的额外开销", ORANGE),
         ("综合决策", "D106~111", "搜索空间＋cost model＋实测冠军", RED),
     ]
     for i, (name, day, note, color) in enumerate(cases):
@@ -94,8 +94,8 @@ def fig3():
         b.append(text(500, y + 56, f"方法：{how}", 10, fill=MUTED))
     b.append(hand_rect(60, 370, 960, 90, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 396, "两屋顶都远的判定是本仓库的实测发现——", 11.5, bold=True))
-    b.append(text(W/2, 420, "D150：0.39GF 离两屋顶 128×/32×——循环控制指令稀释有效算力", 10.5))
-    b.append(text(W/2, 442, "＋D151 的 O2 8.4× 验证了定性——消除开销的收益证明判断正确", 10.5))
+    b.append(text(W/2, 420, "D150：0.373GF 离两屋顶 134×/33×——循环控制指令稀释有效算力", 10.5))
+    b.append(text(W/2, 442, "＋D151 的 O2 5.4× 验证了定性——消除开销的收益证明判断正确", 10.5))
     save("03-three-layers.svg", "".join(b), h=470)
 
 if __name__ == "__main__":

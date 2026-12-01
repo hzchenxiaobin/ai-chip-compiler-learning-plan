@@ -1,9 +1,9 @@
 module {
   llvm.func @malloc(i64) -> !llvm.ptr
   func.func @main_kernel(%arg0: memref<4x6xf32, strided<[6, 1]>>, %arg1: memref<6x3xf32, strided<[3, 1]>>, %arg2: memref<3xf32, strided<[1]>>) -> memref<4x3xf32> attributes {llvm.emit_c_interface} {
-    %0 = builtin.unrealized_conversion_cast %arg1 : memref<6x3xf32, strided<[3, 1]>> to !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %0 = builtin.unrealized_conversion_cast %arg2 : memref<3xf32, strided<[1]>> to !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
     %1 = builtin.unrealized_conversion_cast %arg0 : memref<4x6xf32, strided<[6, 1]>> to !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
-    %2 = builtin.unrealized_conversion_cast %arg2 : memref<3xf32, strided<[1]>> to !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
+    %2 = builtin.unrealized_conversion_cast %arg1 : memref<6x3xf32, strided<[3, 1]>> to !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
     %cst = arith.constant 0.000000e+00 : f32
     %c6 = arith.constant 6 : index
     %c3 = arith.constant 3 : index
@@ -18,7 +18,7 @@ module {
     %8 = llvm.getelementptr %7[%6] : (!llvm.ptr, i64) -> !llvm.ptr, f32
     %9 = llvm.ptrtoint %8 : !llvm.ptr to i64
     %10 = llvm.call @malloc(%9) : (i64) -> !llvm.ptr
-    %11 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %11 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
     %12 = llvm.insertvalue %10, %11[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %13 = llvm.insertvalue %10, %12[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %14 = llvm.mlir.constant(0 : index) : i64
@@ -40,8 +40,8 @@ module {
     %26 = arith.cmpi slt, %24, %c3 : index
     cf.cond_br %26, ^bb4, ^bb8
   ^bb4:  // pred: ^bb3
-    %27 = llvm.extractvalue %2[1] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %28 = llvm.getelementptr inbounds|nuw %27[%25] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %27 = llvm.extractvalue %0[1] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
+    %28 = llvm.getelementptr %27[%25] : (!llvm.ptr, i64) -> !llvm.ptr, f32
     %29 = llvm.load %28 : !llvm.ptr -> f32
     cf.br ^bb5(%c0, %29 : index, f32)
   ^bb5(%30: index, %31: f32):  // 2 preds: ^bb4, ^bb6
@@ -51,15 +51,15 @@ module {
   ^bb6:  // pred: ^bb5
     %34 = llvm.extractvalue %1[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %35 = llvm.mlir.constant(6 : index) : i64
-    %36 = llvm.mul %22, %35 overflow<nsw, nuw> : i64
-    %37 = llvm.add %36, %32 overflow<nsw, nuw> : i64
-    %38 = llvm.getelementptr inbounds|nuw %34[%37] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %36 = llvm.mul %22, %35  : i64
+    %37 = llvm.add %36, %32  : i64
+    %38 = llvm.getelementptr %34[%37] : (!llvm.ptr, i64) -> !llvm.ptr, f32
     %39 = llvm.load %38 : !llvm.ptr -> f32
-    %40 = llvm.extractvalue %0[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %40 = llvm.extractvalue %2[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %41 = llvm.mlir.constant(3 : index) : i64
-    %42 = llvm.mul %32, %41 overflow<nsw, nuw> : i64
-    %43 = llvm.add %42, %25 overflow<nsw, nuw> : i64
-    %44 = llvm.getelementptr inbounds|nuw %40[%43] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %42 = llvm.mul %32, %41  : i64
+    %43 = llvm.add %42, %25  : i64
+    %44 = llvm.getelementptr %40[%43] : (!llvm.ptr, i64) -> !llvm.ptr, f32
     %45 = llvm.load %44 : !llvm.ptr -> f32
     %46 = arith.mulf %39, %45 : f32
     %47 = arith.addf %31, %46 : f32
@@ -70,9 +70,9 @@ module {
     %50 = arith.select %49, %31, %cst : f32
     %51 = llvm.extractvalue %19[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %52 = llvm.mlir.constant(3 : index) : i64
-    %53 = llvm.mul %22, %52 overflow<nsw, nuw> : i64
-    %54 = llvm.add %53, %25 overflow<nsw, nuw> : i64
-    %55 = llvm.getelementptr inbounds|nuw %51[%54] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %53 = llvm.mul %22, %52  : i64
+    %54 = llvm.add %53, %25  : i64
+    %55 = llvm.getelementptr %51[%54] : (!llvm.ptr, i64) -> !llvm.ptr, f32
     llvm.store %50, %55 : f32, !llvm.ptr
     %56 = arith.addi %24, %c1 : index
     cf.br ^bb3(%56 : index)

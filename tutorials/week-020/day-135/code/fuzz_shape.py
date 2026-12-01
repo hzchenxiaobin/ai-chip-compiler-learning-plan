@@ -5,9 +5,9 @@
 产出：随机测试工具和失败复现文件。"
 
 三组实验：
-  F1 随机正确性    200 组随机 (M,K,N)——动态 kernel vs numpy 全对
+  F1 随机正确性    200 组随机 (M,K,N)——动态 kernel vs k 序 golden 全对
   F2 种子可复现    同一种子跑两遍——失败用例集合完全一致
-  F3 失败注入      故意注入一个 bug 版 kernel——验证失败用例保存与复现
+  F3 失败注入      故意注入 bug 版 golden（k 少一圈）——验证失败用例保存与复现
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def run_case(lib, M, K, N, rng, break_k=False):
                 acc = np.float32(acc + np.float32(A[i, k] * B[k, j]))
             gold[i, j] = acc
     ok = np.allclose(out, gold, atol=1e-4, rtol=1e-4)
-    return ok, {"M": M, "K": K, "N": N, "seed_used": None}
+    return ok
 
 
 def main():
@@ -92,17 +92,25 @@ def main():
     print("== F1 随机正确性：200 组随机 (M,K,N) ==")
     rng = np.random.default_rng(SEED)
     fails = []
+    degen = []      # 含 1 维退化的 trial（实测统计——见 README §3.1）
+    squares = 0     # 严格方阵（M==K==N）的 trial 数
     for t in range(200):
         M = int(rng.integers(1, 33))
         K = int(rng.integers(1, 33))
         N = int(rng.integers(1, 33))
-        ok, _ = run_case(lib, M, K, N, rng)
+        if 1 in (M, K, N):
+            degen.append((M, K, N))
+        if M == K == N:
+            squares += 1
+        ok = run_case(lib, M, K, N, rng)
         if not ok:
             fails.append({"trial": t, "M": M, "K": K, "N": N})
     print(f"  200 组随机 shape：{'PASS 全对' if not fails else f'FAIL {len(fails)} 组'}")
-    print(f"  shape 范围：M/K/N ∈ [1, 32]——含 1 维退化、方阵、长扁")
+    ex = "、".join(f"{m}×{k}×{n}" for m, k, n in degen[:2])
+    print(f"  shape 范围：M/K/N ∈ [1, 32]——实测 {len(degen)} 组含 1 维退化（如 {ex}）、{squares} 组严格方阵")
     if fails:
-        json.dump(fails, open(os.path.join(OUT, "failures.json"), "w"), indent=2)
+        json.dump({"seed": SEED, "failures": fails},
+                  open(os.path.join(OUT, "failures.json"), "w"), indent=2)
 
     # ── F2 种子可复现 ──
     print("\n== F2 种子可复现：同种子两遍 ==\n")
@@ -143,12 +151,14 @@ def main():
                 gold[i, j] = acc
         if not np.allclose(out, gold, atol=1e-4):
             fails3.append({"trial": t, "M": M, "K": K, "N": N,
+                           "data_seed": SEED * 100 + t,
                            "note": "k 少一圈的 golden vs 正确 kernel"})
-    print(f"  20 组注入：{len(fails3)}/20 检出（K=1 时 k-1=0 圈、kernel 也算 0 项——检不出）")
+    print(f"  20 组注入：{len(fails3)}/20 检出（K∈[2,16] 由 rng3.integers(2,17) 构造保证；"
+          f"漏检仅当被漏末项 A[i,K-1]·B[K-1,j] 对所有 (i,j) 都≈0——随机数据下概率近乎零）")
     json.dump({"seed": SEED + 1, "failures": fails3},
               open(os.path.join(OUT, "injected-failures.json"), "w"),
               ensure_ascii=False, indent=2)
-    print("  失败用例已保存 injected-failures.json（含 shape 与原因）")
+    print("  失败用例已保存 injected-failures.json（每条含 shape、data_seed 与原因）")
 
     n_ok = (not fails) and repro and len(fails3) >= 15
     print(f"\n汇总：F1 {'PASS' if not fails else 'FAIL'}｜F2 {'PASS' if repro else 'FAIL'}｜"

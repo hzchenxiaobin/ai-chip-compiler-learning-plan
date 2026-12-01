@@ -73,20 +73,21 @@ def fig1():
     b.append(text(452, 86, "② 特化命中？", 12, bold=True))
     b.append(text(452, 106, "hit → 特化 kernel", 10))
     b.append(arrow(566, 90, 622, 90, sw=1.8, label="miss"))
-    b.append(arrow(452, 122, 452, 168, stroke=RED, sw=1.6, label="异常"))
-    b.append(hand_rect(624, 60, 220, 60, fill=BLUE, opacity=0.5))
-    b.append(text(734, 86, "③ 动态兜底", 12, bold=True))
-    b.append(text(734, 106, "E302 回退/W301 警告", 10))
-    b.append(arrow(734, 122, 734, 168, stroke=RED, sw=1.6, label="失败"))
+    b.append(arrow(452, 122, 662, 186, stroke=RED, sw=1.6, label="异常"))
+    b.append(hand_rect(624, 60, 200, 60, fill=BLUE, opacity=0.5))
+    b.append(text(724, 86, "③ 动态兜底", 12, bold=True))
+    b.append(text(724, 106, "E302 回退/W301 警告", 10))
+    b.append(arrow(826, 90, 868, 90, sw=1.8, label="失败"))
+    b.append(arrow(724, 122, 907, 186, stroke=RED, sw=1.6, label="失败"))
     b.append(hand_rect(870, 60, 150, 60, fill=RED, opacity=0.6))
     b.append(text(945, 86, "④ 上抛", 12, bold=True))
     b.append(text(945, 106, "E303", 10))
     # 各级详细
     details = [
-        ("E301 校验拒收", "内维不匹配 5≠6\ndtype float64≠f32\n3D 输入 (2,4,6)\n零维 (0,6)@(6,3)", "四种非法输入\n全部 fail-fast\n（E2 实测×4）", GREEN),
+        ("E301 校验拒收", "内维不匹配 5≠6\ndtype float64≠f32\n3D 输入 (2,4,6)\n零尺寸维度 (0,6)@(6,3)", "四种非法输入\n全部 fail-fast\n（E2 实测×4）", GREEN),
         ("特化执行", "命中（4,6,3）\n正常 → 返回结果", "特化层正常路径\n（D129 行为保持）", GREEN),
-        ("E302/W301 回退", "特化 kernel 崩溃\n→ 动态版重试\n→ 结果正确＋警告", "E3 实测：\n注入坏 kernel\n回退成功 PASS", ORANGE),
-        ("E303 上抛", "动态版也失败\n→ RtError(E303)\n→ 调用方处理", "E4 实测：\n两层全崩\n结构化上抛 ✓", RED),
+        ("E302/W301 回退", "特化 kernel 崩溃\n→ 动态版重试\n→ 结果正确＋E302 事件", "E3 实测：\n注入坏 kernel\n回退成功 PASS", ORANGE),
+        ("E303 上抛", "动态版也失败\n→ RtError(E303)\n→ 调用方处理", "E4 实测：\n动态层失败\n结构化上抛 ✓", RED),
     ]
     for i, (title, body, note, color) in enumerate(details):
         x = 60 + i * 245
@@ -145,8 +146,8 @@ def fig3():
     b.append(text(W/2, 34, "真实系统的回退对照与今天的边界", 16, bold=True))
     # 真实系统
     systems = [
-        ("PyTorch 2.x", "torch.compile 失败 →\n回退 eager 解释器\n（graph break 也回退）\nFallbackDetector 计数", GREEN),
-        ("TVM", "编译 OOM →\n自动降 tile 重试\n（Ansor 的约束收缩）\n或回退 fallbackschedule", BLUE),
+        ("PyTorch 2.x", "torch.compile：\n结构不支持→断图回 eager\n（graph break 计数）\n硬错误默认上抛", GREEN),
+        ("TVM", "调优试验失败 →\n换配置继续搜索\n（经典 AutoTVM）\n无记录→fallback 配置", BLUE),
         ("cuDNN", "kernel 不支持该 shape →\n内部算法枚举换一个\n（heuristics 的备选链）\n全不支持才报错", ORANGE),
         ("minic（今天）", "特化崩→动态重试\n动态崩→E303 上抛\n校验拦→E301 拒收\n四级降级链", RED),
     ]

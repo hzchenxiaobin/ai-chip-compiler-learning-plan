@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""第 120 天核心脚本：minic——统一端到端编译入口的 CLI 骨架（第 18 周第一天）。
+"""第 122 天核心脚本：minic 0.3.0——S1 之上接入 S2~S5 的统一端到端入口。
 
-今天只做「设计＋合同」，不做全部集成（那是 D121~D125 的活）：
-  1. 参数解析：输入/输出目录/优化级别/tile/dump/verify/emit
-  2. 帮助文本：--help 是 CLI 的第一份合同（用户读的第一行文档）
-  3. 诊断体系：E1xx CLI 错误（参数层）/ E2xx 编译错误（管道层）/ W1xx 警告
-     每条诊断带：代码、位置（哪个文件哪一行）、原因、修复建议
-  4. 退出码合同：0 成功 / 1 编译失败 / 2 用法错误（与 clang/gcc 同族）
-  5. 管道骨架：six 阶段占位（S1 图优化→S2 循环生成→S3 Tiling→S4 LLVM
-     Lowering→S5 代码生成→S6 验证），今天 S1~S6 只有骨架日志与阶段检查，
-     真实集成从明天开始（D121 接图优化）
+D121 的 0.2.0 只有 S1（图优化五闸）真实；今天补上：
+  1. S2 循环生成＋S3 Tiling：loop_lower.gen_loop_ir（shape 三来源推断、
+     tile 进步长、bias 融 k=0 的注释契约）
+  2. S4/S5 真管道：loop_lower.run_s45——八组 pass（1 条优化＋6 条转换＋
+     1 条清胶水）逐条跑、产物带序号落盘（D123 可观测性的地基）
+  3. E2xx 分层失败处理：E202（S2 不支持算子，带节点 id）／E204（S4 pass
+     失败，stderr 全文落盘 pipeline-error.txt）／E205（工具链失败）；失败
+     时 manifest 照常落盘（现场可机读）
+  4. 陈旧清理在管道入口：清掉上一次的 stage 产物——现场只属于本次；
+     stage-1 归 minic 清，run_s45 只清自己写的 stage-2/4/5（所有权边界）
 
-用法（合同预览）：
-    ./minic.py input.mlir -o out/                     # 默认全流程
-    ./minic.py input.mlir -O2 --tile 32,32,32         # 优化级别＋tile 参数
-    ./minic.py input.mlir --emit ir --dump-ir         # 只到 IR＋逐阶段 dump
-    ./minic.py input.mlir --verify gold.txt           # 与 golden 对照
-    ./minic.py --help                                 # 帮助文本
+用法：
+    ./minic.py main.graph -o out/ --tile 2,3,6 --dump-ir   # 图到汇编全流程
+    ./minic.py main.graph --emit ir                        # 产物形态
+    ./minic.py gemm.mlir           # .mlir 输入：S1/S2 跳过（诚实分派）
+    ./minic.py --help              # 帮助文本（CLI 的第一份合同）
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 
-VERSION = "minic 0.2.0 (day-121: S1 graph passes)"
+VERSION = "minic 0.3.0 (day-122: S2~S5 loop + LLVM lowering)"
 
 # ──────────────────────────────────────────────────────────
 # 诊断体系：每条诊断是一个结构化对象，不是散落的 print
@@ -53,9 +53,9 @@ DIAG_CODES = {
     "E202": ("S2 循环生成失败：{detail}",
              "检查 mini.matmul 的 M/N/K 是否与输入 shape 一致"),
     "E203": ("S3 Tiling 失败：{detail}",
-             "tile 每维必须 ≤ 对应维度；边界 tile 由 min 钳制处理（D90）"),
+             "tile 大于 shape 不报错——生成期 min(TM,M) 钳成步长；M%TM≠0 的尾块靠点循环注释里的逐点 min 钳制（D90 语义，D124 落地为 IR）"),
     "E204": ("S4 LLVM Lowering 失败：{detail}",
-             "残账未清零——对照 D117 的七 pass 清单检查缺失 pass"),
+             "看 pipeline-error.txt 的 stderr 全文；unknown op 多为算子名过时或方言未注册（vector.reduce 在 LLVM 18 前已改名 vector.reduction）；残账未清零时对照八组 pass 清单查缺条"),
     "E205": ("S5 代码生成失败：{detail}",
              "检查工具链（mlir-opt/mlir-translate/llc/clang）是否在 PATH 或 LLVM_BIN"),
     "E206": ("S6 验证失败：{detail}",
@@ -99,7 +99,7 @@ PIPELINE_STAGES = [
     ("S1", "图优化", "shape 推导＋图简化＋融合（D121 接入）"),
     ("S2", "循环生成", "mini.matmul→scf.for 三重循环（D122 接入）"),
     ("S3", "Tiling", "tile 参数→边界常量＋min 钳制（D122 接入）"),
-    ("S4", "LLVM Lowering", "七 pass 管道（D122 接入）"),
+    ("S4", "LLVM Lowering", "八组 pass 管道（D122 接入）"),
     ("S5", "代码生成", "mlir-translate→.ll→llc/clang（D122 接入）"),
     ("S6", "验证", "golden 逐点 bitwise（D124 接入）"),
 ]
@@ -226,10 +226,10 @@ def parse_and_check(argv) -> Options:
 
 
 def run_pipeline(opts: Options) -> int:
-    """管道骨架：今天的六个阶段只有占位日志＋输入预检。
+    """六阶段管道：S0~S5 今天全部真实，S6 验证仍是骨架（D124 接入）。
 
-    真实集成排期：D121 S1（图优化＋开关）；D122 S2~S5（循环/Tiling/
-    Lowering/CG＋失败诊断）；D123 dump 全量；D124 S6 验证；D125 开关对照。
+    集成进度：D121 S1（图优化＋开关）；D122 S2~S5（循环/Tiling/Lowering/
+    CG＋失败诊断）；D123 dump 全量；D124 S6 验证；D125 开关对照。
     """
     # 输入预检（今天唯一真实执行的部分）：读入并数 op
     try:
@@ -242,6 +242,16 @@ def run_pipeline(opts: Options) -> int:
     n_ops = sum(1 for ln in src.splitlines()
                 if ln.strip() and not ln.strip().startswith("//"))
     opts.stage_log.append(("S0", f"读入 {opts.input}：{n_lines} 行、约 {n_ops} 条 op"))
+
+    # 陈旧清理（管道级）：清掉上一次运行的 stage 产物与错误存档——现场只属于
+    # 本次（E202 在 run_s45 之前失败，也必须看到干净目录）。所有权边界：stage-1
+    # 由 minic 写、在这里清；run_s45 只清自己写的 stage-2/4/5
+    for f in os.listdir(opts.output_dir):
+        if f.startswith("stage-") or f == "pipeline-error.txt":
+            try:
+                os.remove(os.path.join(opts.output_dir, f))
+            except OSError:
+                pass
 
     # S1 图优化（今天真实接入：.graph 输入走五道闸，开关逐个可关）
     is_graph = opts.input.endswith(".graph")
@@ -271,18 +281,18 @@ def run_pipeline(opts: Options) -> int:
         opts.stage_log.append(("S1", "图优化：.mlir 输入跳过（S1 只消费 .graph 图 IR）"))
 
     # S2~S5：循环生成 + Tiling + LLVM Lowering + 代码生成（今天真实接入）
+    # S2/S3 概要经 s2_note/s3_note 传给 run_s45，在正确位置记进 stages——
+    # 阶段序号单调（S0→S1→S2×2→S3→S4→S5），时间线不乱序
     s45_error = None
     if is_graph:
         try:
             import loop_lower
             loop_ir = loop_lower.gen_loop_ir(g2, tile=opts.tile)
-            opts.stage_log.append(("S2", f"循环生成：fused/matmul → scf.for 三重循环"
-                                         f"（M/N/K 推断自图）"))
-            opts.stage_log.append(("S3", f"Tiling：tile 参数进循环步长"
-                                         f"（{opts.tile}，min 钳制接边界）"))
-            r45 = loop_lower.run_s45(loop_ir, opts.output_dir,
-                                      llvm_bin=opts.llvm_bin,
-                                      dump_ir=opts.dump_ir)
+            r45 = loop_lower.run_s45(
+                loop_ir, opts.output_dir,
+                llvm_bin=opts.llvm_bin, dump_ir=opts.dump_ir,
+                s2_note="循环生成：fused/matmul → scf.for 三重循环（M/N/K 推断自图）",
+                s3_note=f"Tiling：tile 参数进循环步长（{opts.tile}，min 钳步长；尾块逐点钳制在点循环注释）")
             for sid, note in r45["stages"]:
                 opts.stage_log.append((sid, note))
             if not r45["ok"]:
@@ -294,8 +304,8 @@ def run_pipeline(opts: Options) -> int:
     else:
         opts.stage_log.append(("S2", "循环生成：.mlir 输入跳过（已是循环 IR）"))
         opts.stage_log.append(("S3", "Tiling：.mlir 输入跳过（tile 由源 IR 决定）"))
-        opts.stage_log.append(("S4", "LLVM Lowering：骨架（七 pass 管道（D117 已验证，minic 接入排 D123））"))
-        opts.stage_log.append(("S5", "代码生成：骨架（mlir-translate→.ll→llc/clang）"))
+        opts.stage_log.append(("S4", "LLVM Lowering：管道已真实（loop_lower.run_s45），.mlir 输入暂不分派——TP8 直接调用它跑 D117 的 gemm.mlir"))
+        opts.stage_log.append(("S5", "代码生成：同 S4——.mlir 输入不分派（translate/llc 工具链真实）"))
 
     for sid, name, plan in PIPELINE_STAGES:
         if sid in ("S1", "S2", "S3", "S4", "S5") and is_graph:

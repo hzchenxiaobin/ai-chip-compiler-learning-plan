@@ -46,7 +46,7 @@ def fig1():
     cols = [
         ("正向 5/5", "随机数据×5 种 tile\n(2,2,3)/(1,1,1)/(4,6,3)\n(2,3,2)/(3,2,3)\n全部 allclose ✓", GREEN),
         ("负向 3/3", "零分量拒收 ✓\n负分量拒收 ✓\n非整数拒收 ✓\nE202 带理由", RED),
-        ("边界 2/2", "(1,1,1) 退化 ✓\n(8,8,8) 钳制 ✓\n极端不许崩", ORANGE),
+        ("边界 2/2", "(1,1,1) 退化 ✓\n(8,8,8) 步长超界 ✓\n（壳只跑一圈——循环语义兜底）", ORANGE),
     ]
     for i, (name, body, color) in enumerate(cols):
         x = 60 + i * 330
@@ -55,13 +55,13 @@ def fig1():
         for j, line in enumerate(body.split("\n")):
             b.append(text(x + 150, 114 + j*22, line, 10))
     # 标准 5 条
-    b.append(text(W/2, 286, "D141 完成标准逐条勾", 13.5, bold=True))
+    b.append(text(W/2, 286, "D141 完成标准逐条勾（由当日产物驱动）", 13.5, bold=True))
     stds = [
-        "① 块循环 IR 生成（gen_block_v2 产出）",
-        "② tile 改变 → 产物改变（phi 7 vs 4 可 grep）",
-        "③ fuzz 全过（正 5＋边 2 的数值全对）",
-        "④ 性能差异可测（产物差异已证；性能对照 D153）",
-        "⑤ 接入分发器（(shape,tile) key 三特化）",
+        "① 块循环 IR 生成（六层 scf.for＋六组 stage-2 落盘）",
+        "② tile 改变 → 产物改变（IR diff＋phi 7 vs 4）",
+        "③ fuzz 200 组全过（随机数据×tile 轮换 200/200）",
+        "④ 性能差异可测（朴素 0.07 vs tile 0.23 µs/次实测）",
+        "⑤ 特化分发（(shape,tile) key 5 特化＋miss 拒收）",
     ]
     y = 308
     for std in stds:
@@ -82,8 +82,8 @@ def fig2():
          "数量足够发现常规错；每组的 golden 独立", GREEN),
         ("负向 3 组", "三种非法类型（零/负/非整）——拒收路径的覆盖",
          "拒收是行为不是报错——E202 带理由", RED),
-        ("边界 2 组", "两个极端（退化/钳制）——合法输入的刁钻角",
-         "极端不许崩——兜底的存在证明", ORANGE),
+        ("边界 2 组", "两个极端（退化/步长超界）——合法输入的刁钻角",
+         "极端不许崩——scf.for 循环语义兜底", ORANGE),
     ]
     y = 60
     for name, what, why, color in rows:
@@ -95,7 +95,7 @@ def fig2():
     b.append(hand_rect(60, y + 6, 960, 70, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, y + 32, "5/3/2 的来源：计划条目原文「至少 5 组正向、3 组负向和 2 组边界」——", 11.5, bold=True))
     b.append(text(W/2, y + 56, "三个数字的内在逻辑：正向管功能、负向管防御、边界管鲁棒——缺一面都是偏科验收（D139 四维的测试版）", 10.5))
-    save("02-method.svg", "".join(b), h=y + 90)
+    save("03-method.svg", "".join(b), h=y + 90)
 
 def fig3():
     b = []
@@ -121,10 +121,10 @@ def fig3():
     b.append(hand_rect(60, 220, 960, 200, fill=BG, opacity=0.95, sw=1.8))
     rows = [
         ("新增代码", "~300 行（生成器 v1/v2＋校验＋集成适配）"),
-        ("新增测试", "5 正＋3 负＋2 边＝10 例正式＋期间的 30 fuzz＋3 极端"),
+        ("新增测试", "5 正＋3 负＋2 边＝10 例正式＋fuzz 230（D145 30＋D146 200）＋3 极端"),
         ("发现的 bug", "k0 部分和覆盖（集成测试抓住——形态对执行错的经典）"),
         ("未做（防火墙兑现）", "自动搜索/双缓冲/依赖重排/GPU——四条 × 一条没破"),
-        ("向后兼容", "tile=None 零变化——v0.5.0 的全部测试不破"),
+        ("向后兼容", "tile=None 走朴素路径（当日实测全对）——v0.5.0 总闸回跑全绿"),
     ]
     y = 244
     for k, v in rows:
@@ -135,7 +135,7 @@ def fig3():
     b.append(hand_rect(60, 440, 960, 66, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 466, "扩展周的验收标准回头看：D141 的「完成标准 5 条」今天全部可勾——", 11.5, bold=True))
     b.append(text(W/2, 488, "标准先行的价值：验收不是事后找标准，而是周一就写好的清单逐条打勾——「做到了」有据可查", 10.5))
-    save("03-ledger.svg", "".join(b), h=520)
+    save("02-ledger.svg", "".join(b), h=520)
 
 if __name__ == "__main__":
     fig1()

@@ -20,4 +20,4 @@
  协议：{'warmup': 3, 'repeats': 21, 'clock': 'perf_counter', 'gc': 'off', 'policy': 'bitwise', 'tol': 1e-09}
 
  读法：median=典型一次；mean=被离群值拖动后的一次；trimmed=去两端后的均值；
- outl=MAD 离群样本数；mean−med%>0 说明慢尾在拉均值（性能样本天然左偏）。
+ outl=MAD 离群样本数；mean−med%>0 说明慢尾在拉均值（耗时样本天然右偏：偶发大值把长尾拖在数轴右侧）。

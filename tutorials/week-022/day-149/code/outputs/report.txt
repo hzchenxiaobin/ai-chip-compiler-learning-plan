@@ -1,5 +1,5 @@
 == T_compile 编译时间 ==
-  全管道（七 pass＋translate＋llc＋clang）：1021 ms
+  全管道（8 条 pass＋translate＋两次 llc＋clang 链接＋加载）：1021 ms
 
 == T_search 搜索时间 ==
   教学版无自动搜索（tile 是手选参数）——记 0

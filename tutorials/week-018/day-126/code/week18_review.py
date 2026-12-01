@@ -2,8 +2,11 @@
 """第 126 天核心脚本：week18_review.py——第 18 周复盘（按每周模板）。
 
 今天的主实验（计划条目："按 README 从干净目录重新构建并运行一次"）：
-  干净重建——把本周六套测试的输出全部删掉，从空 outputs/ 重跑，
-  验证"可复现说明"不是文档口号：六套测试在干净环境下全部复绿。
+  干净重建——shutil.rmtree 两个重建目录（outputs/e2e-rebuild 与
+  outputs/ab-rebuild），就地重跑本周核心链五步（每步一个带结构断言
+  的独立子进程）；outputs/ 其余文件不动（rebuild-log 与 report 是
+  就地重写而非删除），D120~D123 的输出冻结在各自目录、不重跑——
+  验证"可复现说明"不是文档口号：核心链从空目录长回来、5/5 全绿。
 
 复盘产物：
   1. rebuild-log.txt    干净重建的逐套记录（哪套、多久、几 PASS）
@@ -51,7 +54,7 @@ ir = gen_loop_ir_full(g2)
 assert 'cmpf ogt' in ir and 'iter_args(%acc = %bj)' in ir
 print(f'S2: {len(ir.splitlines())} 行（bias 融 k=0 + relu 在位）')
 """]),
-    ("S4/S5 管道（七 pass + 胶水 0）", [PY, "-c", """
+    ("S4/S5 管道（八 pass + 胶水 0）", [PY, "-c", """
 from graph_passes import parse_graph, run_s1
 from e2e import gen_loop_ir_full
 from loop_lower import run_s45
@@ -61,7 +64,7 @@ r = run_s45(gen_loop_ir_full(g2), 'outputs/e2e-rebuild',
 assert r['ok'], r.get('error')
 glue = open(r['mlir']).read().count('unrealized_conversion_cast')
 assert glue == 0
-print(f'S4/S5: 七 pass 全过，胶水 {glue}')
+print(f'S4/S5: 八 pass 全过，胶水 {glue}')
 """]),
     ("S6 端到端验证（12/12 bitwise）", [PY, "-c", """
 from e2e import verify_e2e
@@ -94,7 +97,7 @@ WEEK_LEDGER = """第 18 周账本（每周模板 10 问）
 
 新增测试数量：108 项 PASS 判定（D120 合同 25、D121 开关矩阵 25、
           D122 失败诊断 25、D123 可观测 12、D124 端到端 11、D125 对照 10）
-          ＋今天干净重建复跑（六步核心链）。
+          ＋今天干净重建复跑（五步核心链，5/5）。
 
 最重要的一个技术问题：统一入口的价值是什么——六天零件怎么"装"成编译器？
 
@@ -106,8 +109,8 @@ WEEK_LEDGER = """第 18 周账本（每周模板 10 问）
           端到端 12/12 bitwise 是正确性总闸；四组对照是行为完整性；
           今天的干净重建是可复现性的最终验收。
 
-一个优化前后对照：-O2 展开（fmul 1→6、phi 4→1）让 kernel 慢 60%
-          （0.032 vs 0.019 µs）——教学规模的性能反例：展开的代码体积
+一个优化前后对照：-O2 展开（fmul 1→6、phi 4→1）让 kernel 慢约 60%~70%
+          （0.032 vs 0.019 µs，(O2−O0)/O0 口径）——教学规模的性能反例：展开的代码体积
           代价（汇编 129→169 行）超过小 kernel 的循环开销节省；
           结构结论（融合 7→5 节点）与量级结论（HBM 流量归零）分开记。
 
@@ -136,7 +139,7 @@ def main():
     log.write(f"时间：{time.strftime('%Y-%m-%d %H:%M')}\n\n")
     log.write("口径说明：D120~D123 的 87 项判定冻结在各自 outputs/（上游已验）；\n")
     log.write("今天就地干净重建本周核心链（S1→S2→S4/S5→S6→四组对照）——\n")
-    log.write("从空 outputs/ 重跑，验证可复现性。\n\n")
+    log.write("清空两个重建目录（e2e-rebuild/＋ab-rebuild/）重跑，验证可复现性。\n\n")
 
     # 清空重建目录
     for d in ("outputs/e2e-rebuild", "outputs/ab-rebuild"):

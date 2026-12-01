@@ -75,7 +75,7 @@
 <path d="M 41.6,583.6 Q 501.9,582.1 960.6,584.6 Q 962.6,662.1 961.6,741.2 Q 501.9,740.6 38.8,742.0 Q 39.7,662.9 41.6,583.6  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#FDFBF6" fill-opacity="0.6"/>
 <text x="510" y="612" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="12" fill="#3B3B3B" text-anchor="middle" font-weight="bold">机器证据（本机 LLVM 22 反汇编＋gcc -O2 冻结汇编）</text>
 <text x="510" y="632" font-family="'Courier New',monospace" font-size="9.3" fill="#3B3B3B" text-anchor="middle">getoff: ldr x0,[x0,#16]     getoff_byval: ldr x0,[sp,#16]     getoff_agg: mov x0,x2</text>
-<text x="510" y="652" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#3B3B3B" text-anchor="middle">gcc：getoff_c（56B 按值）≡ getoff_p（指针）——&gt;16B 聚合间接传；make_desc 返回 56B 写 [x8]（sret）；sizeof = 56</text>
+<text x="510" y="652" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#3B3B3B" text-anchor="middle">gcc：getoff_c（56B 按值）≡ getoff_p（指针）——非 HFA 的 >16B 聚合间接传（本结构含指针与整数，非 HFA）；make_desc 返回 56B 写 [x8]（sret）；sizeof = 56</text>
 <path d="M 419.1,666.4 Q 511.7,666.9 600.0,665.8" stroke="#E7DFCE" stroke-width="1.6" stroke-linecap="round" fill="none"/>
 <text x="510" y="688" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">结论：签名形态＝ABI 合同——错配在调用侧修不好，必须在签名侧对齐</text>
 <text x="510" y="706" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#6b6257" text-anchor="middle">JIT 边界统一用 ptr 签名（与 ctypes/libffi 同一合同）；真实 MLIR 的 _mlir_ciface 包装是同一思路</text>

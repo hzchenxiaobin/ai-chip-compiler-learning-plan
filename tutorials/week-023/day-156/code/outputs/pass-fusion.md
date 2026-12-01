@@ -12,6 +12,6 @@
 ## 限制
   输出多使用者不融（D83 T10）；bias 非常量不融
 ## 前后 IR 示例
-  前：%7=matmul %6,%12  %9=add %7,%8  %10=relu %9
-  后：%10=fused_matmul_bias_relu %6,%12,%8
-  出处：D121 闸4／D83 T09
+  前：%7 = matmul %6, %1  %9 = add %7, %8  %10 = relu %9
+  后：%10 = fused_matmul_bias_relu %6, %1, %8
+  出处：D121 闸4 冻结产物（sw-no-fuse → sw-all-on，逐字）／语义蓝本 D83 T09

@@ -6,7 +6,8 @@
   Kernel 选择    COMPILE  → SPLIT    （D129 两层分发）
   内存释放       NONE     → RUNTIME  （D131 池）
   Kernel 缓存    NONE     → 雏形     （D129 E3）
-  错误恢复       COMPILE  → RUNTIME  （D130 回退链）
+  错误恢复       COMPILE  → COMPILE+RUNTIME（D130 回退链：编译期诊断保留，
+                                    运行期回补位）
   同步           IMPLICIT → 显式化路径（D132）
 """
 from __future__ import annotations
@@ -32,8 +33,9 @@ Kernel 选择         COMPILE       SPLIT          D129     两层分发＋fmul 
 Kernel 缓存        NONE          雏形           D129     幂等 register
 错误诊断与恢复      COMPILE       COMPILE+RUNTIME D130    E301/E302/E303
 ─────────────────────────────────────────────────────────────────
-翻转统计：5 格实质翻转＋1 格补全（释放）＋1 格路径清晰（同步）
-         3 格保持（教学取舍的诚实记录）
+翻转统计：5 格实质翻转＋1 格路径清晰（同步）
+         ＋3 格保持（教学取舍的诚实记录）＋2 格不变（分配/验证）
+         ＝ 11 决策点
 
 「为什么动态 Shape 不只是把常量改成变量」——第 19 周的标准回答：
   不是一格翻转——是一串涟漪（D128 六件事：签名/读回/分配/边界/验证/性能语义），
@@ -48,8 +50,9 @@ LEDGER = """第 19 周账本（每周模板）
 
 本周可运行产出：D127 职责审计表（11 决策点×三重证据）；
           D128 动态签名（memref<?x?x>＋一份 .ll 吃三种 shape＋
-          优化空间收缩实测 fmul 18→2）；D129 两层分发（Dispatcher＋
-          特化 fmul 2→18＋缓存雏形＋产物大小记录）；D130 四级降级链
+          优化空间收缩——D129 E1 实测 fmul 18→2，标量乘法条数）；
+          D129 两层分发（Dispatcher＋特化 fmul 2→18＋缓存雏形＋
+          产物大小记录）；D130 四级降级链
           （E301 校验/E302 回退/E303 上抛＋三件套齐）；D131 BufferPool
           （hit 99%、分配量 100 倍差＋malloc 债务结清）；D132 Stream/Event
           仿真（launch 0.01ms＋双 stream 1.4×＋池化×异步竞争分析）。
@@ -64,8 +67,10 @@ LEDGER = """第 19 周账本（每周模板）
           灵活但优化空间收缩（fmul 18→2）＋要自建运行时保障
           （校验/回退/内存/同步）。
 
-如何验证修复：D128 双版对照（代价量化：+9% 头部、循环体零差异）；
-          D129 特化收益（fmul 2→18）；D130 四路径实测；D131 池化
+如何验证修复：D128 双版对照（代价量化：.ll +9%＝头部 +6 行＋
+          循环体 +3 行；循环体 phi/fmul 计数不变——边界与地址
+          计算指令实际有差异）；D129 特化收益（fmul 2→18）；
+          D130 四路径实测；D131 池化
           99% 复用；D132 三场景同步点标注——每格翻转都有实测数字。
 
 一个优化前后对照：动态版 O2 fmul=2/phi=10 vs 特化版 O2 fmul=18/
@@ -74,17 +79,47 @@ LEDGER = """第 19 周账本（每周模板）
 
 能脱稿回答的问题：审计三重证据法；动态 Shape 六件事；两层分发架构；
           回退三共性（有底/可见/底会破）；池化的生命周期三层；
-          异步五映射；「为什么动态 Shape 不只是把常量改成变量」（上方
-          标准回答）。
+          异步五映射；「为什么动态 Shape 不只是把常量改成变量」
+          （见 migration-table.txt 末尾的标准回答）。
 
-仍然讲不清楚的问题：块循环 Tiling 的 minic 化（第三周未动）；
-          跨进程缓存的失效与持久化；SIGSEGV 级回退的工程实现；
-          多 stream 调度策略（优先级/依赖感知）。
+仍然讲不清楚的问题：每条配去向（已知未知是路线图，不是负债表）——
+          块循环 Tiling 的 minic 化（D125 证实教学版不消费——
+          去向：第 20 周后的第六阶段扩展方向）；
+          跨进程缓存的失效与持久化（去向：工程版——教学版单进程
+          不涉及）；
+          SIGSEGV 级回退的工程实现（去向：工程版——信号处理或
+          进程隔离，D130 的边界声明）；
+          多 stream 调度策略（优先级/依赖感知）（去向：真实设备
+          验证——仿真只保语义，D132 的边界声明）。
 
 下周唯一核心目标：测试、调试与回归体系（D134~D140）——IR/Pass
           测试整理、随机 Shape 正确性、Pass 二分定位、最小失败用例、
           性能回归测试、完整回归与冻结——为项目收口做质量地基。
 """
+
+
+TEN_QUESTIONS = ["本周目标", "本周可运行产出", "新增测试数量", "最重要的一个技术问题",
+                 "问题根因", "如何验证修复", "一个优化前后对照", "能脱稿回答的问题",
+                 "仍然讲不清楚的问题", "下周唯一核心目标"]
+
+BEFORE_VALUES = {"COMPILE", "RUNTIME", "NONE", "SPLIT", "IMPLICIT", "CALLER", "TEST"}
+
+
+def parse_rows():
+    """解析迁移表的决策点行 → (周一, 周五, 翻转日) 元组列表（应为 11 行）。"""
+    rows, inside = [], False
+    for line in MIGRATION.splitlines():
+        if line.startswith("─"):
+            inside = not inside
+            continue
+        if not inside:
+            continue
+        parts = line.split()
+        idx = next((i for i, p in enumerate(parts) if p in BEFORE_VALUES), None)
+        if idx is None or len(parts) < idx + 3:
+            continue  # 表头行与续行没有周一字段
+        rows.append((parts[idx], parts[idx + 1], parts[idx + 2]))
+    return rows
 
 
 def main():
@@ -93,11 +128,21 @@ def main():
     open(os.path.join(OUT, "week-ledger.txt"), "w").write(LEDGER)
     print(MIGRATION[:600])
     print("...\nweek-ledger.txt 已生成")
-    # 自检
+    # 自检：显式断言，不靠字符串计数碰运气
+    rows = parse_rows()
+    dated = [r for r in rows if r[2] != "—"]
+    undated = [r for r in rows if r[2] == "—"]
+    unclear = LEDGER.split("仍然讲不清楚的问题", 1)[1].split("下周唯一核心目标", 1)[0]
     checks = [
-        ("迁移表含翻转行", sum(1 for l in MIGRATION.splitlines() if "RUNTIME" in l or "SPLIT" in l) >= 5),
-        ("账本 10 问", LEDGER.count("：") >= 10),
-        ("标准回答在账本", "不只是把常量改成变量" in LEDGER),
+        ("迁移表 11 行决策点", len(rows) == 11),
+        ("翻转判据：6 行带翻转日且周一≠周五、5 行无日且周一＝周五",
+         len(dated) == 6 and all(b != a for b, a, _ in dated)
+         and len(undated) == 5 and all(b == a for b, a, _ in undated)),
+        ("翻转统计行口径 5＋1＋3＋2＝11", "＝ 11 决策点" in MIGRATION and "2 格不变" in MIGRATION),
+        ("账本十问段标题齐全", all(q + "：" in LEDGER for q in TEN_QUESTIONS)),
+        ("讲不清四条各配去向", unclear.count("去向：") == 4),
+        ("标准回答在迁移表、账本引用指向它",
+         "不只是把常量改成变量" in MIGRATION and "migration-table.txt" in LEDGER),
     ]
     for n, okk in checks:
         print(f"  [{'PASS' if okk else 'FAIL'}] {n}")

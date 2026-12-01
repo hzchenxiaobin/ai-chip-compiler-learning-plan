@@ -206,7 +206,7 @@ def draw_overview():
           "要证明等价才动 —— 这是规则表"]),
         (895, 195, "判定三问", RED, L_RED,
          ["① 参数一致吗？(s, zp)", "② 值已在格上吗？", "③ 放宽在前还是收窄在前？",
-          "三问全过 → 可以删；", "差一条 → 登记，不动手"]),
+          "三问全过 → 可以删；", "差一条 → 拒绝或登记", "（按规则表处置）"]),
     ]
     for cx, cw, name, accent, laccent, lines in cards:
         b += srect(cx, y2, cw, ch, fill="white", stroke=accent, sw=2.4, amp=1.0)
@@ -249,6 +249,7 @@ def draw_mechanism():
     b += text(44, 250, "删掉这对 → 读数从 1.5 变回 1.3 —— 图变了", 13.5, INK)
     b += text(44, 278, "所以裸 Q→DQ 不是 no-op：它就是『把值放上格点』这个动作本身", 13.5, INK)
     b += text(44, 304, "QAT 语义下删它 = 取消这条边的量化 —— 策略决定，不是优化", 13.5, SOFT)
+    b += text(44, 330, "（本图格距 0.5 仅为示意；本日真实尺度 s=0.0137，1.3 实际靠档到 1.3039）", 12.5, SOFT)
 
     b += srect(28, 376, 520, 268, fill="white", stroke=GREEN, sw=2.4, amp=1.1)
     b += text(44, 404, "情况 B：值已在格上 —— 删了逐位不变（R03 可删）", 15.5, INK)
@@ -322,7 +323,7 @@ def draw_rules():
         ("R05", "Q→Cast(放宽)→DQ", "Cast 值不变，合并重标注", "SAFE", GREEN, L_GREEN),
         ("R06", "裸 Q→DQ 单对", "删 = 取消该边量化：x̂→x，≤1 格", "CONDITIONAL", ORANGE, L_ORANGE),
         ("R07", "Q(s₁,z₁)→DQ(s₂,z₂)", "参数不同 = requant：0.5→−2.54", "UNSAFE", RED, L_RED),
-        ("R08", "码张量多使用者", "删除即断链：naive 实测 KeyError", "UNSAFE", RED, L_RED),
+        ("R08", "中间张量多使用者", "删除即断链：naive 实测 KeyError", "UNSAFE", RED, L_RED),
         ("R09", "fp32→fp16→fp32", "舍入 4.9e-4 + 溢出 inf，非恒等", "UNSAFE", RED, L_RED),
         ("R10", "int32→int8→int32", "饱和/回绕：32258→127 / 2", "UNSAFE", RED, L_RED),
         ("R11", "Cast 三明治包算子", "算子换口径算：0.1+0.2 变 0.29993", "UNSAFE", RED, L_RED),
@@ -348,10 +349,10 @@ def draw_rules():
         else:
             b += text(x + cw - 40, y + 82, "登记", 13.5, ORANGE)
 
-    # R13 横幅
+    # R13 横幅（UNSAFE，兼作语义边界声明）
     y = y0 + 4 * (chh + gap) + 6
-    b += srect(28, y, W - 56, 84, fill=L_BLUE, stroke=BLUE, sw=2.4, amp=1.0)
-    b += text(46, y + 32, "R13 语义边界声明：Cast 顶替不了 Quantize", 17, INK)
+    b += srect(28, y, W - 56, 84, fill=L_RED, stroke=RED, sw=2.4, amp=1.0)
+    b += text(46, y + 32, "R13 UNSAFE（兼作语义边界声明）：Cast 顶替不了 Quantize", 17, INK)
     b += text(46, y + 64, "Cast 只换表示、不带 (s, zp) 元数据：Cast(0.5) = 0；Quantize 是带元数据的量程映射：Q(0.5) = −92 码 → DQ 解码 0.4941", 14.5, INK)
     b += text(W / 2, H - 22, "产出口径：本表即当天『优化规则表』—— 不实现 UNSAFE Pattern，CONDITIONAL 只登记不动手", 14, SOFT, "middle")
     return svg_doc(W, H, b)
@@ -421,7 +422,7 @@ def draw_before_after():
     b += strike(600, y1 + 58, 40, 32, RED, 2.0)
     b += arrow(642, y1 + 74, 688, y1 + 74, RED, 2.0)
     b += text(600, y1 + 128, "out: 0.4941 → 0.5（diff 0.0059） · 1.0020 → 1.0（0.0020）", 14, INK)
-    b += text(600, y1 + 154, "它删对了双对（幂等），删错了单对（变值）——", 14, INK)
+    b += text(600, y1 + 154, "删对了 R03 尾对（幂等）、删了 R06 两对——三对全删才漂移", 14, INK)
     b += text(600, y1 + 180, "同一个长相的 pattern，上下文决定安全性", 14, RED)
 
     # 底部：naive 在另外两类图上的真实下场
@@ -436,9 +437,9 @@ def draw_before_after():
 
     b += srect(386, y3, 334, 180, fill="white", stroke=RED, sw=2.2, amp=0.9)
     b += text(402, y3 + 30, "多使用者图（R08）", 15, INK)
-    b += text(402, y3 + 58, "q1 同时喂 DQ 和 Cast 导出", 13.5, INK)
+    b += text(402, y3 + 58, "q 同时喂 DQ 和 Cast 导出", 13.5, INK)
     b += text(402, y3 + 86, "naive 删掉 Q，Cast 读悬空名字", 13.5, INK)
-    b += text(402, y3 + 114, "→ KeyError: 'q1'（图断链）", 14, RED)
+    b += text(402, y3 + 114, "→ KeyError: 'q'（图断链）", 14, RED)
     b += text(402, y3 + 150, "删节点前数一遍使用者", 13.5, SOFT)
 
     b += srect(744, y3, 378, 180, fill=L_GREEN, stroke=GREEN, sw=2.2, amp=0.9)
@@ -446,7 +447,7 @@ def draw_before_after():
     for i, ln in enumerate([
         "SAFE 5 条：已实现进 safe_optimize，",
         "        每条都有位等价测试护着；",
-        "UNSAFE 5 条 + 边界 1 条：只写进规则表，",
+        "UNSAFE 6 条（R13 兼作边界声明）：只写进规则表，",
         "        不实现 —— 拒绝也是优化器的功能。",
         "CONDITIONAL 2 条：登记 + 等整数语义证明。",
     ]):

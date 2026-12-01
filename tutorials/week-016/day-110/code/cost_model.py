@@ -10,8 +10,9 @@
      逐行镜像 kernel_gen.py 的生成规则：tile 外壳 → v1/v2 行提升 → v3 主循环+尾部。
      计数单位是『源码行』：kernel_gen 把成对的行提升写在同一行
      （Ci = C[v1]; Ai = A[v1]），一行一次执行、一个单价。
-  ② 校准 calibrate()：16 根语句行单价，全部来自微基准（函数局部变量＋真实
-     float 列表，镜像内核内层写法——D109 探针 A 的教训：全局变量会量歪）。
+  ② 校准 calibrate()：16 根语句行单价（净价：已扣最内层循环机器，机器只在
+      loop 项计一次），全部来自微基准（嵌套函数引用外层局部变量＋真实
+      float 列表，镜像内核内层写法——D109 探针 A 的教训：模块全局名字会量歪）。
   ③ 预测 predict_ms()：t_pred = Σ 次数 × 单价。另有流量项（元素访问 × 4B ÷
      D109 探针 B 的 Python 级带宽）与 Roofline 下界（flops ÷ D109 探针 A 的
      解释屋顶）——两者都不参与排序，用来展示模型自己的『瓶颈判定』。
@@ -233,7 +234,11 @@ def count_ops(M: int, N: int, K: int, cfg: KernelConfig) -> OpCounts:
 
 @dataclasses.dataclass
 class Costs:
-    """微基准量出的语句行单价（ns/行）。全部函数局部变量＋真实 float 列表。"""
+    """微基准量出的语句行单价（ns/行）。全部函数局部变量＋真实 float 列表。
+
+    语句行单价是『净价』：探针斜率含最内层循环机器（语句长在被测循环体里），
+    已扣除 c.loop——循环机器只在 cnt.loop 项计一次，否则 predict_ms 会重复计价。
+    """
     j0: float = 0.0
     ju: float = 0.0
     k0: float = 0.0
@@ -266,11 +271,16 @@ def _t_med(fn, n, reps=5, warmup=2):
 
 
 _SLOPE_SIZES = (32, 64, 96)              # 三尺寸最小二乘斜率：抹掉循环建立摊销，
-                                         # 数据 ≤ 80KB 镜像内核真实工作集（S2=73KB）
+                                         # 数据指针骨架 ≤ 80KB 镜像内核工作集
+                                         # （S2 单矩阵 73KB；float 对象 24B/个另计）
 
 
 def _slope_ns(f, n, reps=7):
-    """语句行单价 = 三个内层尺寸的最小二乘耗时斜率（ns/行）。
+    """语句行斜率 = 三个内层尺寸的最小二乘耗时斜率（ns/行）。
+
+    斜率里含最内层循环机器价（每行语句都在一次循环迭代里执行）；
+    calibrate 会再减去 c.loop 得到语句净价——循环机器只在 cnt.loop 计一次，
+    与机器行探针的口径（_per_exec_ns 的 t/n − c_loop）一致。
 
     为什么用斜率而不是单个尺寸直接除：单尺寸会把 range 建立成本摊进每行
     （模型已单独计了 range 项，会重复）；斜率把它减掉。
@@ -301,8 +311,13 @@ def calibrate() -> Costs:
     """16 根单价一次量完。每根都镜像内核内层的写法。
 
     镜像三纪律（每一条都踩过坑）：
-      ① 函数局部变量（D109 探针 A 的教训：全局变量 LOAD_GLOBAL 会量歪）；
-      ② 数据集 ≤ 80KB：内核真实工作集就这么大，量大了量进 cache miss；
+      ① 不碰模块全局：全局名字走 LOAD_GLOBAL/LOAD_NAME，比局部贵一截
+        （D109 探针 A 的教训：模块顶层量出 17 MFLOPS，修正后 54.7）。
+        探针写成嵌套函数、引用外层局部变量——被捕获后走 LOAD_DEREF，
+        与内核 v3 语句的 LOAD_FAST 只差 1~3 ns（随代码布局波动），
+        是残余高估的候选来源；
+      ② 数据集指针骨架 ≤ 80KB（100×100×8B；float 对象 24B/个，实际驻留
+        约 4 倍仍留 L2）：内核真实工作集就这么大，量大量进 cache miss；
       ③ 下标 ≤ 96：CPython 只缓存 −5..256 的小整数，量大了量进整数分配。
     """
     import random
@@ -403,11 +418,13 @@ def calibrate() -> Costs:
 
         c = Costs()
         c.loop = _slope_ns(f_loop, 1024)
+        # 语句净价 = 斜率 − 循环机器：探针语句长在被测循环体里，斜率已含
+        # 每行一次的循环机器；不扣的话 predict_ms 会在 cnt.loop 里再计一遍
         for key, f in (("j0", f_j0), ("ju", f_ju), ("k0", f_k0), ("ku", f_ku),
                        ("i0", f_i0), ("iu", f_iu), ("hs1", f_hs1),
                        ("hs2", f_hs2), ("hsm", f_hsm), ("hd1", f_hd1),
                        ("s2", f_s2)):
-            setattr(c, key, _slope_ns(f, 1024))
+            setattr(c, key, _slope_ns(f, 1024) - c.loop)
 
         # ---- 机器行：96 次一组的内层计数循环，减掉纯循环机器价
         def f_r2(n):                              # 二参 range 的建立（1 次迭代）
@@ -771,7 +788,9 @@ def exp_calibrate() -> str:
     ]
     out = [BAR, " D110 Cost Model 校准：16 根语句行单价（微基准中位数，ns/行）", BAR,
            f" 校准墙钟：{c.wall_ms:.0f} ms（一次付清，三 shape 共用）",
-           f" 镜像纪律：函数局部变量＋真实 float 列表（D109 探针 A 的教训）", ""]
+           f" 口径：语句行单价 = 探针斜率 − 循环机器 {c.loop:.1f} ns"
+           f"（最内层循环机器只在 loop 项计一次，不重复计价）",
+           f" 镜像纪律：嵌套函数局部（闭包）变量＋真实 float 列表（不碰模块全局）", ""]
     for key, desc, note in rows:
         out.append(f"  {key:>7}  {desc:<36} {getattr(c, key):7.1f} ns   {note}")
     out += ["",
@@ -968,9 +987,9 @@ def exp_self_test() -> str:
     ok("单价方向：展开版比朴素版贵（ju > j0）", c.ju > c.j0, f"{c.ju - c.j0:+.1f} ns/行")
     ok("单价方向：hsm > hs2 > hs1 > 0", c.hsm > c.hs2 > c.hs1 > 0,
        f"{c.hs1:.1f} / {c.hs2:.1f} / {c.hsm:.1f} ns")
-    ok("单价量级：语句 10~200 ns、循环机器 < 30 ns",
-       all(10 < x < 200 for x in (c.j0, c.k0, c.i0, c.hs1, c.hs2, c.hsm)) and c.loop < 30,
-       f"loop={c.loop:.1f} ns")
+    ok("单价量级：语句 8~200 ns（净价口径，最便宜的 hs1 ≈ 10）、循环机器 < 30 ns",
+       all(8 < x < 200 for x in (c.j0, c.k0, c.i0, c.hs1, c.hs2, c.hsm)) and c.loop < 30,
+       f"hs1={c.hs1:.1f} ns, loop={c.loop:.1f} ns")
 
     # 6. 预测的三个物理约束：下界、流量占比、家族次序
     for sid, M, N, K in SHAPES:

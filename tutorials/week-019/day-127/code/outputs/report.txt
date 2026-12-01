@@ -1,5 +1,5 @@
-第 127 天：Compiler/Runtime 职责——真机报告 2026-11-14 21:59
-环境：Python 3.9.6｜Darwin arm64
+第 127 天：Compiler/Runtime 职责——真机报告 2026-12-01 00:38
+环境：Python 3.11.4｜Linux aarch64
 
 [TP1] 职责划分表：11 个决策点
   [PASS] 职责表生成＋自检 5/5
@@ -13,7 +13,7 @@
 [TP3] 编译期证据：shape 固化在签名里（S2 的 MLIR 签名）
   [PASS] stride 编译期固化（S2 签名 strided<[6,1]>）
   [PASS] 输出 shape 编译期固化（memref<4x3>）
-  [PASS] shape 内联成 .ll 的循环边界常量（icmp slt）
+  [PASS] shape 内联成 .ll 的循环边界常量（%49 = icmp slt i64 %48, 4）
 
 [TP4] 决策点与下周排期的对应
   [PASS] 下周排期对应完整

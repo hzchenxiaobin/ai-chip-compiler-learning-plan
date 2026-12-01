@@ -78,24 +78,25 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "Compiler 与 Runtime 的边界：11 个决策点逐项审计", 16, bold=True))
     # 左右分界
-    b.append(hand_rect(60, 60, 440, 480, fill=BLUE, opacity=0.3))
+    b.append(hand_rect(60, 60, 440, 500, fill=BLUE, opacity=0.3))
     b.append(text(280, 88, "编译期（Compiler）", 14, bold=True))
-    b.append(text(280, 110, "COMPILE ×4 ——「纯静态派」", 11, fill=BLUE, bold=True))
+    b.append(text(280, 110, "COMPILE ×5 ——「纯静态派」", 11, fill=BLUE, bold=True))
     compile_items = [
         ("Shape 确定", "S2 从图推断（三来源）", "stage-2 签名 memref<4x6>"),
-        ("Stride/布局", "行主序写死", "签名 strided<[6,1]>"),
-        ("Tile 参数", "CLI 传入", "manifest.tile 记录"),
+        ("Stride/布局", "行主序写死", "A 签名 strided<[6,1]>"),
+        ("Tile 参数", "CLI 传入", "minic S2 步长（D122）；e2e 复刻不消费（D125）"),
         ("Kernel 选择", "单一展开路径", "无备选——D129 引入"),
+        ("错误诊断与恢复", "E1xx/E2xx 诊断体系", "诊断编译期；运行期恢复缺位（D130 补）"),
     ]
     y = 134
     for item, how, ev in compile_items:
-        b.append(hand_rect(80, y, 400, 88, fill=BG, opacity=0.9))
-        b.append(text(100, y + 22, item, 11.5, bold=True, anchor="start"))
-        b.append(text(100, y + 42, how, 9.5, anchor="start", fill=MUTED))
-        b.append(text(100, y + 62, f"证据：{ev}", 9, anchor="start", fill=MUTED))
-        y += 96
+        b.append(hand_rect(80, y, 400, 78, fill=BG, opacity=0.9))
+        b.append(text(100, y + 20, item, 11.5, bold=True, anchor="start"))
+        b.append(text(100, y + 38, how, 9.5, anchor="start", fill=MUTED))
+        b.append(text(100, y + 58, f"证据：{ev}", 8.5, anchor="start", fill=MUTED))
+        y += 84
 
-    b.append(hand_rect(580, 60, 440, 480, fill=ORANGE, opacity=0.3))
+    b.append(hand_rect(580, 60, 440, 500, fill=ORANGE, opacity=0.3))
     b.append(text(800, 88, "运行期（Runtime）", 14, bold=True))
     b.append(text(800, 110, "RUNTIME/CALLER/IMPLICIT ×3＋NONE ×2", 11, fill=ORANGE, bold=True))
     runtime_items = [
@@ -107,20 +108,24 @@ def fig1():
     ]
     y = 134
     for item, owner, how, color in runtime_items:
-        b.append(hand_rect(600, y, 400, 74, fill=color, opacity=0.3))
+        b.append(hand_rect(600, y, 400, 72, fill=color, opacity=0.3))
         b.append(text(620, y + 20, item, 11.5, bold=True, anchor="start"))
         b.append(text(770, y + 20, owner, 10.5, bold=True, anchor="start", fill=RED if "NONE" in owner else INK))
-        b.append(text(620, y + 42, how, 9.5, anchor="start", fill=MUTED))
-        y += 82
+        b.append(text(620, y + 44, how, 9.5, anchor="start", fill=MUTED))
+        y += 80
     # 中缝箭头
     b.append(arrow(504, 300, 576, 300, sw=2.2, label="边界"))
     b.append(text(540, 270, "manifest", 9, MUTED))
     b.append(text(540, 336, "stage-5.ll", 9, MUTED))
+    # 边界之外：TEST
+    b.append(hand_rect(60, 572, 960, 46, fill=GREEN, opacity=0.25))
+    b.append(text(W/2, 590, "两栏之外：验证＝TEST——S6 golden bitwise（12/12），开发期职责、不进运行期热路径", 10.5, bold=True))
+    b.append(text(W/2, 608, "（放在边界之外：它既不在编译期热路径也不在运行期热路径）", 9, fill=MUTED))
     # 底部
-    b.append(hand_rect(60, 556, 960, 60, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, 580, "审计结论：minic 把能固化的全固化了（COMPILE×4）——运行期只剩分配+搬运+隐式同步；", 11.5, bold=True))
-    b.append(text(W/2, 602, "两格 NONE（释放/缓存）是真实系统不能留的空位——下周 D128~D132 逐格填上", 10.5))
-    save("01-overview.svg", "".join(b), h=640)
+    b.append(hand_rect(60, 636, 960, 62, fill="#F5E9C8", opacity=0.8))
+    b.append(text(W/2, 660, "审计结论：minic 把能固化的全固化了（COMPILE×5——Shape/Stride/Tile/Kernel/错误诊断）——运行期只剩分配+搬运+隐式同步；", 11, bold=True))
+    b.append(text(W/2, 684, "两格 NONE（释放/缓存）是真实系统不能留的空位——下周 D128~D132 逐格填上", 10.5))
+    save("01-overview.svg", "".join(b), h=716)
 
 
 # 图 2：运行时流程图（计划点名的交付物）
@@ -138,7 +143,7 @@ def fig2():
         b.append(text(x + 140, 84, name, 12.5, bold=True))
     # 步骤
     steps = [
-        (1, "准备输入 A/B/bias\n构造 desc（56B×3）", "①", "host"),
+        (1, "准备输入 A/B/bias\n构造 desc（56B×2＋40B）", "①", "host"),
         (2, "调用 _mlir_ciface\n(out, a, b, bias)", "②", "host→rt"),
         (3, "wrapper 拆描述符\n14+5 个裸参数", "③", "rt"),
         (4, "malloc(48) ←输出缓冲\n（D131 要接管的一步）", "④", "rt→kernel"),
@@ -185,7 +190,7 @@ def fig3():
     systems = [
         ("minic（本教程）", "纯静态派：\nShape/Stride/Tile/Kernel 全编译期\n分配运行期裸 malloc\n释放没人管（NONE）\n同步隐式（C 语义）", "教学取舍：\n能简则简，把复杂性\n留在编译器里", GREEN),
         ("TVM（生产系统）", "编译期：图优化+tiling+schedule\n运行期：TVMModule 加载执行\n内存：调用方给 TVMArray\n缓存：磁盘 cache 按 key\n同步：device stream", "全静态编译+运行时引擎\n的分工范本", BLUE),
-        ("PyTorch 2.x（动态）", "编译期（JIT）：捕获 graph\n按 shape 特化编译（D129 同思想）\n缓存：按 shape 的 lru_cache\n动态 shape：回退 eager（D130！）\n同步：async stream", "动态派的工程答案：\n特化+缓存+回退三件套", ORANGE),
+        ("PyTorch 2.x（动态）", "编译期（JIT）：捕获 graph\n按 shape 特化编译（D129 同思想）\n缓存：守卫缓存按 shape 命中\nshape 变化：先重编译为动态 shape\n重编译超限：回退 eager（D130！）\n同步：async stream", "动态派的工程答案：\n特化+缓存+回退三件套", ORANGE),
     ]
     cw, ch = 310, 330
     cx0 = 40

@@ -511,7 +511,7 @@ def sweep_k() -> str:
                  f"{pct(rd.stats['comp_util']):>13}{fd_share * 100:>14.2f}%"
                  f"{fmt(rp.stats['total']):>11}{pct(rp.stats['comp_util']):>13}")
     L.append("-" * 100)
-    L.append("读法：kt 越深，逐块流水线的 2.5 µs 填充＋排空被摊得越薄")
+    L.append("读法：kt 越深，逐块双缓冲的 2.5 µs 填充＋排空被摊得越薄")
     L.append("（45.53% → 7.48%），利用率一路逼近流水线模式；而流水线模式")
     L.append("自己几乎不受 K 影响——它的填充排空天生只有一份。")
     return "\n".join(L)
@@ -612,7 +612,7 @@ def self_test() -> list:
                              + r.cfg.compute_t + r.cfg.store_t) / r.stats["total"])
     check("K 扫描：填充+排空占比随 K 单调下降（摊薄效应）",
           all(x > y for x, y in zip(shares, shares[1:])))
-    check("K 扫描：K=2048 时逐块流水线利用率已到 95.5%",
+    check("K 扫描：K=2048 时逐块双缓冲利用率已到 95.5%",
           abs(run(Config(K=2048, mode="double")).stats["comp_util"] - 0.955) < 1e-3)
     # Tile 扫描：小 Tile 搬运受限，收益打折
     r32 = run(Config(T=32, mode="double"))

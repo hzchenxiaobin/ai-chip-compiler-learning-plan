@@ -33,7 +33,7 @@
 <path d="M 629.4,110.7 Q 632.0,113.0 637.0,112.0 M 623.5,114.1 L 637.0,112.0 L 623.5,109.9" stroke="#3B3B3B" stroke-width="1.8" stroke-linecap="round" fill="none"/>
 <path d="M 781.8,113.0 Q 786.6,111.8 792.0,112.0 M 778.5,114.1 L 792.0,112.0 L 778.5,109.9" stroke="#3B3B3B" stroke-width="1.8" stroke-linecap="round" fill="none"/>
 <text x="510" y="168" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.5" fill="#6b6257" text-anchor="middle">今天不碰 C1（循环）——三个可执行主角全部没有 scf.for；GEMM 只做账本回归</text>
-<text x="48" y="208" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">模式清单施工进度：D114 写下 10 行，今天再点亮 5 行并新增 A4</text>
+<text x="48" y="208" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">模式清单施工进度：D114 写下 9 行，今天再点亮 5 行并新增 A4（第 10 行）</text>
 <path d="M 61.5,224.8 Q 104.5,224.9 151.0,223.3 Q 149.5,248.7 149.1,272.6 Q 106.2,271.4 59.9,273.7 Q 60.7,250.5 61.5,224.8  Z" stroke="#3B3B3B" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.4"/>
 <text x="105.0" y="244" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">F1 函数</text>
 <text x="105.0" y="262" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.5" fill="#6b6257" text-anchor="middle">✓ 已完成</text>

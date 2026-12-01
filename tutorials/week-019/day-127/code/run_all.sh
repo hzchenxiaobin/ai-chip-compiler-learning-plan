@@ -23,9 +23,10 @@ sec "[TP1] 职责划分表：11 个决策点"
 
 sec "[TP2] 运行期行为实测：malloc 的证据（分配真在运行期发生）"
   # 从 D124/D126 的冻结产物里找证据——kernel 每次调用都 malloc
+  # （day-124/day-126 都在 week-018：$HERE/../.. 是 week-019，必须再上一级）
   LL=""
-  for CAND in "$HERE/../../day-124/code/outputs/e2e-run/stage-5.ll" \
-              "$HERE/../../day-126/code/outputs/e2e-rebuild/stage-5.ll"; do
+  for CAND in "$HERE/../../../week-018/day-124/code/outputs/e2e-run/stage-5.ll" \
+              "$HERE/../../../week-018/day-126/code/outputs/e2e-rebuild/stage-5.ll"; do
     [ -f "$CAND" ] && LL="$CAND" && break
   done
   if [ -n "$LL" ]; then
@@ -38,13 +39,13 @@ sec "[TP2] 运行期行为实测：malloc 的证据（分配真在运行期发�
   fi
 
 sec "[TP3] 编译期证据：shape 固化在签名里（S2 的 MLIR 签名）"
-  MLIR2="$HERE/../../day-126/code/outputs/e2e-rebuild/stage-2-loop.mlir"
+  MLIR2="$HERE/../../../week-018/day-126/code/outputs/e2e-rebuild/stage-2-loop.mlir"
   if [ -f "$MLIR2" ]; then
     grep -q "strided<\[6, 1\]>" "$MLIR2" && ok "stride 编译期固化（S2 签名 strided<[6,1]>）" || bad "stride 不在 S2 签名"
     grep -q "memref<4x3xf32>" "$MLIR2" && ok "输出 shape 编译期固化（memref<4x3>）" || bad "输出 shape 不固化"
-    # .ll 侧：shape 变成循环边界常量（icmp slt i64 %38, 4 的 4 = M）
+    # .ll 侧：shape 变成循环边界常量（%49 = icmp slt i64 %48, 4 的 4 = M）
     if [ -n "$LL" ]; then
-      grep -q "icmp slt i64" "$LL" && ok "shape 内联成 .ll 的循环边界常量（icmp slt）" || bad "边界常量缺失"
+      grep -q "%49 = icmp slt i64 %48, 4" "$LL" && ok "shape 内联成 .ll 的循环边界常量（%49 = icmp slt i64 %48, 4）" || bad "边界常量缺失"
     fi
   else
     bad "无 stage-2-loop.mlir 证据"

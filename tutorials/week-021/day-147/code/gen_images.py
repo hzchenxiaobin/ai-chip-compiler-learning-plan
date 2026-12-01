@@ -55,8 +55,8 @@ def fig1():
     b.append(text(W/2, 180, "主线检验三问（本周的核心复盘题）", 14, bold=True))
     qs = [
         ("① 能力更强了吗？", "tile 从空变量变真参数——\n产物/分发/验收全链路生效", GREEN),
-        ("② 破坏已有功能了吗？", "tile=None 零变化——\nv0.5.0 全部测试不破", GREEN),
-        ("③ 删掉会缺什么？", "性能差异的可测性——\nD153 性能归因的实验基础", ORANGE),
+        ("② 破坏已有功能了吗？", "朴素路径零变化（D145 红线）——\nv0.5.0 总闸回跑全绿", GREEN),
+        ("③ 删掉会缺什么？", "性能差异的可测性——\nD146 实测 0.07 vs 0.23 µs/次\nD153 性能归因的实验基础", ORANGE),
     ]
     for i, (q, a, color) in enumerate(qs):
         x = 60 + i * 330
@@ -66,7 +66,7 @@ def fig1():
             b.append(text(x + 150, 250 + j*20, line, 10))
     # 结论
     b.append(hand_rect(60, 356, 960, 70, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 382, "三问的答案：能力增强（是）、无破坏（否）、删掉缺实验基础（缺）——", 12, bold=True))
+    b.append(text(W/2, 382, "三问的答案：能力增强（是）、无破坏（否）、删掉缺可测性（缺）——", 12, bold=True))
     b.append(text(W/2, 404, "主线判定：真正增强——块循环不是无关复杂度，是 D125 空变量的正式兑现＋第 22 周的实验素材", 10.5))
     save("01-review.svg", "".join(b), h=450)
 
@@ -76,21 +76,21 @@ def fig2():
     b.append(hand_rect(60, 60, 960, 240, fill=BG, opacity=0.95, sw=1.8))
     b.append(text(W/2, 88, "检查清单（标准：文件被 README/测试引用＝保留）", 12.5, bold=True))
     rows = [
-        ("block_tile.py", "D143 生成器 v1——README 5.2 引用", "保留", GREEN),
-        ("constraints.py", "v2＋校验——D145/146 复用", "保留", GREEN),
-        ("integrate.py", "集成验证——D145 主产出", "保留", GREEN),
-        ("accept.py", "正式验收——D146 主产出", "保留", GREEN),
-        ("（实验分支）", "——本周无残留", "无需删除", BLUE),
+        ("block_tile.py", "D143 生成器 v1——README 5.2 引用", "保留", GREEN, "#4a7c59"),
+        ("constraints.py", "v2＋校验——D145/146 复用", "保留", GREEN, "#4a7c59"),
+        ("integrate.py", "集成验证——D145 主产出", "保留", GREEN, "#4a7c59"),
+        ("accept.py", "正式验收——D146 主产出", "保留", GREEN, "#4a7c59"),
+        ("design_impl.py", "D143 里的 D142 快照——零引用", "删除候选", ORANGE, "#a05a2c"),
     ]
     y = 112
-    for name, why, verdict, color in rows:
+    for name, why, verdict, color, vfill in rows:
         b.append(hand_rect(100, y, 880, 34, fill=color, opacity=0.25))
         b.append(text(280, y + 22, name, 11, mono=True))
         b.append(text(560, y + 22, why, 10))
-        b.append(text(880, y + 22, verdict, 10.5, bold=True, fill="#4a7c59"))
+        b.append(text(880, y + 22, verdict, 10.5, bold=True, fill=vfill))
         y += 38
     b.append(hand_rect(60, 320, 960, 80, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 346, "结论：无实验分支残留——每天「完成即验收」的节奏红利", 12, bold=True))
+    b.append(text(W/2, 346, "结论：主文件零残留＋一处快照副本（零引用·删除候选）——如实入账", 12, bold=True))
     b.append(text(W/2, 370, "诚实声明：这是 D142「先窄后宽」纪律的直接收益——不是设计必然；如果哪周留了半成品，", 10.5))
     b.append(text(W/2, 390, "复盘日的删代码清单就是清偿日——「删除未被使用的实验分支」写进计划是有原因的", 10.5, MUTED))
     save("02-cleanup.svg", "".join(b), h=420)

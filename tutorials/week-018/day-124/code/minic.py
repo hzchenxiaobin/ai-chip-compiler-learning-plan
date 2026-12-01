@@ -55,7 +55,7 @@ DIAG_CODES = {
     "E203": ("S3 Tiling 失败：{detail}",
              "tile 每维必须 ≤ 对应维度；边界 tile 由 min 钳制处理（D90）"),
     "E204": ("S4 LLVM Lowering 失败：{detail}",
-             "残账未清零——对照 D117 的七 pass 清单检查缺失 pass"),
+             "残账未清零——对照八组 pass 清单检查缺失 pass"),
     "E205": ("S5 代码生成失败：{detail}",
              "检查工具链（mlir-opt/mlir-translate/llc/clang）是否在 PATH 或 LLVM_BIN"),
     "E206": ("S6 验证失败：{detail}",
@@ -99,7 +99,7 @@ PIPELINE_STAGES = [
     ("S1", "图优化", "shape 推导＋图简化＋融合（D121 接入）"),
     ("S2", "循环生成", "mini.matmul→scf.for 三重循环（D122 接入）"),
     ("S3", "Tiling", "tile 参数→边界常量＋min 钳制（D122 接入）"),
-    ("S4", "LLVM Lowering", "七 pass 管道（D122 接入）"),
+    ("S4", "LLVM Lowering", "八组 pass 管道（D122 接入）"),
     ("S5", "代码生成", "mlir-translate→.ll→llc/clang（D122 接入）"),
     ("S6", "验证", "golden 逐点 bitwise（D124 接入）"),
 ]
@@ -294,7 +294,7 @@ def run_pipeline(opts: Options) -> int:
     else:
         opts.stage_log.append(("S2", "循环生成：.mlir 输入跳过（已是循环 IR）"))
         opts.stage_log.append(("S3", "Tiling：.mlir 输入跳过（tile 由源 IR 决定）"))
-        opts.stage_log.append(("S4", "LLVM Lowering：骨架（七 pass 管道（D117 已验证，minic 接入排 D123））"))
+        opts.stage_log.append(("S4", "LLVM Lowering：骨架（八组 pass 管道（D117 已验证，minic 接入排 D123））"))
         opts.stage_log.append(("S5", "代码生成：骨架（mlir-translate→.ll→llc/clang）"))
 
     for sid, name, plan in PIPELINE_STAGES:

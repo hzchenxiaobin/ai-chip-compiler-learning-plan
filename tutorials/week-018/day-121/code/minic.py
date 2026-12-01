@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""第 120 天核心脚本：minic——统一端到端编译入口的 CLI 骨架（第 18 周第一天）。
+"""第 121 天核心脚本：minic——统一端到端编译入口（0.2.0：S1 真实接入图优化）。
 
-今天只做「设计＋合同」，不做全部集成（那是 D121~D125 的活）：
-  1. 参数解析：输入/输出目录/优化级别/tile/dump/verify/emit
+D120 立好的合同（参数/诊断/退出码/manifest）原样保留，今天填第一块真肉：
+  1. 参数解析：输入/输出目录/优化级别/tile/dump/verify/emit＋S1 五开关
+     （--no-qdq-clean/--no-layout-simp/--no-reshape-merge/--no-fuse/
+      --fixpoint-max）
   2. 帮助文本：--help 是 CLI 的第一份合同（用户读的第一行文档）
   3. 诊断体系：E1xx CLI 错误（参数层）/ E2xx 编译错误（管道层）/ W1xx 警告
      每条诊断带：代码、位置（哪个文件哪一行）、原因、修复建议
   4. 退出码合同：0 成功 / 1 编译失败 / 2 用法错误（与 clang/gcc 同族）
-  5. 管道骨架：six 阶段占位（S1 图优化→S2 循环生成→S3 Tiling→S4 LLVM
-     Lowering→S5 代码生成→S6 验证），今天 S1~S6 只有骨架日志与阶段检查，
-     真实集成从明天开始（D121 接图优化）
+  5. 管道：S1 图优化今天真实接入——.graph 输入走五道闸，开关记录进
+     manifest 的 s1_switches 字段；.mlir 输入 S1 跳过（S2 起的输入形态）；
+     S2~S6（循环生成/Tiling/LLVM Lowering/代码生成/验证）仍是骨架日志，
+     真实集成从 D122 开始
 
 用法（合同预览）：
-    ./minic.py input.mlir -o out/                     # 默认全流程
-    ./minic.py input.mlir -O2 --tile 32,32,32         # 优化级别＋tile 参数
-    ./minic.py input.mlir --emit ir --dump-ir         # 只到 IR＋逐阶段 dump
-    ./minic.py input.mlir --verify gold.txt           # 与 golden 对照
-    ./minic.py --help                                 # 帮助文本
+    ./minic.py input.graph -o out/ --dump-ir      # .graph：S1 走五道闸
+    ./minic.py input.graph -O2 --tile 32,32,32    # 优化级别＋tile 参数
+    ./minic.py input.mlir --emit ir --dump-ir     # .mlir：S1 跳过
+    ./minic.py input.graph --verify gold.txt      # 与 golden 对照
+    ./minic.py --help                             # 帮助文本
 """
 from __future__ import annotations
 
@@ -226,10 +229,10 @@ def parse_and_check(argv) -> Options:
 
 
 def run_pipeline(opts: Options) -> int:
-    """管道骨架：今天的六个阶段只有占位日志＋输入预检。
+    """管道：S1 今天真实接入（.graph 走五道闸＋开关）；S2~S6 仍是占位日志。
 
-    真实集成排期：D121 S1（图优化＋开关）；D122 S2~S5（循环/Tiling/
-    Lowering/CG＋失败诊断）；D123 dump 全量；D124 S6 验证；D125 开关对照。
+    真实集成排期：D122 S2~S5（循环/Tiling/Lowering/CG＋失败诊断）；
+    D123 dump 全量；D124 S6 验证；D125 开关对照。
     """
     # 输入预检（今天唯一真实执行的部分）：读入并数 op
     try:

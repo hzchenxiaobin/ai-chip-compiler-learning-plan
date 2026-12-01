@@ -5,23 +5,28 @@
 产出：优化代码、IR 对照和正确性测试。"
 
 D150 的三假设 → 今天的三个实验：
-  A：O2 展开（验 H1：循环控制开销）——llc -O0 vs -O2
+  A：O2 循环优化（验 H1：循环控制开销）——llc -O0 vs -O2
   B：tile 扫描（验 H2：数据复用）——朴素 vs 块循环
   C：组合（O2＋tile）——正交性检验
+
+优化实验数据入档 optimize.json 时带 meta 戳（环境／口径／编译配置——D148 的五要素协议）。
 """
 from __future__ import annotations
 
 import ctypes
 import json
 import os
+import platform
+import shutil
 import subprocess
+import sys
 import time
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "outputs")
-LLVM = "/opt/homebrew/opt/llvm/bin"
+LLVM_PREF = "/opt/homebrew/opt/llvm/bin"  # 本文冻结环境优先；缺失时回退 PATH／常见安装位
 M = N = K = 160
 
 
@@ -125,18 +130,40 @@ def gen_tiled_ir(M, K, N, TM, TN, TK):
 """
 
 
+def tool_path(name):
+    """复用 loop_lower.find_tool 的回退查找（Homebrew→PATH→/usr/lib/llvm-18 等）。"""
+    from loop_lower import find_tool
+    return find_tool(name, LLVM_PREF)
+
+
+def tool_version(path):
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True)
+        return r.stdout.strip().splitlines()[0] if r.stdout.strip() else ""
+    except Exception:
+        return ""
+
+
+def link_cmd(obj, so):
+    """按平台选链接方式：macOS 用 clang＋ld64 的 undefined dynamic_lookup；Linux 用 gcc -shared。"""
+    clang = tool_path("clang")
+    if sys.platform == "darwin" and clang:
+        return [clang, "-shared", "-undefined", "dynamic_lookup", obj, "-o", so]
+    cc = shutil.which("gcc") or shutil.which("cc") or clang
+    return [cc, "-shared", obj, "-o", so]
+
+
 def build(ir, tag, opt_level="0"):
     from loop_lower import run_s45
     d = os.path.join(OUT, tag)
-    r = run_s45(ir, d, llvm_bin=LLVM)
+    r = run_s45(ir, d, llvm_bin=LLVM_PREF)
     if not r["ok"]:
         return None
     so = os.path.join(d, "lib.so")
     obj = so.replace(".so", ".o")
-    subprocess.run([f"{LLVM}/llc", r["ll"], f"-O{opt_level}", "-filetype=obj",
+    subprocess.run([tool_path("llc"), r["ll"], f"-O{opt_level}", "-filetype=obj",
                     "-relocation-model=pic", "-o", obj], check=True)
-    subprocess.run([f"{LLVM}/clang", "-shared", "-undefined", "dynamic_lookup",
-                    obj, "-o", so], check=True)
+    subprocess.run(link_cmd(obj, so), check=True)
     os.remove(obj)
     lib = ctypes.CDLL(so)
     lib._mlir_ciface_main_kernel.restype = None
@@ -174,17 +201,36 @@ def bench(lib, rounds=5, inner=2):
     return med, gf, correct
 
 
+def meta_info():
+    """D148 五要素基线协议的落档：环境／口径／编译配置随数据一起入 json。"""
+    return {
+        "shape": f"{M}x{N}x{K}",
+        "kernel": "naive / tiled matmul+bias+relu（教学版：点循环全局边界）",
+        "compile": {"baseline_expB": "llc -O0", "expA_expC": "llc -O2"},
+        "rounds": {"baseline_expA": 5, "expB_expC": 3},
+        "inner_calls": {"baseline_expA": 2, "expB_expC": 1},
+        "env": {
+            "machine": f"{platform.machine()} {platform.system()}",
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "llvm": tool_version(tool_path("llc")),
+            "date": time.strftime("%Y-%m-%d %H:%M"),
+        },
+        "repro": "cd tutorials/week-022/day-151/code && ./run_all.sh",
+    }
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    results = {}
+    results = {"meta": meta_info()}
 
-    print("== 基线（朴素＋O0——D148 复现）==")
+    print("== 基线（朴素＋O0——D148 同款复测）==")
     lib0 = build(gen_naive_ir(M, K, N), "e0-naive-O0", "0")
     med0, gf0, ok0 = bench(lib0)
     results["baseline"] = {"ms": round(med0, 2), "gflops": round(gf0, 3), "correct": ok0}
     print(f"  {med0:.2f} ms｜{gf0:.3f} GFLOPS｜{'✓' if ok0 else '✗'}")
 
-    print("\n== 实验 A：O2 展开（验 H1：循环控制开销）==")
+    print("\n== 实验 A：O2 循环优化（验 H1：循环控制开销）==")
     libA = build(gen_naive_ir(M, K, N), "eA-naive-O2", "2")
     medA, gfA, okA = bench(libA)
     speedup_a = med0 / medA

@@ -18,8 +18,8 @@ ANSWERS = {
   三种 shape（24.5/6.0/58.0 全对）；但 O2 优化空间收缩（fmul 18→2）；
   D129 特化补回（2→18）；D133 的标准回答沉淀。
 ## 限制
-  动态版的头部开销 +9%（extractvalue 17→23）；优化保守——两全靠
-  特化＋缓存＋回退三件套（PyTorch 2.x 同思路）。
+  动态版的 .ll 行数 +9%（95→104 行，extractvalue +6 处）；优化保守
+  ——两全靠特化＋缓存＋回退三件套（PyTorch 2.x 同思路）。
 """,
 "哪些决策应放到运行期": """## 结论
   没有标准答案只有显式选择——每个决策点在光谱上（COMPILE 固化/
@@ -42,9 +42,13 @@ ANSWERS = {
 def main():
     os.makedirs(OUT, exist_ok=True)
     for i, (q, a) in enumerate(ANSWERS.items()):
-        open(os.path.join(OUT, f"answer-{i}.md"), "w").write(f"# {q}\\n\\n{a}")
+        path = os.path.join(OUT, f"answer-{i}.md")
+        with open(path, "w") as f:
+            f.write(f"# {q}\n\n{a}")
+        written = open(path).read()
+        assert written.startswith(f"# {q}\n"), path
         for seg in ("## 结论", "## 机制", "## 项目例子", "## 限制"):
-            assert seg in a
+            assert seg in written, (path, seg)
     print("两份标准回答：六件事＋三件套｜11 决策点＋翻转五格")
     return 0
 

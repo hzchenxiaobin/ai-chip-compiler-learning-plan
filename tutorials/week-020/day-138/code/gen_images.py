@@ -49,8 +49,8 @@ def fig1():
     b.append(text(W/2, 34, "性能回归测试：基准、比较、报警——三件套", 16, bold=True))
     # 三件套
     kits = [
-        ("P1 基准采集", "4 个基准 shape\n×7 轮采样\n中位数+P90+波动范围\n→ baseline.json", GREEN),
-        ("P2 回归比较", "新测量 vs 基线\n每 shape 算比值\n<1.5× STABLE\n>1.5× REGRESSION", BLUE),
+        ("P1 基准采集", "4 个基准 shape\n×7 轮（轮内 2 万次均值）\n中位数+P90+波动范围\n→ baseline.json", GREEN),
+        ("P2 回归比较", "新测量 vs 基线\n每 shape 算比值\n<0.67× 改善（重采）\n0.67~1.5× STABLE\n>1.5× REGRESSION", BLUE),
         ("P3 报警演练", "正常波动→不误报\n注入 2× 退化→必报\n阈值 1.5× 的权衡", RED),
     ]
     for i, (name, body, color) in enumerate(kits):
@@ -61,8 +61,8 @@ def fig1():
             b.append(text(x + 150, 114 + j*20, line, 10.5))
     # 实测数据
     b.append(text(W/2, 262, "P1 基准实测（4 shape）", 13.5, bold=True))
-    rows = [("4×6×3", "0.0211", "±0%"), ("8×8×8", "0.1344", "±0%"),
-            ("16×16×16", "1.1232", "±0%"), ("32×32×32", "8.9414", "±0%")]
+    rows = [("4×6×3", "0.0197", "±5%"), ("8×8×8", "0.1424", "±6%"),
+            ("16×16×16", "1.1445", "±3%"), ("32×32×32", "9.2054", "±5%")]
     y = 284
     for shape, med, spread in rows:
         b.append(hand_rect(200, y, 680, 32, fill=GREEN, opacity=0.3))
@@ -87,7 +87,7 @@ def fig2():
     for x1, x2, color, label in zones:
         b.append(hand_rect(x1, 70, x2 - x1, 50, fill=color, opacity=0.4))
         b.append(text((x1 + x2) / 2, 92, label, 9.5, bold=True))
-        b.append(text((x1 + x2) / 2, 108, f"{x1/840:.1f}~{x2/840:.1f}×", 8.5, fill=MUTED))
+    b.append(text(W / 2, 144, "分区宽度仅为示意——比值坐标非等比（真实边界 0.67×／1.5×／2×）", 8.5, fill=MUTED))
     # 波动 vs 退化
     b.append(text(W/2, 170, "两种「变慢」：波动（噪声）与退化（信号）", 13.5, bold=True))
     b.append(hand_rect(60, 190, 460, 180, fill=BLUE, opacity=0.28))
@@ -108,7 +108,7 @@ def fig2():
     b.append(hand_rect(60, 390, 960, 80, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, 414, "阈值设计的经验法则", 12, bold=True))
     b.append(text(W/2, 438, "阈值 ≥ 2×观测波动（8%×2 边际 ≈ 1.2×，取整 1.5×）——太紧误报疲劳、太松漏报真退化", 10.5))
-    b.append(text(W/2, 458, "生产系统的分层：1.5× 警告（看看）／2× 报警（必须处理）／5× 冻结发布（灾难）——D139 的冻结检查", 10.5, MUTED))
+    b.append(text(W/2, 458, "教学示例的分层（经验值、非业界标准）：1.5× 警告（看看）／2× 报警（必须处理）／5× 冻结发布（灾难）——D139 的冻结检查", 10.5, MUTED))
     save("02-mechanism.svg", "".join(b), h=490)
 
 def fig3():
@@ -130,7 +130,7 @@ def fig3():
         b.append(text(560, y, v, 10, anchor="start", fill=MUTED))
         y += 26
     # 本周会师
-    b.append(text(W/2, 286, "第 20 周的四天会师", 13.5, bold=True))
+    b.append(text(W/2, 286, "第 20 周的六天会师", 13.5, bold=True))
     days = [
         ("D134", "测试整理", "16 例正反集"), ("D135", "随机 fuzz", "200 组全对"),
         ("D136", "二分定位", "注入精确指认"), ("D137", "最小用例", "19→4 节点"),

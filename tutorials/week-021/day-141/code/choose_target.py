@@ -35,8 +35,8 @@ DESIGN = """第 21 周扩展设计（一页）
   · D125 证明教学版 tile 是空变量（朴素循环不消费 tile 参数）
   · D129 的特化层已就位（分发器在等有意义的差异化产物）
   · future F-01 的正主；「动态 Shape＋自动调度」轻量组合的最后一块
-  · 岗位相关性：Tiling 是所有 AI 编译器的核心 pass（TVM schedule/
-    Triton block/TensorIR tile）——面试必考
+  · 岗位相关性：Tiling 是主流 AI 编译器 GEMM/Conv 优化的核心手段（TVM schedule/
+    Triton block/TensorIR tile——未必都以独立 pass 的形态存在）——面试必考
 
 输入：main.graph（图 IR）＋ --tile M,N,K（CLI 已有）
 输出：块循环形态的 kernel（外层 tile 壳＋内层点循环）

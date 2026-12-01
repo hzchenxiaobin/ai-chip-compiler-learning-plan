@@ -1,7 +1,7 @@
 {
-  "version": "minic 0.2.0 (day-121: S1 graph passes)",
-  "input": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-122/code/outputs/conv.graph",
-  "output_dir": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-122/code/outputs/t-e202",
+  "version": "minic 0.3.0 (day-122: S2~S5 loop + LLVM lowering)",
+  "input": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-122/code/outputs/conv.graph",
+  "output_dir": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-122/code/outputs/t-e202",
   "opt_level": 2,
   "tile": [
     32,
@@ -21,7 +21,7 @@
   "stages": [
     {
       "id": "S0",
-      "note": "读入 /Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-122/code/outputs/conv.graph：5 行、约 5 条 op"
+      "note": "读入 /mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-122/code/outputs/conv.graph：5 行、约 5 条 op"
     },
     {
       "id": "S1",

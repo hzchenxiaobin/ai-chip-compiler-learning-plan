@@ -28,7 +28,7 @@
 <text x="740" y="66" font-size="12.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">每层剪掉谁（真实例子）</text>
 <path d="M 601.3,79.3 Q 768.3,79.1 935.5,78.5 Q 934.7,106.5 932.9,137.9 Q 766.1,135.8 600.4,137.8 Q 602.1,107.9 601.3,79.3 Z" stroke="#3B3B3B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="#A9C4D4" fill-opacity="0.3"/>
 <text x="767" y="98" font-size="10.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">值域层拦在门外：tm=511</text>
-<text x="767" y="116" font-size="9.5" fill="#6b6257" text-anchor="middle">奇数 → 三项 padding 税（D104 对齐扫描）</text>
+<text x="767" y="116" font-size="9.5" fill="#6b6257" text-anchor="middle">奇数 → 搭档非 8 倍数时 A/C 交 padding 税</text>
 <text x="767" y="132" font-size="9.5" fill="#6b6257" text-anchor="middle">511 ∤ 512 → 凭空多一套尾部（D95）</text>
 <path d="M 600.9,186.9 Q 767.8,185.5 933.7,186.5 Q 933.3,226.0 934.9,261.6 Q 765.5,264.0 599.1,262.7 Q 600.4,226.5 600.9,186.9 Z" stroke="#3B3B3B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.3"/>
 <text x="767" y="208" font-size="10.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">参数层：✗ 8³ ijk U=16</text>

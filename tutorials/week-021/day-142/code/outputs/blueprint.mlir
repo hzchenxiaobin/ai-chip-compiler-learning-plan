@@ -1,5 +1,8 @@
 // 块循环形态（D142 的施工蓝图样例）：外层 tile 壳＋内层点循环
-// 与朴素版（D124）的差别：三层 tile 循环壳 + 点循环用块内边界
+// 与朴素版（D124）的差别：三层 tile 循环壳＋点循环用块内边界（min 钳制）
+// 正确性设计：点 k 循环从 0 完整累加——每个 k0 壳圈都算出与朴素版相同的
+// 完整和，重复块写同值＝幂等；若 k 只从块起点 k0 起算，多块互相覆盖会
+// 留下部分和（形态合法但数值错）
 module {
   func.func @kernel_tiled(%a: memref<4x6xf32, strided<[6, 1]>>,
                           %b: memref<6x3xf32, strided<[3, 1]>>)
@@ -18,12 +21,14 @@ module {
     scf.for %i0 = %c0 to %cM step %cTM {
       scf.for %j0 = %c0 to %cN step %cTN {
         scf.for %k0 = %c0 to %cK step %cTK {
-          // 内层点循环：块内边界 = min(i0+TM, M)（边界钳制——D90 语义）
-          %ihi = arith.minsi %i0, %cM : index    // 教学简化：直接用常量边界
-          // 完整版应为 %ihi = min(i0+TM, M)——D143 实现时补全
+          // 内层点循环：块内边界 = min(块起点+tile, 全长)——接住不整除的尾块
+          %it = arith.addi %i0, %cTM : index
+          %ihi = arith.minsi %it, %cM : index
+          %jt = arith.addi %j0, %cTN : index
+          %jhi = arith.minsi %jt, %cN : index
           scf.for %i = %i0 to %ihi step %c1 {
-            scf.for %j = %j0 to %cN step %c1 {
-              %acc = scf.for %k = %k0 to %cK step %c1
+            scf.for %j = %j0 to %jhi step %c1 {
+              %acc = scf.for %k = %c0 to %cK step %c1
                           iter_args(%acc = %z) -> (f32) {
                 %aij = memref.load %a[%i, %k] : memref<4x6xf32, strided<[6, 1]>>
                 %bkj = memref.load %b[%k, %j] : memref<6x3xf32, strided<[3, 1]>>

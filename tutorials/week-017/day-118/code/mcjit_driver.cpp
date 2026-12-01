@@ -1,7 +1,9 @@
-// 第 118 天路线 4：MCJIT 驱动——真实 JIT 引擎路径。
-// 与 lli 的区别：lli 是"黑盒工具"，这里把 lli 内部做的事（parse -> opt -> MCJIT
-// -> 查符号 -> 执行）用 LLVM C++ API 手写出来，每一步都可见、可插桩。
-// 这正是 MLIR ExecutionEngine（mlir-runner 的心脏）在底层走的路。
+// 第 118 天路线 4：MCJIT 驱动——把 JIT 执行的六步显式写出来。
+// MCJIT 是 LLVM 保留的经典 JIT 引擎路径（`lli --jit-kind=mcjit` 仍可选；
+// lli 与 mlir-runner 的 ExecutionEngine 如今默认都是 ORC JIT，走
+// LLJIT/lookup 的 API——但 parse→verify→建引擎→编到内存→查符号→执行
+// 这六步抽象对两条引擎同样成立）。这里用 LLVM C++ API 手写这六步，
+// 每一步都可见、可插桩。
 #include <cstdio>
 #include <cstring>
 #include <memory>

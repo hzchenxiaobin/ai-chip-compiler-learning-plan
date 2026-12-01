@@ -52,7 +52,7 @@ def fig1():
         ("⑥ 扩展开发", "D141~147 块循环＋10/10"),
         ("⑦ 性能归因", "D148~154 五步＋反例"),
         ("⑧ 项目资产", "D155~161 五文档＋8/8"),
-        ("⑨ 面试表达", "D162~167 标答＋五幕"),
+        ("⑨ 面试表达", "D162~166 十一份标答＋五幕"),
     ]
     for i, (name, ev) in enumerate(checks):
         x = 60 + (i % 3) * 330
@@ -63,12 +63,12 @@ def fig1():
         b.append(text(x + 150, y + 72, "✓", 13, bold=True, fill="#4a7c59"))
     b.append(hand_rect(60, 380, 960, 66, fill="#F5E9C8", opacity=0.85, sw=2))
     b.append(text(W/2, 406, "验收 9/9 全过——从「能写出 mini 编译器」到「能做面试表达」的完整闭环", 13, bold=True))
-    b.append(text(W/2, 430, "168 篇教程｜≈250 项测试判定｜v0.5.0 冻结版｜五份文档｜十份标答", 11))
+    b.append(text(W/2, 430, "168 篇教程｜≈250 项测试判定｜v0.5.0 冻结版｜五份文档｜十一份标答", 11))
     save("01-checklist.svg", "".join(b), h=460)
 
 def fig2():
     b = []
-    b.append(text(W/2, 34, "168 天的六个阶段：能力的阶梯", 16, bold=True))
+    b.append(text(W/2, 28, "168 天的六个阶段：能力的阶梯", 16, bold=True))
     phases = [
         ("阶段一 D1~28", "C++/编译器基础", "环境/语言基础/开源编译器概览", GREEN),
         ("阶段二 D29~56", "MLIR 核心", "Dialect/Pass/Pattern/Conversion", GREEN),
@@ -77,19 +77,21 @@ def fig2():
         ("阶段五 D113~140", "端到端与 Runtime", "Lowering 执行/入口/Runtime/质量", RED),
         ("阶段六 D141~168", "扩展/归因/文档/面试", "Tiling 扩展/性能归因/资产/表达", PURPLE),
     ]
+    # 六格从左到右逐级抬升（每格顶部比前一格高 25）
     for i, (name, topic, note, color) in enumerate(phases):
         x = 40 + i * 170
-        b.append(hand_rect(x, 60, 155, 160, fill=color, opacity=0.35))
-        b.append(text(x + 77, 86, name, 11, bold=True))
-        b.append(text(x + 77, 108, topic, 10))
-        b.append(text(x + 77, 130, note, 8.5, fill=MUTED))
+        y = 172 - i * 25
+        b.append(hand_rect(x, y, 155, 110, fill=color, opacity=0.35))
+        b.append(text(x + 77, y + 26, name, 11, bold=True))
+        b.append(text(x + 77, y + 48, topic, 10))
+        b.append(text(x + 77, y + 70, note, 8.5, fill=MUTED))
         if i < 5:
-            b.append(hand_rect(x + 157, 120, 14, 30, fill=INK, opacity=0.4))
-    # 阶梯上升
-    b.append(hand_rect(60, 240, 960, 60, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 264, "能力的阶梯：每一阶段都建在前一阶段的地基上——没有跳级也没有回头", 12, bold=True))
-    b.append(text(W/2, 288, "（阶段五的 Runtime 建在阶段四的 Lowering 上——正如阶段四建在阶段三的图优化上）", 10.5))
-    save("02-phases.svg", "".join(b), h=320)
+            b.append(hand_rect(x + 157, y + 28, 14, 30, fill=INK, opacity=0.4))
+    # 金框：阶梯的含义
+    b.append(hand_rect(60, 302, 960, 60, fill="#F5E9C8", opacity=0.85))
+    b.append(text(W/2, 326, "能力的阶梯：每一阶段都建在前一阶段的地基上——没有跳级也没有回头", 12, bold=True))
+    b.append(text(W/2, 350, "（阶段五的 Runtime 建在阶段四的 Lowering 上——正如阶段四建在阶段三的图优化上）", 10.5))
+    save("02-phases.svg", "".join(b), h=390)
 
 def fig3():
     b = []

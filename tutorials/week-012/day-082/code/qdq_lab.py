@@ -187,7 +187,7 @@ RULES = {
     "R05": ("SAFE", "Q->Cast(int 放宽)->DQ：Cast 值不变，可合并"),
     "R06": ("CONDITIONAL", "裸 Q->DQ 单对：删除=取消该边量化（QAT 策略），非 bit-exact"),
     "R07": ("UNSAFE", "Q(s1,z1)->DQ(s2,z2) 参数不同：requant，禁止删除"),
-    "R08": ("UNSAFE", "码张量有其他使用者：删除即断链/改义"),
+    "R08": ("UNSAFE", "中间张量有其他使用者：删除即断链/改义"),
     "R09": ("UNSAFE", "Cast(fp32->fp16)->Cast(fp16->fp32)：舍入+溢出，非恒等"),
     "R10": ("UNSAFE", "Cast(int32->int8)->Cast(int8->int32)：饱和/回绕，非恒等"),
     "R11": ("UNSAFE", "Cast 三明治包住算子：改变算子计算精度"),
@@ -214,8 +214,13 @@ def classify(g):
             if n.src == n.dst:
                 report("R01", n.name, f"{n.src}->{n.dst}")
             elif p is not None and p.kind == "cast" and p.dst == n.src:
-                if (p.src, p.dst) in WIDEN_LOSSLESS and uses[p.name] == 1:
-                    report("R02", n.name, f"{p.src}->{p.dst}->{n.dst} 放宽在前")
+                if (p.src, p.dst) in WIDEN_LOSSLESS:
+                    if uses[p.name] == 1:
+                        report("R02", n.name, f"{p.src}->{p.dst}->{n.dst} 放宽在前")
+                    else:
+                        report("R08", n.name,
+                               f"{p.src}->{p.dst}->{n.dst} 放宽在前，"
+                               f"但中间张量 {p.name} 有 {uses[p.name]} 个使用者")
                 elif (n.src, n.dst) in WIDEN_LOSSLESS:
                     report("R09" if n.src in FP else "R10", n.name,
                            f"{p.src}->{p.dst}->{n.dst} 收窄在前")
@@ -247,12 +252,17 @@ def classify(g):
                 else:
                     report("R06", n.name, f"输入 {p.inputs[0]} 不保证在格上")
 
-        # ---- R05: Q -> Cast(int 放宽) -> DQ ----
+        # ---- R05: Q -> Cast(int 放宽) -> DQ（中间张量须单使用者，多使用者归 R08）----
         if (n.kind == "dequantize" and p is not None and p.kind == "cast"
                 and (p.src, p.dst) in WIDEN_LOSSLESS):
             pp = producers.get(p.inputs[0]) if p.inputs else None
             if pp is not None and pp.kind == "quantize":
-                report("R05", n.name, f"{p.src}->{p.dst} 夹在 Q 与 DQ 之间")
+                if uses[p.name] == 1:
+                    report("R05", n.name, f"{p.src}->{p.dst} 夹在 Q 与 DQ 之间")
+                else:
+                    report("R08", n.name,
+                           f"{p.src}->{p.dst} 夹在 Q 与 DQ 之间，"
+                           f"但 {p.name} 有 {uses[p.name]} 个使用者")
 
         # ---- R12: DQ -> op -> Q 量化岛 ----
         if n.kind == "quantize":
@@ -616,7 +626,7 @@ def experiment_4():
     x = rng.uniform(1e-3, 1e3, 100000)
     rt_fp = cast_values(cast_values(x, "fp32", "fp16"), "fp16", "fp32")
     rel = np.abs(rt_fp - x) / np.abs(x)
-    print(f"  fp32 -> fp16 -> fp32（10^5 个对数均匀样本）:")
+    print(f"  fp32 -> fp16 -> fp32（10^5 个均匀样本，范围 [1e-3, 1e3]）:")
     print(f"    非恒等比例 {np.mean(rt_fp != x) * 100:.1f}%，"
           f"max rel err = {rel.max():.3e}（fp16 半 ulp 理论 2^-11 = 4.883e-4）")
     print(f"    溢出: Cast(1e5) = {cast_values([1e5], 'fp32', 'fp16')[0]}")

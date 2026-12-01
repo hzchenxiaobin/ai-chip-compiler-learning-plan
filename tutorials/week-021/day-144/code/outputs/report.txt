@@ -1,6 +1,6 @@
-== C1 块内边界完整版（v2 生成器）==
+== C1 块内边界 v2 生成器（设计版）==
   v2 生成＋七 pass：PASS
-  （min 钳制的完整 addi+minsi 表达是教学边界——README 6.1 详述）
+  （addi+minsi 完整表达是教学边界——README §4 图 3 详述、§7 作业 6 落地）
 
 == C2 参数校验负例 ==
   零分量 (0, 2, 3): 拒收 ✓（E202 tile 分量必须 ≥1（得到 0））
@@ -11,10 +11,11 @@
   5/5 负例拒收
 
 == C3 边界三极端 ==
-  tile=(1, 1, 1)（退化=朴素）：PASS 七 pass 全通
-  tile=(4, 6, 3)（tile=shape 单块）：PASS 七 pass 全通
-  tile=(8, 8, 8)（tile>shape 钳制）：PASS 七 pass 全通
+  tile=(1, 1, 1)（退化=最小块）：PASS 七 pass 全通
+  tile=(4, 3, 6)（tile=shape 单块）：PASS 七 pass 全通
+  tile=(8, 8, 8)（tile>shape 越界步长）：PASS 七 pass 全通
   3/3 极端全过（不许崩）
+  （判读口径：C1/C3 的 PASS＝管道不崩＋可编译；形态合法≠数值正确——执行对照在 D145）
   [PASS] v2 生成器工作
   [PASS] 5 负例拒收
   [PASS] 3 极端全过

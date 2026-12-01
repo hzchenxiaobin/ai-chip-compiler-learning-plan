@@ -31,7 +31,7 @@ def round_half_away(x):
 
     numpy 默认的 np.round 是 banker's rounding（.5 取偶）：
         np.round(0.5)=0, np.round(2.5)=2, round_half_away(0.5)=1, (2.5)=3
-    两种口径混用会让同一组 (scale, zp) 在不同框架下差 1 个码（实验 2 有实测）。
+    两种口径混用会让同一组 (scale, zp) 在不同框架下差 1 个码（T11 有实测）。
     """
     return np.sign(x) * np.floor(np.abs(x) + 0.5)
 
@@ -62,7 +62,7 @@ def quantize(x, scale, zp, qmin=QMIN, qmax=QMAX):
     """量化：q = clip(round(x / scale) + zp, qmin, qmax)，返回 int8。
 
     最后的 clip 就是饱和（saturation）：校准范围外的值被夹到边界档，
-    而不是任由 astype(int8) 溢出回绕（127 + 1 会变成 -128，见实验 2）。
+    而不是任由 astype(int8) 溢出回绕（127 + 1 会变成 -128，见 T05）。
     """
     q = round_half_away(np.asarray(x, dtype=np.float64) / scale) + zp
     return np.clip(q, qmin, qmax).astype(np.int8)
@@ -110,7 +110,8 @@ def run_unit_tests():
     assert dequantize(quantize(0.0, s, zp), s, zp) == 0.0
     print(f"  T02 PASS  ensure_zero：x=0 反量化误差恰为 0")
 
-    # T3 舍入误差上界：范围内值 |x_hat - x| <= scale（半格舍入 + zp 取整半格）
+    # T3 舍入误差上界：范围内值实测顶在 scale/2（就近舍入；zp 是整数、加在
+    # 舍入之后，反量化时原样减掉、严格相消，不添半格），断言取宽松的 scale
     rng = np.random.default_rng(81)
     xr = rng.uniform(0.0, 3.5, 10000)
     err = np.abs(dequantize(quantize(xr, s, zp), s, zp) - xr)
@@ -146,7 +147,8 @@ def run_unit_tests():
         assert QMIN <= z <= QMAX, (lo, hi, z)
     print(f"  T08 PASS  zp 合法：5 组边界范围（含全正/全负）的 zp 都在 [{QMIN},{QMAX}]")
 
-    # T9 不含 0 的范围 + ensure_zero=False：zp 被 clamp，max 端丢一格
+    # T9 不含 0 的范围 + ensure_zero=False：zp 被 clamp，量化窗口整体下移
+    # |round(xmin/scale)| 档，max 端丢这么多格（本例约 7 格，0.1 ≈ 7.08*scale）
     s9, zp9 = compute_qparams(0.1, 3.7, ensure_zero=False)
     assert zp9 == QMIN                                  # -135 被 clamp 回 -128
     x9 = dequantize(quantize(3.7, s9, zp9), s9, zp9)
@@ -286,8 +288,12 @@ def exp5_int8_matmul():
     Qar, sar, _ = quantize_tensor(Ar, symmetric=True)
     Qbr, sbr, _ = quantize_tensor(Br, symmetric=True)
     Cr = sar * sbr * (Qar.astype(np.int32) @ Qbr.astype(np.int32))
-    print(f"  随机 64x64 对照：rel_F = {rel_frobenius(Cr, gr):.4f}"
-          f"（Day 80 实测 fp16 入·fp32 累对 FP64 golden 约 1e-4~1e-3 量级）")
+    # 同一组数据上的 fp16 入·fp32 累（Day 80 的配方）：fp16 值进 fp32 桶，
+    # 11 位×11 位乘积在 24 位尾数里精确，误差全来自输入那一刀
+    Cf = (Ar.astype(np.float16).astype(np.float32)
+          @ Br.astype(np.float16).astype(np.float32))
+    print(f"  随机 64x64 对照：INT8 rel_F = {rel_frobenius(Cr, gr):.4f}，"
+          f"fp16 入·fp32 累对 FP64 golden rel_F = {rel_frobenius(Cf, gr):.2e}")
 
     print("\n  -- 累加器位宽：为什么必须是 INT32 --")
     demo_a = np.array([[127, 127]], dtype=np.int8)
@@ -295,8 +301,9 @@ def exp5_int8_matmul():
     print(f"  [[127,127]] @ [[127],[127]]：真值 = 127*127*2 = {127*127*2}")
     print(f"    int8 累加（numpy int8@int8 实测）  = {int((demo_a @ demo_b)[0][0])}  <- 溢出回绕，灾难")
     print(f"    int32 累加（显式 cast 后实测）      = {int((demo_a.astype(np.int32) @ demo_b.astype(np.int32))[0][0])}")
+    k32 = (2**31 - 1) // (127 * 127) + 1    # 首个溢出的全满项数；k32-1 项仍不溢出
     print(f"  容量账：单项最大 127*127 = {127*127}；int16 累加在 K=3 就可能溢出，"
-          f"int32 要 K={2**31 // (127*127)} 全满项才溢出")
+          f"int32 到 K={k32} 个全满项才溢出（{k32 - 1} 是仍不溢出的最大项数）")
 
     print("\n  -- 字节账（nbytes 实测，512x512 矩阵） --")
     big = np.zeros((512, 512))

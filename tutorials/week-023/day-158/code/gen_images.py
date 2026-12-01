@@ -46,7 +46,7 @@ def fig1():
     layers = [
         ("L3 端到端", "输入图→执行→golden\n12/12 bitwise（D124）", "慢（秒）·总闸", RED, 300),
         ("L2 IR 文本", "D123 改写记录\n每条 pass 前后 IR", "中速·锁行为", ORANGE, 500),
-        ("L1 单元", "16 例正反集＋200 组随机\n＋48 项扩展验收", "快（µs）·定位准", GREEN, 700),
+        ("L1 单元", "16 例正反集＋200 组随机\n＋48 项扩展（含集成/验收）", "快（µs）·定位准", GREEN, 700),
     ]
     for i, (name, what, prop, color, width) in enumerate(layers):
         y = 60 + i * 110
@@ -57,7 +57,7 @@ def fig1():
         b.append(text(W/2, y + 74, prop, 9.5, fill=MUTED))
     b.append(hand_rect(60, 400, 960, 60, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 424, "金字塔的配比 ≈ 10:3:1——大量快测试打底、少量慢总闸封顶；", 11.5, bold=True))
-    b.append(text(W/2, 446, "当前项目：L1 264 例（16+200+48）｜L2 雏形（改写记录）｜L3 1 例（12/12）——底部厚顶部薄", 10.5))
+    b.append(text(W/2, 446, "当前项目：L1 216 例（16+200）＋48 项扩展（含集成与验收——部分偏上层）｜L2 雏形（改写记录）｜L3 1 例（12/12）——底部厚顶部薄", 10.5))
     save("01-pyramid.svg", "".join(b), h=470)
 
 def fig2():
@@ -106,7 +106,7 @@ def fig3():
     b = []
     b.append(text(W/2, 34, "明天 D159：性能材料整理", 16, bold=True))
     items = [
-        ("数据汇总", "基线/分布/反例的 json 汇一表\n（baseline＋cross-shape＋counterexample）", GREEN),
+        ("数据汇总", "六份 json 汇一表：基线/拆解/Roofline/优化/分布/反例\n（baseline/breakdown/roofline/optimize/cross-shape/counterexample）", GREEN),
         ("图表生成", "D148~153 的三张图归档引用\n＋加速分布的柱状图", BLUE),
         ("结论摘要", "五步闭环一句话版\n（20.9ms→8.4×→分布→反例→边界）", ORANGE),
     ]

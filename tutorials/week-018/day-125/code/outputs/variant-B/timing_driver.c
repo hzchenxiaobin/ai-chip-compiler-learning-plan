@@ -40,9 +40,5 @@ int main(void) {
        直接给 µs：total*1000 µs / N */
     printf("kernel_us_per_call %.3f\n", total * 1000.0 / N);
     printf("calls %d total_ms %.2f\n", N, total);
-    /* 正确性顺带核对（每 1000 次抽一次） */
-    int bad = 0;
-    for (int k = 0; k < 12; k++)
-        if (dc.alloc[k] != dc.alloc[k]) bad++;   /* NaN 检查——教学 golden 在 driver A 里 */
     return 0;
 }

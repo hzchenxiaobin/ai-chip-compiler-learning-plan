@@ -94,8 +94,8 @@ def fig1():
     groups = [
         ("A 无优化", "--no-fuse", "图 7 节点\nfused ✗（matmul/add/relu 分立）\n清理保留（管道前提）", RED),
         ("B 仅图优化", "默认 S1", "图 5 节点\nfused ✓（融合生效）\nLowering 不跑 -O2", ORANGE),
-        ("C 图+Tiling", "B + tile", "同 B（教学 tile=shape\n朴素循环下 tile 参数\n不影响产物——见 3.3）", BLUE),
-        ("D 完整优化", "B + LLVM -O2", "图 5 节点＋opt -O2\nfmul 1→6（k 全展开）\nphi 4→1（循环变量消失）", GREEN),
+        ("C 图+Tiling", "B + tile", "同 B（tile 配置相同且\nS2 不读 tile 字段——\n产物必然相同，见 3.3）", BLUE),
+        ("D 完整优化", "B + LLVM -O2", "图 5 节点＋opt -O2\nfmul 1→6（k 全展开）\nphi 4→1（k/j 展开只留 i）", GREEN),
     ]
     gw, gh, ggap = 240, 170, 20
     gx0 = (W - (gw*4 + ggap*3)) / 2
@@ -114,9 +114,9 @@ def fig1():
     b.append(text(W/2, 316, "产物规模对照（编译期的优化痕迹——benefit-table.json）", 14, bold=True))
     rows = [
         ("A 无优化", "7 节点", "111 行", "1", "4", "（add/relu 独立但同循环展开）"),
-        ("B 仅图优化", "5 节点", "111 行", "1", "4", "（融合不改变循环形态）"),
-        ("C 图+Tiling", "5 节点", "111 行", "1", "4", "（tile=shape 无效果）"),
-        ("D 完整优化", "5 节点", "111→177 行", "1→6", "4→1", "（-O2 展开：k=6 全展开）"),
+        ("B 仅图优化", "5 节点", "111 行", "1", "4", "（S2 共用同一条生成路径）"),
+        ("C 图+Tiling", "5 节点", "111 行", "1", "4", "（tile 未被消费）"),
+        ("D 完整优化", "5 节点", "111→177 行", "1→6", "4→1", "（-O2：k/j 全展开、只留 i）"),
     ]
     y = 336
     b.append(text(180, y, "组", 10.5, bold=True)); b.append(text(300, y, "图节点", 10.5, bold=True))
@@ -145,8 +145,8 @@ def fig1():
         b.append(hand_rect(bx, y0, bw, 28, fill=color, opacity=0.55))
         b.append(text(bx - 10, y0 + 19, name, 10.5, anchor="end"))
         b.append(text(bx + bw + 8, y0 + 19, f"{us:.3f} µs/次", 10))
-    b.append(text(W/2, y0 + 52, "性能反例：展开版更慢 60%！——教学 kernel（4×6×3）太小，", 11.5, fill=RED, bold=True))
-    b.append(text(W/2, y0 + 70, "循环开销本就低，展开的代码体积代价（i-cache 局部性）超过收益；详见 3.4 与图 3", 10.5, MUTED))
+    b.append(text(W/2, y0 + 52, "性能反例：展开版更慢约 60%~70%！——教学 kernel（4×6×3）太小，", 11.5, fill=RED, bold=True))
+    b.append(text(W/2, y0 + 70, "循环开销本就低——归因与口径要绑定（malloc 常量成本、平台差异——详见 3.4 与图 3）", 10.5, MUTED))
     save("01-overview.svg", "".join(b), h=y0 + 90)
 
 
@@ -168,7 +168,7 @@ def fig2():
         b.append(hand_rect(70, y, 440, 56, fill=color, opacity=0.25))
         b.append(text(90, y + 20, title, 11, bold=True, anchor="start"))
         for j, line in enumerate(body.split("\n")):
-            b.append(text(90, y + 36 + j*14, line, 9))
+            b.append(text(90, y + 36 + j*14, line, 9, anchor="start"))
         y += 64
     b.append(text(290, y + 12, "对照组的合法性前提：每组都必须跑通（D124 的", 10, MUTED))
     b.append(text(290, y + 28, "-O0 教训——「关到跑不了」的对照组没有数据）", 10, MUTED))
@@ -179,7 +179,7 @@ def fig2():
     decls = [
         ("图节点数", "S1 终图的节点计数（census 口径）"),
         (".ll 行数/fmul/phi", "stage-5.ll 的文本统计（LLVM IR）"),
-        ("kernel µs/次", "同进程 20000 次调用的均值×时钟\n（CLOCK_MONOTONIC；非 wall-clock）"),
+        ("kernel µs/次", "同进程 20000 次均值、CLOCK_MONOTONIC\n（计时二进制＝单次 clang -O2 同编 .ll＋驱动）"),
         ("正确性", "12/12 bitwise（k 序 golden——D124 口径）"),
     ]
     y = 108
@@ -196,26 +196,25 @@ def fig2():
     left = [
         "事实：O2（fmul 1→6 全展开）= 0.032 µs",
         "      O0（循环版）       = 0.019 µs",
-        "      展开版慢 60%，三轮复测稳定",
+        "      展开版慢约 60%~70%，三轮复测稳定",
         "",
-        "原因 ①：kernel 太小（72 MAC）",
-        "  循环控制开销 ~10 条指令/圈，占比本就低",
-        "  展开省下的 < 代码体积增加的 i-cache 代价",
-        "",
-        "原因 ②：fmul 链串行依赖（acc 链）",
-        "  展开不创造 ILP；向量化需要无依赖的相邻乘法",
+        "归因（诚实版——一条已被证伪）：",
+        "  kernel 太小（72 MAC）循环开销占比低——",
+        "  只是候选解释（malloc(48) 常量成本未剥离）",
+        "  「展开不创造 ILP」不成立：k 展开后的独立",
+        "  乘法被 SLP 向量化（6 条 fmul <4 x float>）",
     ]
     right = [
-        "证据：汇编 129 行（循环）→ 169 行（展开）",
-        "      代码膨胀 +31%",
+        "证据：.ll 111 行（循环）→ 177 行（展开）",
+        "      代码膨胀 +59%（汇编只留档 O0 版 129 行）",
         "",
-        "教学边界（诚实声明）：",
-        "  这不是「-O2 无用」——是「小 kernel 上展开的",
-        "  代价 > 收益」。真实规模（256³）下循环开销",
-        "  占比高且可向量化，方向相反。",
+        "边界（平台/口径绑定）：",
+        "  另一台 aarch64＋LLVM 18＋llc 分编口径复测：",
+        "  方向相反（O2 快约 30%）——反例不是普适规律",
         "",
-        "判据永远「量出来的相对差」，",
-        "不是「级别越高越好」——D96/D153 的主题。",
+        "判据：「同一机器＋同一工具链＋同一编译口径",
+        "量出来的相对差」，不是「级别越高越好」",
+        "——D96/D153 的主题。",
     ]
     for j, line in enumerate(left):
         b.append(text(90, 374 + j*18, line, 10, anchor="start"))
@@ -236,15 +235,15 @@ def fig3():
 
     # 收益表
     b.append(text(W/2, 62, "阶段收益表（benefit-table.json 的可视化）", 13.5, bold=True))
-    cols = ["组", "开关配置", "图节点", ".ll 行", "fmul", "phi", "kernel µs"]
+    cols = ["组", "开关配置", "图节点", ".ll 行", "fmul", "phi"]
     data = [
-        ("A", "--no-fuse", "7", "111", "1", "4", "0.019"),
-        ("B", "融合开", "5", "111", "1", "4", "0.020"),
-        ("C", "B+tile", "5", "111", "1", "4", "0.018"),
-        ("D", "B+O2", "5", "111→177", "1→6", "4→1", "0.032*"),
+        ("A", "--no-fuse", "7", "111", "1", "4"),
+        ("B", "融合开", "5", "111", "1", "4"),
+        ("C", "B+tile", "5", "111", "1", "4"),
+        ("D", "B+O2", "5", "111→177", "1→6", "4→1"),
     ]
-    x0, y0 = 100, 84
-    cw = [50, 150, 90, 110, 80, 60, 100]
+    x0, y0 = 220, 84
+    cw = [50, 150, 90, 110, 80, 60]
     # 表头
     xx = x0
     for i, c in enumerate(cols):
@@ -260,14 +259,14 @@ def fig3():
             b.append(text(xx + cw[i]/2, y0 + 34 + r*36 + 21, cell, 10,
                           mono=(i >= 2), bold=(i == 0)))
             xx += cw[i] + 4
-    b.append(text(W/2, y0 + 34 + 4*36 + 22, "* D 组的 kernel µs 是 O2 展开版——比循环版慢（性能反例，见图 2）；tile=shape 下 C 组与 B 组同产物", 10, fill=MUTED))
+    b.append(text(W/2, y0 + 34 + 4*36 + 12, "注：kernel µs 不在 benefit-table.json（TP1/TP4 独立对照——TP4 的 O2 计时用 stage-5-O2.ll，是反例值）；C 与 B 的 tile 配置相同且未被消费、同产物", 10, fill=MUTED))
 
     # 中：三个结论
     b.append(text(W/2, y0 + 210, "从收益表读出的三个结论", 13.5, bold=True))
     conclusions = [
-        ("① 融合的收益在图不在循环", "A→B：图 7→5 节点（少两个中间结果），\n但 .ll 规模不变（融合不改变循环形态）——\n融合收益是「少存取中间缓冲」，教学规模\n没有 HBM 流量可省（D72 的账本）", GREEN),
-        ("② 教学规模下 tile 是空变量", "B→C：tile=shape（2,3,6 vs 4,3,6）在\n朴素循环下产物相同——tile 的收益需要\n「块级复用」才有（真实 Tiling D91~97）", BLUE),
-        ("③ -O2 的双刃剑", "C→D：fmul 1→6（编译器确实更努力了），\n但 kernel 更慢——展开的代码体积代价\n在小 kernel 上超过循环开销节省", RED),
+        ("① 融合的收益在图不在循环", "A→B：图 7→5 节点（少两个中间结果）但 .ll 不变——\n零差异是 S2 共用同一条生成路径的构造性结果；\n融合收益是「少存取中间缓冲」（HBM 流量），\n教学规模没有这笔流量可省（D72 的账本）", GREEN),
+        ("② 教学规模下 tile 是空变量", "B→C：C 的 tile 与 B 相同（都填 (2,3,6)）且 S2\n不读 tile 字段——产物相同是必然结果；\ntile 收益要「块级复用」才有（真实 Tiling D91~97）", BLUE),
+        ("③ -O2 的双刃剑（反例绑定口径）", "C→D：fmul 1→6（k/j 全展开、独立乘法被 SLP\n向量化）但 kernel 慢约 60%~70%——方向绑定\n机器＋工具链＋口径（见 3.4）；判据是同口径\n量出来的相对差", RED),
     ]
     y = y0 + 230
     for title, body, color in conclusions:

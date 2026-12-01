@@ -1,14 +1,14 @@
 # 第 155 天：整理项目架构——架构图（职责与数据流）＋十模块职责表＋三份合同
 
 > **今日目标**：完成本教程后，你能做到——
-> 1. 画出 **minic 总架构图**（六层数据流一条主链：mini 图 IR（.graph·11 节点）→S1 图优化（五道闸→5 节点 fused）→S2 循环生成（scf.for＋memref·朴素/块循环）→S4 LLVM Lowering（七 pass·胶水 0）→S5 代码生成（translate→.ll→llc→.so）→S6 验证（AOT 执行 12/12 bitwise）——**每层一格写"这层做什么＋产出什么"、箭头是数据不是调用**——读者顺着…；
+> 1. 画出 **minic 总架构图**（六层数据流一条主链：mini 图 IR（.graph·11 节点）→S1 图优化（五道闸→5 节点 fused）→S2 循环生成（scf.for＋memref·朴素/块循环）→S4 LLVM Lowering（八组 pass·胶水 0）→S5 代码生成（translate→.ll→llc/clang→.so）→S6 验证（AOT 执行 12/12 bitwise）——**每层一格写"这层做什么＋产出什么"、箭头是数据不是调用**——读者顺着…；
 > 2. 配**运行时层**（调用方→BufferPool.acquire→Dispatcher.run→（命中）特化 kernel｜（miss/异常）动态兜底→结果——四级降级链的完整路径）；
-> 3. **十模块职责表**（每模块一行"它做什么＋**它最重要的一个决策**＋出处"——graph_passes（S1 五闸·顺序合同＋不动点·D121）／gen_loop_ir_full（S2 朴素·bias 融 k=0·D124）／gen_block_v2（块循环·tile 参数化·D143~46）／run_s45（S4/S5·逐条 pass·D122）／observability（四级 dump·D123）／minic.py（CLI·四份合同·D120）／specialize（(shape…；
-> 4. 点出**三份合同**（C 合同（`_mlir_ciface(out,a,b,bias)`＋56B 描述符——D115 定→D116 手写→D117 真工具三次验证）／manifest 合同（version/input/tile/stages/exit_code——机器可读回执）／诊断合同（E1xx/E2xx/E3xx/W1xx 四层全覆盖））；
+> 3. **十模块职责表**（每模块一行"它做什么＋**它最重要的一个决策**＋出处"——graph_passes（S1 五闸·顺序合同＋不动点·D121）／gen_loop_ir_full（S2 朴素·bias 融 k=0·D124）／gen_block_v2（块循环·tile 参数化·D143~46）／run_s45（S4/S5·逐条 pass·D122）／observability（四级 dump·D123）／minic.py（CLI·四份合同·D120）／specialize（特化分发·shape 查表两层·D129→(shape,tile) 扩展·D144~45）／fallback／allocator／async_model（降级链／缓冲池／异步·D130~132）；
+> 4. 点出**三份合同**（C 合同（`_mlir_ciface` sret ABI——D115 定→D116 手写→D117 真工具三次验证；bias 第四参 (out,a,b,bias) 是 D122 扩展、D124 验证——描述符 rank2 56B／rank1（bias）40B）／manifest 合同（version/input/tile/stages/exit_code——机器可读回执）／诊断合同（E1xx/E2xx/E3xx/W1xx 四层全覆盖））；
 > 5. **架构图的表达原则**（**职责与数据流——不是文件名堆叠**；合同是架构的宪法——22 周里模块改了无数次、三份合同从未破坏——"合同先行"（D120 第一课）的回报：**接口稳定让内部演化无牵连**）。
 > **预计时间**：学习 25 分钟＋实践 30 分钟
 > **前置准备**：22 周的全部代码（今天整理的对象）、D119 的七层对账（架构图的 Lowering 部分蓝本）、D127 的职责审计（运行时层的蓝本）。工具：python3。本文环境：Python 3.9.6，macOS arm64，2026-11-15。
-> **今日产出**：`code/arch_doc.py`（架构文档生成器＋自检）、`code/outputs/architecture.txt`（**主产出：架构文档**——数据流＋职责表＋合同）＋本文 3 张手绘图。
+> **今日产出**：`code/arch_doc.py`（架构文档生成器＋自检）、`code/outputs/architecture.txt`（**主产出：架构文档**——数据流＋职责表＋合同）＋本文 4 张手绘图。
 
 ## 1. 今天解决什么问题？
 
@@ -22,11 +22,13 @@
 
 **图 1**：看**六层主链＋运行时层＋金框**——六格数据流（图 IR→S1→S2→S4→S5→S6，每格标注做什么＋产出什么）；运行时层（BufferPool→Dispatcher→特化/兜底）；金框：**架构图的表达原则——职责与数据流不是文件名堆叠**（读者顺着箭头能讲出数据的完整旅程）。
 
+编号对照：minic 的管道编号是 S0~S6——S0 读入并入"图 IR"层、S3 Tiling 并入"S2 循环生成"（tile 记在 stage-2 的循环步长里），所以六层里找不到 S0/S3 两个编号、stage 文件也从 stage-1/2/4/5 起跳。
+
 ## 3. 核心概念
 
-![三份合同：架构的接口层](images/03-contracts.svg)
+![三份合同：架构的接口层](images/02-contracts.svg)
 
-**图 3**：看**三卡＋金框**——C 合同（`_mlir_ciface(out,a,b,bias)`＋56B 描述符——D115 定→D116 手写→D117 真工具三次验证·绿）；manifest 合同（version/input/tile/stages/exit_code——机器可读回执·D120 定→D125 消费·蓝）；诊断合同（E1xx 用法/E2xx 编译/E3xx 运行时＋W1xx 警告——四层全覆盖·D120→D122→D130·橙）；金框：**合同是架构的宪法**——模块可以重写、合同不能轻易动——22 周里模块改了无数次、三份合同从未破坏——**"合同先行"（D120 第一课）的回报：接口稳定让内部演化无牵连**。
+**图 2**：看**三卡＋金框**——C 合同（`_mlir_ciface` sret ABI——D115 定→D116 手写→D117 真工具三次验证；bias 第四参是 D122 扩展、D124 验证；描述符 rank2 56B／rank1（bias）40B·绿）；manifest 合同（version/input/tile/stages/exit_code——机器可读回执·D120 定→D125 消费·蓝）；诊断合同（E1xx 用法/E2xx 编译/E3xx 运行时＋W1xx 警告——四层全覆盖·D120→D122→D130·橙）；金框：**合同是架构的宪法**——模块可以重写、合同不能轻易动——22 周里模块改了无数次、三份合同从未破坏——**"合同先行"（D120 第一课）的回报：接口稳定让内部演化无牵连**。
 
 ### 3.1 架构图：职责与数据流
 
@@ -40,13 +42,17 @@
 
 ### 3.2 合同是架构的宪法
 
-**一句话**：模块可以重写（朴素→块循环/单层→分发/裸 malloc→池），**合同不能轻易动**（C 合同/manifest/诊断——22 周零破坏）——接口稳定让内部演化无牵连——这是 D120"合同先行"的回报。
+**一句话**：模块可以重写（朴素→块循环/单层→分发/裸 malloc→池），**合同不能轻易动**（C 合同/manifest/诊断——22 周零破坏）——接口稳定让内部演化无牵连——这是 D120"合同先行"的回报。口径要说准：D122 给 C 合同加 bias 第四参是**扩展不是破坏**——sret＋描述符的 ABI 模式原样保留（D124 重验四参形态），"零破坏"说的是接口模式从未被推翻。
 
 ## 4. 图解核心机制
 
-![十模块职责表](images/02-modules.svg)
+![十模块职责表](images/03-modules.svg)
 
-**图 2**：看**十张模块卡＋金框**——每卡三行（模块名＋职责／关键决策＋出处）；金框：职责表的读法——**"关键决策"是模块存在的理由**（删掉它系统少了什么、一行说清）。
+**图 3**：看**十张模块卡＋金框**——每卡三行（模块名＋职责／关键决策＋出处）；金框：职责表的读法——**"关键决策"是模块存在的理由**（删掉它系统少了什么、一行说清）。
+
+![运行时层：四级降级链——一次调用的完整路径](images/04-runtime-fallback.svg)
+
+**图 4**：看**一条主链＋四个分支**——调用方（driver/ctypes）→BufferPool.acquire（D131 输出缓冲区）→RuntimeWithFallback 四级降级链（D130，包住 Dispatcher 两层分发·D129）：①shape 校验非法→E301 fail-fast 拒收（非法输入不进 kernel）；②查特化表——命中走特化 kernel（O2 展开）、miss 直接走动态兜底；③特化执行异常→E302 记录＋动态重试（W301 性能降级警告）；④动态版也失败→E303 结构化上抛——其余路径汇到"结果"。这是图 1 里运行时层那一行的展开（验收第 1 条"运行时层（分发/兜底/池）"的对照图）。
 
 ## 5. 动手实践
 
@@ -54,7 +60,7 @@
 
 ```text
 tutorials/week-023/day-155/
-├── README.md / images/（3 图）
+├── README.md / images/（4 图）
 └── code/
     ├── arch_doc.py / run_all.sh
     └── outputs/architecture.txt（主产出）
@@ -90,3 +96,6 @@ tutorials/week-023/day-155/
 今天的闭环：**架构图**——六层数据流（图 IR→S1→S2→S4→S5→S6，每格职责＋产出）＋运行时层（池→分发→特化/兜底）；**职责表**——十模块各配"关键决策"（存在的理由）＋出处；**合同**——C/manifest/诊断三份是架构的宪法（22 周模块无数改、合同零破坏——合同先行的回报）；**原则**——职责与数据流不是文件名堆叠。明天 D156 整理关键 Pass：为 Shape 推导、融合、Layout 优化、Tiling 各写一份简要说明＋**优化前后 IR 示例**——Pass 文档的五要素（输入/输出/合法性/收益/限制）。
 
 > **第 23 周积分卡**：**D155 架构（4/4）** → D156 Pass 文档 → D157 Lowering 文档 → D158 测试文档 → D159 性能材料 → D160 干净复现 → D161 复盘。
+
+<!-- tutorial-review: v1 -->
+<!-- technical-review-applied: v1 -->

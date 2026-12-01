@@ -1,7 +1,7 @@
 {
   "version": "minic 0.1.0 (day-120: CLI skeleton)",
-  "input": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-120/code/gemm.mlir",
-  "output_dir": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-120/code/outputs/case-ok",
+  "input": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-120/code/gemm.mlir",
+  "output_dir": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-120/code/outputs/case-ok",
   "opt_level": 2,
   "tile": [
     32,
@@ -14,7 +14,7 @@
   "stages": [
     {
       "id": "S0",
-      "note": "读入 gemm.mlir：38 行、约 30 条 op"
+      "note": "读入 gemm.mlir：38 行、非注释 30 行"
     },
     {
       "id": "S3",

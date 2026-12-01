@@ -95,8 +95,8 @@ def fig1():
     # ---- 上排：编译主线 ----
     b.append(text(70, 72, "编译主线", 13, INK, "start", True))
     steps = [("图优化·融合", "D48~56"), ("循环 Lowering", "D85~89"),
-             ("Tiling", "D92~96"), ("资源过滤", "D104"),
-             ("代码生成", "D111"), ("搜索·调优", "D106+")]
+             ("Tiling 等", "D94~96"), ("资源过滤", "D104"),
+             ("代码生成·验收", "D111"), ("搜索·调优", "D106+")]
     for i, (nm, day) in enumerate(steps):
         x = 150 + i * 138
         hot = day == "D104"
@@ -175,7 +175,7 @@ def fig1():
     b.append(text(815, 468, "128³ fp32·double  328,192 B", 10.5, INK))
     b.append(text(815, 486, "超 66,048 B（25.2%）", 10, RED))
     b.append(text(815, 508, "256³ fp32·single  787,456 B", 10.5, INK))
-    b.append(text(815, 526, "超 525,312 B（300%）", 10, RED))
+    b.append(text(815, 526, "超 525,312 B（200.4%）", 10, RED))
     b.append(text(815, 552, "诊断+出路，不再走到代码生成", 10, MUTED))
     b.append(text(815, 572, "fail-closed：拒绝即终点", 10, MUTED))
 
@@ -243,7 +243,7 @@ def fig2():
         b.append(text(712, y, k, 10, MUTED, "start"))
         b.append(text(926, y, v, 10, INK, "end", True))
     b.append(hand_line(712, 244, 926, 245, MUTED, 1.2, "4 4"))
-    b.append(text(819, 266, "出路（每条重新过同一道闸门）", 10.5, INK, "middle", True))
+    b.append(text(819, 266, "出路（每条重新过磅：空间估算＋预算判定）", 10.5, INK, "middle", True))
     for i, (lab, val, axis, note) in enumerate([
             ("a) 退单缓冲", "197,120 B ✓", "时间", "丢 D103 的重叠"),
             ("b) 缩 tile 64³", "82,176 B ✓", "空间", "复用↓ HBM 流量↑"),
@@ -257,7 +257,7 @@ def fig2():
     b.append(hand_rect(70, 442, 420, 96, RED, 0.2, INK, 1.6))
     b.append(text(280, 468, "fail-closed：不认识的输入一律拒绝", 12.5, INK, "middle", True))
     b.append(text(280, 490, "p3 dtype=fp64 → ✗ BAD_PARAM，列出 5 个可选值", 10, INK))
-    b.append(text(280, 510, "绝不静默猜默认值继续编译（D95 消费门同款）", 10, MUTED))
+    b.append(text(280, 510, "绝不静默猜默认值继续编译（D93 消费门同款）", 10, MUTED))
     b.append(hand_rect(510, 442, 420, 96, GREEN, 0.2, INK, 1.6))
     b.append(text(720, 468, "短路可观测：便宜先行", 12.5, INK, "middle", True))
     b.append(text(720, 490, "4 个非法参数：参数校验 4 次，空间估算 0 次", 10, INK))
@@ -285,7 +285,7 @@ def fig3():
         ("128³ bf16·double", 197120, "75.2%", True, ""),
         ("128³ int8·double", 131584, "50.2%", True, ""),
         ("160×128×64 fp32·db", 229888, "87.7%", True, ""),
-        ("256³ fp32·single", 787456, "300.4%", False, "超预算 3 倍"),
+        ("256³ fp32·single", 787456, "300.4%", False, "是预算的 3 倍"),
     ]
     X0, BW = 216, 690
     scale = BW / 787456

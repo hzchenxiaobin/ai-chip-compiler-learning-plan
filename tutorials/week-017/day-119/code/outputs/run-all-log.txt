@@ -14,7 +14,12 @@ self-check: 8/8
 
 汇总：  合计：8/8
 
-[附] 跨版本 op 分布差异（LLVM 23 vs 18，census 逐行 diff）：
-  llvm.extractvalue x14 → x17（+3：LLVM 23 重建描述符多 3 次字段提取）
-  llvm.mlir.undef x3 → llvm.mlir.poison x3（LLVM 15+ 起 undef 全面让位 poison）
+[附] 跨版本 op 分布差异（LLVM 23 vs 18，census 逐行 diff；本段为人工
+  附加的 diff 摘要，非 run_all.sh 脚本输出）：
+  llvm.extractvalue x14 → x17（+3 全在 @gemm 循环体——load/store 改从
+  描述符提取 aligned 指针（%46/%52/%61 = extractvalue [1]），LLVM 18
+  冻结版的循环体直接用裸指针参数 %arg1/%arg8/%29）
+  llvm.mlir.undef x3 → llvm.mlir.poison x3（转换物化未初始化值换了 op——
+  上游 #125629，2025-02，落在 18 与 23 之间；LLVM IR 里 undef 与 poison
+  至今并存）
   其余 op 逐行相同——结构语义跨 5 个大版本一致（判据：胶水均 0、非 llvm 残账均 0）

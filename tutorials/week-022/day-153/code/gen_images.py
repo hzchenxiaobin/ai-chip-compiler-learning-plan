@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""第 153 天 3 张 SVG。种子 153。"""
+"""第 153 天 3 张 SVG（01 三候选／02 适用条件／03 CE3 解剖）。种子 153。
+
+（04-counterexample-flow.svg 为手工微调图，无生成脚本。）
+"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -42,57 +45,86 @@ def save(name, body, w=W, h=H):
 
 def fig1():
     b = []
-    b.append(text(W/2, 34, "性能反例：三个候选与一个意外发现（反例是环境函数）", 15, bold=True))
+    b.append(text(W/2, 34, "性能反例：三个候选与一个意外发现（反例是「环境＋口径」的函数）", 14.5, bold=True))
     ces = [
-        ("CE1 O2 小 shape 反例", "D125（LLVM 18）：慢 60% ✓\n本机（LLVM 23）：快 22% ✗\n→ 反例是版本函数！", ORANGE),
-        ("CE2 K 太小收益存疑", "64×160×32：1.7×\n（中位 9.4× 的 1/5）\n→ 收益存疑但不为负", BLUE),
-        ("CE3 tile 负优化", "160³ tile(64,64)：0.3×\n重复计算 ×6.25\n→ 比朴素慢 3 倍（铁证）", RED),
+        ("CE1 O2 小 shape 反例", "D125 C 驱动口径：慢 ~60% ✓\n本机 ctypes 口径：快 35%（悬置）\n→ 同版本同平台——先查口径！", ORANGE),
+        ("CE2 引用对账（候选否决）", "README 曾称：1.7× 最差\n冻结数据：17.8×（最好）\n→ 引用要对冻结产物对账", BLUE),
+        ("CE3 tile 负优化（铁证）", "160³ tile(64,64)：0.4×\n总计算量 ×3.24（每点 1~9 块）\n→ 比朴素慢 2.4 倍", RED),
     ]
     for i, (name, body, color) in enumerate(ces):
         x = 60 + i * 330
         b.append(hand_rect(x, 60, 300, 170, fill=color, opacity=0.32))
-        b.append(text(x + 150, 88, name, 12, bold=True))
+        b.append(text(x + 150, 88, name, 11.5, bold=True))
         for j, line in enumerate(body.split("\n")):
-            b.append(text(x + 150, 112 + j*22, line, 10))
+            b.append(text(x + 150, 112 + j*22, line, 9.5))
     # 意外发现
     b.append(hand_rect(60, 250, 960, 130, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 276, "今天最大的发现：反例本身是环境函数", 13.5, bold=True))
+    b.append(text(W/2, 276, "今天最大的发现：「不复现」先查口径——反例是环境＋口径的函数", 13, bold=True))
     lines = [
-        "D125 的 -O2 小 kernel 反例（LLVM 18/aarch64 Linux：慢 60%）在今天的 LLVM 23/macOS arm64 上不复现（反而快 22%）——",
-        "编译器版本的展开启发式不同——LLVM 23 对小 kernel 的展开收敛了。",
-        "教训：反例的适用条件必须带环境声明——「LLVM 18 的小 kernel 展开反例」≠「所有环境的小 kernel 反例」",
+        "D125 的 -O2 小 kernel 反例（C 驱动 kernel 级计时：慢 ~60%）与本机同版本同平台（都是 LLVM 23.1.5/macOS arm64）",
+        "——版本归因不成立；混杂在计时口径：C 驱动 0.019µs vs 本日 ctypes 1.346µs（FFI 开销约为 kernel 本体 71 倍）",
+        "——13ns 级 kernel 差异在 µs 级口径下不可见——本日结果不能证实/证伪反例（悬置）。",
+        "教训：反例的适用条件必须带「环境＋口径」声明——复测先对齐口径，否则只是换了把尺子",
     ]
     for j, line in enumerate(lines):
-        b.append(text(W/2, 302 + j*22, line, 10.5))
+        b.append(text(W/2, 302 + j*19, line, 10))
     # 底部
     b.append(hand_rect(60, 400, 960, 66, fill=PURPLE, opacity=0.25))
     b.append(text(W/2, 424, "没有反例的优化报告是广告，有反例的才是工程——", 12, bold=True))
-    b.append(text(W/2, 448, "今天再加半句：反例也要带环境戳（版本/平台）——跨环境复用反例与复用优化一样危险", 10.5))
+    b.append(text(W/2, 448, "今天再加半句：反例也要带环境＋口径戳（版本/平台/计时口径）——跨口径复用反例与复用优化一样危险", 10))
     save("01-three-ces.svg", "".join(b), h=480)
 
 def fig2():
+    b = []
+    b.append(text(W/2, 34, "适用条件文档（applicability.txt 的精华）", 16, bold=True))
+    zones = [
+        ("收益区（实测全正）", "≥32³ 的 7 个 shape 全正\nD152 冻结：2.5×~17.8×\n幅度非 K/计算量的单调函数", GREEN),
+        ("未测区（测了再定）", "4×6×3 与 32³ 之间\n极小 shape 本周未测\n→ 无数据不下结论", ORANGE),
+        ("反例区（环境＋口径绑定）", "极小 kernel（4×6×3）\nC 驱动口径慢 60%｜llc 分编快 ~30%\nctypes 口径测不出 → 带环境＋口径戳！", RED),
+    ]
+    for i, (name, body, color) in enumerate(zones):
+        x = 60 + i * 330
+        b.append(hand_rect(x, 60, 300, 160, fill=color, opacity=0.32))
+        b.append(text(x + 150, 88, name, 11.5, bold=True))
+        for j, line in enumerate(body.split("\n")):
+            b.append(text(x + 150, 112 + j*22, line, 9.5))
+    # 判据
+    b.append(hand_rect(60, 240, 960, 100, fill="#F5E9C8", opacity=0.85))
+    b.append(text(W/2, 266, "一行判据（定性）", 13, bold=True))
+    b.append(text(W/2, 290, "展开的收益 ≈ K × 每圈控制开销；展开的代价 ≈ 代码体积增量 × 取指/缓存代价", 11.5))
+    b.append(text(W/2, 316, "K 大且计算密集 → 收益胜；K 小且计算稀疏 → 代价胜——「大/小」的边界随环境与口径漂移（量了再定）", 10.5))
+    # 明天
+    b.append(hand_rect(60, 360, 960, 70, fill=BLUE, opacity=0.28))
+    b.append(text(W/2, 386, "明天 D154 第 22 周复盘：瓶颈→假设→优化→验证→范围的完整闭环报告", 12, bold=True))
+    b.append(text(W/2, 410, "本周的归因链全部走完——五步每步都有实测数据，从 21.95ms 到「什么时候不该优化」的边界文档", 10.5))
+    save("02-applicability.svg", "".join(b), h=450)
+
+def fig3():
     b = []
     b.append(text(W/2, 34, "CE3 主案例解剖：教学 tile 为什么负优化", 16, bold=True))
     b.append(hand_rect(60, 60, 460, 280, fill=RED, opacity=0.25))
     b.append(text(290, 86, "现象与机制", 13, bold=True))
     lines = [
-        "现象：160³ tile(64,64) = 93.95ms",
-        "      朴素 O0 = 25.36ms → 0.3×（慢 3 倍）",
+        "现象：160³ tile(64,64) = 70.03ms",
+        "      朴素 O0 = 29.52ms → 0.4×（慢 2.4 倍）",
         "",
         "机制：点循环从块内起点到全局边界",
-        "      每点被 (M/TM)² 个块重复计算",
-        "      tile=(64,64)：160/64≈2.5 → 6.25×",
-        "      tile=(16,16)：160/16=10 → 100×！",
+        "      每点被 1~⌈M/TM⌉² 个块重复计算",
+        "      tile=(64,64)：每点 1~9 块",
+        "      → 总计算量 3.24×",
+        "      tile=(16,16)：每点 1~100 块",
+        "      → 总计算量 30.25×（637.41ms）",
         "",
-        "代价对比：复用省的访存（~2×）",
-        "          < 重复付的计算（6.25~100×）",
+        "代价对比：复用省的访存（常数因子——",
+        "          教学版几乎未兑现）＜ 重复付的计算",
+        "          （3.24~30.25×）——代价压倒收益",
     ]
     y = 112
     for line in lines:
         if line:
             b.append(text(290, y, line, 10.5, mono=("×" in line or "ms" in line),
                           fill=RED if "×" in line and "复用" not in line else INK))
-        y += 22
+        y += 19
     b.append(hand_rect(560, 60, 460, 280, fill="#F5E9C8", opacity=0.85))
     b.append(text(790, 86, "适用条件与教训", 13, bold=True))
     lines2 = [
@@ -103,7 +135,7 @@ def fig2():
         "",
         "教学版的教训：",
         "  · D146 验收 10/10 全过——机制正确",
-        "  · D151 实测 0.3×——性能负优化",
+        "  · D151 实测 0.4×——性能负优化",
         "  · 「正确」与「快」是两个独立维度",
         "  · 性能验收（D146 ④）当时用产物差异",
         "    代替了性能对照——这个妥协的账今天结清",
@@ -112,33 +144,8 @@ def fig2():
     for line in lines2:
         if line:
             b.append(text(790, y, line, 10.5))
-        y += 22
-    save("02-ce3-anatomy.svg", "".join(b), h=370)
-
-def fig3():
-    b = []
-    b.append(text(W/2, 34, "适用条件文档（applicability.txt 的精华）", 16, bold=True))
-    zones = [
-        ("收益区（建议开）", "K ≥ 64｜计算量 ≥ 1 MFLOP\n实测：64³+ 方阵 7~14×", GREEN),
-        ("存疑区（测了再定）", "K ∈ [16, 64]\n实测：64×160×32 只 1.7×", ORANGE),
-        ("反例区（环境依赖）", "K < 16＋小计算量\nLLVM 18 慢 60%｜LLVM 23 快 22%\n→ 带环境戳！", RED),
-    ]
-    for i, (name, body, color) in enumerate(zones):
-        x = 60 + i * 330
-        b.append(hand_rect(x, 60, 300, 160, fill=color, opacity=0.32))
-        b.append(text(x + 150, 88, name, 12.5, bold=True))
-        for j, line in enumerate(body.split("\n")):
-            b.append(text(x + 150, 112 + j*22, line, 10))
-    # 判据
-    b.append(hand_rect(60, 240, 960, 100, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 266, "一行判据", 13, bold=True))
-    b.append(text(W/2, 290, "展开的收益 ≈ K × 每圈控制开销；展开的代价 ≈ 代码体积增量 × 取指/缓存代价", 11.5))
-    b.append(text(W/2, 316, "K 大且计算密集 → 收益胜；K 小且计算稀疏 → 代价胜——而「大/小」的边界本身随编译器版本漂移", 10.5))
-    # 明天
-    b.append(hand_rect(60, 360, 960, 70, fill=BLUE, opacity=0.28))
-    b.append(text(W/2, 386, "明天 D154 第 22 周复盘：瓶颈→假设→优化→验证→范围的完整闭环报告", 12, bold=True))
-    b.append(text(W/2, 410, "本周的归因链全部走完——五步每步都有实测数据，从 20.9ms 到「什么时候不该优化」的边界文档", 10.5))
-    save("03-applicability.svg", "".join(b), h=450)
+        y += 19
+    save("03-ce3-anatomy.svg", "".join(b), h=370)
 
 if __name__ == "__main__":
     fig1()

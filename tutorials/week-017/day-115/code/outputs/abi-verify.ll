@@ -1,6 +1,7 @@
 ; 第 115 天真机 ABI 验证（LLVM 22.1.0，aarch64）
-; 描述符经 ptr 传递：aarch64 C ABI 上 >16B 聚合按"间接"传（x0 = 调用方副本地址，
-; gcc 实测 getoff_c(按值) 与 getoff_p(指针) 汇编一字不差，见 abi-ground-truth.s）。
+; 描述符经 ptr 传递：aarch64 C ABI 上非 HFA 的 >16B 聚合按"间接"传（x0 = 调用方
+; 副本地址；≤4 成员的 HFA 走 FP 寄存器是例外，本结构含指针与整数、不是 HFA）。
+; gcc 实测 getoff_c(按值) 与 getoff_p(指针) 汇编一字不差，见 abi-ground-truth.s。
 target triple = "aarch64-unknown-linux-gnu"
 %desc = type { ptr, ptr, i64, [2 x i64], [2 x i64] }
 

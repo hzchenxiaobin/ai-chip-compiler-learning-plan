@@ -42,12 +42,12 @@ def save(name, body, w=W, h=H):
 
 def fig1():
     b = []
-    b.append(text(W/2, 34, "三实验结果：H1 成立 8.4×、H2 反例 0.3×、组合非正交 2.5×", 15, bold=True))
+    b.append(text(W/2, 34, "三实验结果：H1 成立 5.4×、H2 反例 0.4×、组合非正交 3.2×", 15, bold=True))
     rows = [
-        ("基线（朴素 O0）", "25.36 ms", "0.323 GF", "——", BLUE),
-        ("实验 A：O2 展开", "3.00 ms", "2.727 GF", "8.4× ✓H1 成立", GREEN),
-        ("实验 B：tile(64,64)", "93.95 ms", "0.087 GF", "0.3× ✗H2 反例", RED),
-        ("实验 C：O2＋tile", "9.96 ms", "0.823 GF", "2.5× 非正交", ORANGE),
+        ("基线（朴素 O0）", "29.52 ms", "0.278 GF", "——", BLUE),
+        ("实验 A：O2 循环优化", "5.49 ms", "1.491 GF", "5.4× ✓H1 成立", GREEN),
+        ("实验 B：tile(64,64)", "70.03 ms", "0.117 GF", "0.4× ✗H2 反例", RED),
+        ("实验 C：O2＋tile", "9.21 ms", "0.889 GF", "3.2× 非正交", ORANGE),
     ]
     y = 60
     for name, ms, gf, verdict, color in rows:
@@ -57,7 +57,7 @@ def fig1():
         b.append(text(650, y + 26, gf, 11, mono=True))
         b.append(text(860, y + 26, verdict, 11, bold=True,
                       fill="#4a7c59" if "✓" in verdict else RED))
-        b.append(text(220, y + 54, "正确性 ✓" if "基线" not in name else "D148 口径复现", 9.5, fill=MUTED))
+        b.append(text(220, y + 54, "正确性 ✓" if "基线" not in name else "当天重测（5 轮×2 次中位）", 9.5, fill=MUTED))
         y += 84
     # 底部
     b.append(hand_rect(60, y + 6, 960, 70, fill="#F5E9C8", opacity=0.85))
@@ -67,16 +67,16 @@ def fig1():
 
 def fig2():
     b = []
-    b.append(text(W/2, 34, "H2 反例的解剖：教学 tile 为什么慢 3 倍？", 16, bold=True))
+    b.append(text(W/2, 34, "H2 反例的解剖：教学 tile 为什么慢 2.4 倍？", 16, bold=True))
     # 机制
     b.append(hand_rect(60, 60, 960, 200, fill=RED, opacity=0.22))
-    b.append(text(W/2, 86, "重复计算——D145 已知的教学取舍在今天显形", 13, bold=True, fill=RED))
+    b.append(text(W/2, 86, "重复计算——D143 的教学取舍（幂等前提由 D145 修复）今天显形", 13, bold=True, fill=RED))
     lines = [
         "教学 tile（D143~D146）：点循环从块内起点到全局边界——重复块写同值（幂等正确）",
-        "代价：tile=(64,64) 下每个点被 (160/64)² ≈ 6.25 个块重复计算——计算量 ×6.25！",
-        "tile=(16,16) 更惨：(160/16)² = 100 个块重复——每点算 100 次 → 645ms（25×慢）",
-        "",
-        "复用的收益（省访存）< 重复的代价（多计算）——净效果：慢 3~25 倍",
+        "代价（覆盖不均匀）：每点被 1~⌈M/TM⌉² 个块重复计算——右下角最坏：tile=64 → 9 块、tile=16 → 100 块",
+        "总计算量：×3.24（tile 64）／×9（tile 32）／×30.25（tile 16）；实测 70.03／192.28／637.41 ms＝慢 2.4×／6.5×／21.6×",
+        "（慢化略低于计算倍数——tile 块在 cache 的局部性收益抵消一部分）",
+        "复用的收益（省访存）< 重复的代价（多计算）——净效果：慢 2.4~21.6 倍",
     ]
     y = 112
     for line in lines:
@@ -105,7 +105,7 @@ def fig3():
     # 今天 vs 明天
     b.append(hand_rect(60, 60, 460, 220, fill=GREEN, opacity=0.3))
     b.append(text(290, 88, "今天（单 shape 160³）", 12.5, bold=True))
-    lines1 = ["O2 展开：8.4× ✓", "tile：0.3× ✗", "组合：2.5×（tile 拖累）", "", "结论只对 160³ 成立"]
+    lines1 = ["O2 循环优化：5.4× ✓", "tile：0.4× ✗", "组合：3.2×（tile 拖累）", "", "结论只对 160³ 成立"]
     y = 114
     for line in lines1:
         if line:
@@ -113,8 +113,8 @@ def fig3():
         y += 22
     b.append(hand_rect(560, 60, 460, 220, fill=ORANGE, opacity=0.3))
     b.append(text(790, 88, "明天（≥6 个 shape）", 12.5, bold=True))
-    lines2 = ["O2 的 8.4× 在小 shape 还成立吗？", "（K 小时展开收益递减——D125 的 4³ 反例）",
-              "tile 的 0.3× 在哪些 shape 反转？", "（重复率 = (M/TM)² 随 M 变）", "",
+    lines2 = ["O2 的 5.4× 在小 shape 还成立吗？", "（小 kernel 上 O2 反慢——D125 的 4×6×3 反例）",
+              "tile 的 0.4× 在哪些 shape 反转？", "（每点 1~⌈M/TM⌉² 块覆盖随 M 变）", "",
               "跨 shape 表 = 优化的适用范围图"]
     y = 114
     for line in lines2:

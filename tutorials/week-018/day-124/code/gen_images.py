@@ -96,8 +96,8 @@ def fig1():
         ("S1", "图优化", "11→5 节点\n融合！D121", GREEN),
         ("S2", "循环生成", "点循环写全\n34 行 MLIR", BLUE),
         ("S3", "Tiling", "朴素版\n（tile 留 D125）", BLUE),
-        ("S4", "LLVM Lower", "七 pass\n胶水 0", ORANGE),
-        ("S5", "代码生成", ".ll 62 行\nllc .s", ORANGE),
+        ("S4", "LLVM Lower", "八组 pass\n胶水 0", ORANGE),
+        ("S5", "代码生成", ".ll 126 行\nllc .s", ORANGE),
         ("S6", "验证！", "AOT 执行\n12/12 bitwise", RED),
     ]
     sw_, sh_, sgap = 140, 108, 14
@@ -194,7 +194,7 @@ def fig2():
     b.append(text(825, 82, "三个语义点（对应左侧 ①②③④⑤）", 12.5, bold=True))
     points = [
         ("①② bias 融 k=0 圈",
-         "iter_args 初值 = %bj（bias[j]）——k=0 圈从 bias\n开始累加，等价于「先加 bias 再乘加」\n出处：D85~D90 任务单的融合语义\nD121 图优化融的 fused 算子在这里兑现", ORANGE),
+         "iter_args 初值 = %bj（bias[j]）——k=0 圈从 bias\n开始累加，等价于「先加 bias 再乘加」\n初值机制出自 D85~D90 任务单（0.0→bias[j]）\n融合语义来自 D121 合同，在这里兑现", ORANGE),
         ("③ k 序累加链",
          "acc = ((bias + a0·b0) + a1·b1) + ...\n每次 addf 都是一次 IEEE 舍入——顺序即语义\ngolden 必须按同序计算（k 序参考）\nD78~D80 的浮点课：换序≠换值", BLUE),
         ("④⑤ relu 的真身",
@@ -218,21 +218,22 @@ def fig2():
 # ── 图 3：golden 口径与 -O0 的连锁反应 ──
 def fig3():
     b = []
-    b.append(text(W/2, 34, "两个深坑：golden 的浮点口径、-O0 的连锁反应", 16, bold=True))
+    b.append(text(W/2, 34, "两个深坑：golden 差值的量级诊断、-O0 的连锁反应", 16, bold=True))
 
-    # 上左：golden 口径
+    # 上左：golden 差值诊断
     b.append(hand_rect(50, 60, 480, 250, fill=BLUE, opacity=0.3))
-    b.append(text(290, 84, "坑 1：golden 的浮点口径", 13, bold=True))
-    b.append(text(290, 106, "「与 NumPy 结果比较」——计划原话，但 numpy 的 @", 10.5))
-    b.append(text(290, 124, "用分块/向量序，kernel 用 k 序——顺序不同、舍入不同。", 10.5))
-    b.append(text(290, 148, "解决：golden 按 k 序手写（bias 先进 acc，逐次", 10.5))
-    b.append(text(290, 166, "addf）——与 kernel 逐位同序，bitwise 判据才成立。", 10.5))
+    b.append(text(290, 84, "坑 1：golden 差 0.375 的量级诊断", 13, bold=True))
+    b.append(text(290, 104, "第一版 golden 算出 24.625、kernel 输出 24.25，差 0.375——", 10.5))
+    b.append(text(290, 121, "量级先行：换序差异只有 ±1~2 ULP（≈2e-6）；本例数据", 10.5))
+    b.append(text(290, 138, "全是 1/8 倍数、f32 全精确，任何求和序同值——不是序差！", 10.5))
+    b.append(text(290, 155, "数值指纹：24.625＝A@B[0,1]+bias[0]，0.375＝bias[0]−bias[1]", 10.5))
+    b.append(text(290, 172, "→ bias 索引错位；修复＝按列取 bias[j]，k 序手写仍保留（下）", 10.5))
     b.append(hand_rect(70, 184, 440, 100, fill=BG, opacity=0.9))
     b.append(text(90, 206, "acc = bias[j]                    # k=0 初值", 9.5, mono=True, anchor="start"))
     b.append(text(90, 224, "for k in range(K):", 9.5, mono=True, anchor="start"))
     b.append(text(90, 242, "    acc = float32(acc + a[i,k]*b[k,j])", 9.5, mono=True, anchor="start"))
     b.append(text(90, 260, "c[i,j] = max(acc, 0)", 9.5, mono=True, anchor="start"))
-    b.append(text(290, 298, "D78~D80 的课在 S6 落地：判据的口径就是语义", 10, fill="#4a7c59", bold=True))
+    b.append(text(290, 298, "D78~D80 的课在 S6 落地：量级诊断先于口径声明", 10, fill="#4a7c59", bold=True))
 
     # 上右：-O0 连锁
     b.append(hand_rect(550, 60, 480, 250, fill=RED, opacity=0.3))

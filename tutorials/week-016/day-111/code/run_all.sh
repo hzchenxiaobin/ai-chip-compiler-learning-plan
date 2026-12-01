@@ -6,7 +6,7 @@
 #      前端解析 → Lowering 计划 → 候选空间 → 资源闸门 → 模型预筛 → 编译/验证/实测）
 #   ③ 验收（同进程全测对照＋投毒内核＋D108 冠军一致性）
 #   ④ 自检（31 项断言）⑤ 环境记录
-# 产出：outputs/ 下 13 个文件（4 份调优报告 + acceptance + self-test + env +
+# 产出：outputs/ 下 12 个文件（4 份调优报告 + acceptance + self-test + env +
 #       calibration + tune-results.jsonl + tune-summary.json + 本日志）
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -16,7 +16,7 @@ echo "==> 3/6 口径对照：计时窗内 gc 关 vs 开"
 python3 bench.py --exp gc --outdir outputs | tee outputs/gc.txt
 
 echo ""
-echo "==> 4/6 正确性门套件：54 项逐位检查 + no-tail 内核被拒"
+echo "==> 4/6 正确性门套件：54 项精确相等检查 + no-tail 内核被拒"
 python3 bench.py --exp gate --outdir outputs | tee outputs/correctness.txt
 
 echo ""

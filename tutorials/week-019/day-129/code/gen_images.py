@@ -87,23 +87,23 @@ def fig1():
     b.append(text(250, 302, "shape 常量编进指令", 10.5))
     b.append(text(250, 322, "O2 敢展开：fmul 2 → 18（9 倍）", 11, bold=True, fill="#4a7c59"))
     b.append(text(250, 344, "phi 10 → 1（循环控制消掉）", 10.5))
-    b.append(text(250, 366, "150 行 .ll（膨胀但快）", 10, MUTED))
+    b.append(text(250, 366, "150 行 .ll（展开膨胀，指令口径）", 10, MUTED))
     b.append(text(250, 388, "产物：spec-4x6x3/libkernel.dylib", 9.5, mono=True, fill=MUTED))
     b.append(text(250, 410, "50000 B/份（代码大小记录）", 9.5, fill=MUTED))
     b.append(hand_rect(640, 254, 380, 200, fill=BLUE, opacity=0.42))
     b.append(text(830, 280, "动态层（memref<?x?x> 兜底）", 13, bold=True))
     b.append(text(830, 302, "shape 从描述符读回", 10.5))
     b.append(text(830, 322, "任何 shape 都能跑", 11, bold=True, fill=BLUE))
-    b.append(text(830, 344, "O2 保守：fmul=2、phi=10", 10.5))
-    b.append(text(830, 366, "141 行 .ll（紧凑但慢）", 10, MUTED))
-    b.append(text(830, 388, "产物：e2-dynamic/libdyn.dylib", 9.5, mono=True, fill=MUTED))
+    b.append(text(830, 344, "E1 测量（out-O2.ll）：fmul=2、phi=10", 10.5))
+    b.append(text(830, 366, "141 行 .ll（保守紧凑）", 10, MUTED))
+    b.append(text(830, 388, "部署库编译自 out.ll（未过 O2）", 9.5, mono=True, fill=MUTED))
     b.append(text(830, 410, "一份 .ll 吃任意 shape（D128）", 9.5, fill=MUTED))
     # 底部
     b.append(hand_rect(60, 480, 960, 100, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, 506, "两层分发的本质：把「优化空间」与「灵活性」解耦——", 12.5, bold=True))
-    b.append(text(W/2, 530, "热点 shape 走特化（O2 展开的收益全额兑现）、长尾 shape 走动态（正确性兜底不拒收）", 10.5))
+    b.append(text(W/2, 530, "热点 shape 走特化（O2 展开的优化空间兑现）、长尾 shape 走动态（正确性兜底不拒收）", 10.5))
     b.append(text(W/2, 552, "真实世界对应：PyTorch 2.x 的 shape 特化缓存、TVM 的 shape-generic fallback——三件套的第一件", 10.5, MUTED))
-    b.append(text(W/2, 590, "（第二件缓存＝今天的 E3 幂等；第三件回退＝明天 D130）", 10, MUTED))
+    b.append(text(W/2, 590, "（第二件缓存＝今天的 E3 幂等；第三件回退＝明天 D130；fmul 对比是指令口径、当日未计时）", 10, MUTED))
     save("01-overview.svg", "".join(b), h=610)
 
 
@@ -118,8 +118,8 @@ def fig2():
         "...Lowering...",
         "%48 = icmp slt i64 %46, 6            ← 常量比较",
         "...opt -O2 展开...",
-        "fmul × 18（K 循环展开＋部分展开）",
-        "phi × 1（循环变量消掉）",
+        "fmul × 18（j、k 全展开＝3×6；i 留循环）",
+        "phi × 1（只剩 i 的循环变量）",
         "",
         "为什么敢展开：优化器能证明",
         "「循环恰好跑 6 次」——unroll 安全",
@@ -137,8 +137,8 @@ def fig2():
         "...Lowering...",
         "%54 = icmp slt i64 %52, %30          ← SSA 比较",
         "...opt -O2 保守...",
-        "fmul × 2（只敢部分展开）",
-        "phi × 10（控制流反而变多）",
+        "fmul × 2（零展开＋内联复制成两份）",
+        "phi × 10（内联复制＋守卫插入）",
         "",
         "为什么不敢：优化器无法证明",
         "循环次数——unroll 不安全",
@@ -163,7 +163,7 @@ def fig3():
     b.append(text(W/2, 34, "三件套进度与特化的成本账", 16, bold=True))
     # 三件套
     kits = [
-        ("特化（今天）", "按 shape 编译专用 kernel\n静态签名→O2 展开\n收益：fmul 2→18", GREEN),
+        ("特化（今天）", "按 shape 编译专用 kernel\n静态签名→O2 展开\n优化空间：fmul 2→18", GREEN),
         ("缓存（E3 雏形）", "特化产物按 shape 复用\n幂等 register\n磁盘=libkernel.dylib", ORANGE),
         ("回退（明天 D130）", "miss 时走动态兜底\n错误时的降级路径\n真实系统：OOM→CPU", RED),
     ]
@@ -191,7 +191,7 @@ def fig3():
     # 底部
     b.append(hand_rect(80, y + 6, 920, 56, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, y + 30, "特化决策的判据：shape 的分布（热点集中→特化赚；shape 均匀→特化亏）", 12, bold=True))
-    b.append(text(W/2, y + 50, "真实系统的做法：按调用频率阈值触发特化（PyTorch 2.x：同 shape 出现 N 次后 compile）——D136 的观测数据是输入", 10.5))
+    b.append(text(W/2, y + 50, "真实系统：PyTorch 2.x 首次执行即编译缓存、guard 失败再重编译（非频率阈值）；热点决策靠运行期统计——hit/miss 计数是雏形", 10.5))
     save("03-example.svg", "".join(b), h=y + 80)
 
 

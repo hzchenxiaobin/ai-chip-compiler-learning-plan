@@ -1,4 +1,4 @@
-第 132 天：异步与同步模型——真机报告 2026-11-14 22:25
+第 132 天：异步与同步模型——真机报告 2026-12-01 02:16
 == E1 同步基线：调用＝执行＝返回（CPU 语义）==
   k1: 30ms ＋ k2: 30ms ＝ 总 60ms（调用方全程阻塞）
 
@@ -6,10 +6,10 @@
   launch k1：耗时 0.01ms（入队即返回——不等执行）
   launch k2：又 0.01ms（同 stream 排队）
   两个 30ms kernel 总耗时 60ms（stream 内串行——同 GPU 语义）
-  launch 开销：0.01ms vs 执行 60ms
-  → 调用方从「等 60ms」变「等 0.1ms＋自由 60ms」——异步的全部收益
+  launch 开销：0.02ms vs 执行 60ms
+  → 调用方从「等 60ms」变「等 0.02ms＋自由 60ms」——异步的全部收益
 
-  双 stream 并行：两个 30ms kernel 总 43ms（<60ms——真并行）
+  双 stream 并行：两个 30ms kernel 总 40ms（<60ms——真并行）
   → 单 stream 串行、多 stream 并行——GPU 的执行模型
 
 == E3 依赖分析：MatMul→Bias→Relu 链的同步点标注 ==
@@ -31,13 +31,13 @@
     调用方 ：最终同步（wait 最后一个 event）＋读结果
 
   E2 数据汇总：
-    同步串行 60ms ｜ 异步单 stream ~60ms（串行）｜ 异步双 stream ~43ms（并行）
-    双 stream 加速比：1.4x
+    同步串行 60ms ｜ 异步单 stream ~60ms（串行）｜ 异步双 stream ~40ms（并行）
+    双 stream 加速比：1.5x
   [PASS] E1 同步基线（60ms 阻塞）
-  [PASS] E2 launch 立即返回（0.01ms）
+  [PASS] E2 launch 立即返回（亚毫秒）
   [PASS] E2 双 stream 并行验证
   [PASS] E3 依赖与同步点分析（含 D131 伏笔）
   [PASS] 分工说明产出（计划条目）
-  [PASS] 双 stream 加速比 1.4x 实测
+  [PASS] 双 stream 加速比 1.5x 实测（1~2 范围——真并行）
 
 汇总：PASS 6 / FAIL 0

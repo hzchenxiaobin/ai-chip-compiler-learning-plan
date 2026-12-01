@@ -1,28 +1,28 @@
 module {
   llvm.func @malloc(i64) -> !llvm.ptr
   llvm.func @main_kernel(%arg0: !llvm.ptr, %arg1: !llvm.ptr, %arg2: i64, %arg3: i64, %arg4: i64, %arg5: i64, %arg6: i64, %arg7: !llvm.ptr, %arg8: !llvm.ptr, %arg9: i64, %arg10: i64, %arg11: i64, %arg12: i64, %arg13: i64, %arg14: !llvm.ptr, %arg15: !llvm.ptr, %arg16: i64, %arg17: i64, %arg18: i64) -> !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> attributes {llvm.emit_c_interface} {
-    %0 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
-    %1 = llvm.insertvalue %arg14, %0[0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %2 = llvm.insertvalue %arg15, %1[1] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %3 = llvm.insertvalue %arg16, %2[2] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %4 = llvm.insertvalue %arg17, %3[3, 0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %5 = llvm.insertvalue %arg18, %4[4, 0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %6 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
-    %7 = llvm.insertvalue %arg7, %6[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %8 = llvm.insertvalue %arg8, %7[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %9 = llvm.insertvalue %arg9, %8[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %10 = llvm.insertvalue %arg10, %9[3, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %11 = llvm.insertvalue %arg12, %10[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %12 = llvm.insertvalue %arg11, %11[3, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %13 = llvm.insertvalue %arg13, %12[4, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %14 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
-    %15 = llvm.insertvalue %arg0, %14[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %16 = llvm.insertvalue %arg1, %15[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %17 = llvm.insertvalue %arg2, %16[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %18 = llvm.insertvalue %arg3, %17[3, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %19 = llvm.insertvalue %arg5, %18[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %20 = llvm.insertvalue %arg4, %19[3, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %21 = llvm.insertvalue %arg6, %20[4, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %0 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %1 = llvm.insertvalue %arg0, %0[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %2 = llvm.insertvalue %arg1, %1[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %3 = llvm.insertvalue %arg2, %2[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %4 = llvm.insertvalue %arg3, %3[3, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %5 = llvm.insertvalue %arg5, %4[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %6 = llvm.insertvalue %arg4, %5[3, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %7 = llvm.insertvalue %arg6, %6[4, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %8 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %9 = llvm.insertvalue %arg7, %8[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %10 = llvm.insertvalue %arg8, %9[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %11 = llvm.insertvalue %arg9, %10[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %12 = llvm.insertvalue %arg10, %11[3, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %13 = llvm.insertvalue %arg12, %12[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %14 = llvm.insertvalue %arg11, %13[3, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %15 = llvm.insertvalue %arg13, %14[4, 1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
+    %16 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
+    %17 = llvm.insertvalue %arg14, %16[0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
+    %18 = llvm.insertvalue %arg15, %17[1] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
+    %19 = llvm.insertvalue %arg16, %18[2] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
+    %20 = llvm.insertvalue %arg17, %19[3, 0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
+    %21 = llvm.insertvalue %arg18, %20[4, 0] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
     %22 = llvm.mlir.constant(0.000000e+00 : f32) : f32
     %23 = llvm.mlir.constant(2 : index) : i64
     %24 = llvm.mlir.constant(6 : index) : i64
@@ -35,10 +35,10 @@ module {
     %31 = llvm.mlir.constant(1 : index) : i64
     %32 = llvm.mlir.constant(12 : index) : i64
     %33 = llvm.mlir.zero : !llvm.ptr
-    %34 = llvm.getelementptr %33[%32] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %34 = llvm.getelementptr %33[12] : (!llvm.ptr) -> !llvm.ptr, f32
     %35 = llvm.ptrtoint %34 : !llvm.ptr to i64
     %36 = llvm.call @malloc(%35) : (i64) -> !llvm.ptr
-    %37 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %37 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
     %38 = llvm.insertvalue %36, %37[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %39 = llvm.insertvalue %36, %38[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %40 = llvm.mlir.constant(0 : index) : i64
@@ -67,50 +67,46 @@ module {
     %53 = llvm.icmp "slt" %52, %25 : i64
     llvm.cond_br %53, ^bb8, ^bb12
   ^bb8:  // pred: ^bb7
-    %54 = llvm.extractvalue %5[1] : !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> 
-    %55 = llvm.getelementptr inbounds|nuw %54[%52] : (!llvm.ptr, i64) -> !llvm.ptr, f32
-    %56 = llvm.load %55 : !llvm.ptr -> f32
-    llvm.br ^bb9(%28, %56 : i64, f32)
-  ^bb9(%57: i64, %58: f32):  // 2 preds: ^bb8, ^bb10
-    %59 = llvm.icmp "slt" %57, %24 : i64
-    llvm.cond_br %59, ^bb10, ^bb11
+    %54 = llvm.getelementptr %arg15[%52] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %55 = llvm.load %54 : !llvm.ptr -> f32
+    llvm.br ^bb9(%28, %55 : i64, f32)
+  ^bb9(%56: i64, %57: f32):  // 2 preds: ^bb8, ^bb10
+    %58 = llvm.icmp "slt" %56, %24 : i64
+    llvm.cond_br %58, ^bb10, ^bb11
   ^bb10:  // pred: ^bb9
-    %60 = llvm.extractvalue %21[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %61 = llvm.mlir.constant(6 : index) : i64
-    %62 = llvm.mul %50, %61 overflow<nsw, nuw> : i64
-    %63 = llvm.add %62, %57 overflow<nsw, nuw> : i64
-    %64 = llvm.getelementptr inbounds|nuw %60[%63] : (!llvm.ptr, i64) -> !llvm.ptr, f32
-    %65 = llvm.load %64 : !llvm.ptr -> f32
-    %66 = llvm.extractvalue %13[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %67 = llvm.mlir.constant(3 : index) : i64
-    %68 = llvm.mul %57, %67 overflow<nsw, nuw> : i64
-    %69 = llvm.add %68, %52 overflow<nsw, nuw> : i64
-    %70 = llvm.getelementptr inbounds|nuw %66[%69] : (!llvm.ptr, i64) -> !llvm.ptr, f32
-    %71 = llvm.load %70 : !llvm.ptr -> f32
-    %72 = llvm.fmul %65, %71 : f32
-    %73 = llvm.fadd %58, %72 : f32
-    %74 = llvm.add %57, %27 : i64
-    llvm.br ^bb9(%74, %73 : i64, f32)
+    %59 = llvm.mlir.constant(6 : index) : i64
+    %60 = llvm.mul %50, %59  : i64
+    %61 = llvm.add %60, %56  : i64
+    %62 = llvm.getelementptr %arg1[%61] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %63 = llvm.load %62 : !llvm.ptr -> f32
+    %64 = llvm.mlir.constant(3 : index) : i64
+    %65 = llvm.mul %56, %64  : i64
+    %66 = llvm.add %65, %52  : i64
+    %67 = llvm.getelementptr %arg8[%66] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %68 = llvm.load %67 : !llvm.ptr -> f32
+    %69 = llvm.fmul %63, %68  : f32
+    %70 = llvm.fadd %57, %69  : f32
+    %71 = llvm.add %56, %27  : i64
+    llvm.br ^bb9(%71, %70 : i64, f32)
   ^bb11:  // pred: ^bb9
-    %75 = llvm.fcmp "ogt" %58, %22 : f32
-    %76 = llvm.select %75, %58, %22 : i1, f32
-    %77 = llvm.extractvalue %45[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
-    %78 = llvm.mlir.constant(3 : index) : i64
-    %79 = llvm.mul %50, %78 overflow<nsw, nuw> : i64
-    %80 = llvm.add %79, %52 overflow<nsw, nuw> : i64
-    %81 = llvm.getelementptr inbounds|nuw %77[%80] : (!llvm.ptr, i64) -> !llvm.ptr, f32
-    llvm.store %76, %81 : f32, !llvm.ptr
-    %82 = llvm.add %52, %27 : i64
-    llvm.br ^bb7(%82 : i64)
+    %72 = llvm.fcmp "ogt" %57, %22 : f32
+    %73 = llvm.select %72, %57, %22 : i1, f32
+    %74 = llvm.mlir.constant(3 : index) : i64
+    %75 = llvm.mul %50, %74  : i64
+    %76 = llvm.add %75, %52  : i64
+    %77 = llvm.getelementptr %36[%76] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    llvm.store %73, %77 : f32, !llvm.ptr
+    %78 = llvm.add %52, %27  : i64
+    llvm.br ^bb7(%78 : i64)
   ^bb12:  // pred: ^bb7
-    %83 = llvm.add %50, %27 : i64
-    llvm.br ^bb5(%83 : i64)
+    %79 = llvm.add %50, %27  : i64
+    llvm.br ^bb5(%79 : i64)
   ^bb13:  // pred: ^bb5
-    %84 = llvm.add %48, %23 : i64
-    llvm.br ^bb3(%84 : i64)
+    %80 = llvm.add %48, %23  : i64
+    llvm.br ^bb3(%80 : i64)
   ^bb14:  // pred: ^bb3
-    %85 = llvm.add %46, %23 : i64
-    llvm.br ^bb1(%85 : i64)
+    %81 = llvm.add %46, %23  : i64
+    llvm.br ^bb1(%81 : i64)
   ^bb15:  // pred: ^bb1
     llvm.return %45 : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
   }

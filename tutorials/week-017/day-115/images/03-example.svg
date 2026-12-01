@@ -34,26 +34,28 @@
 <text x="707" y="114" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  连续 4×6：24/24 点</text>
 <text x="707" y="130" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  转置 4×3（strides (1,4)）：12/12 点</text>
 <text x="707" y="146" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  mul2_out：ret=23，out=46 双出口对</text>
-<text x="707" y="162" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">gcc -O2 -S（C ABI ground truth）：</text>
-<text x="707" y="178" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  getoff_c ≡ getoff_p：ldr x0,[x0,16]</text>
-<text x="707" y="194" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  → &gt;16B 聚合'间接传'，按值＝指针</text>
-<text x="707" y="210" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  make_desc 写 [x8] → sret 返回</text>
-<text x="707" y="226" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  sizeof(struct desc)＝退出码 56</text>
-<text x="707" y="242" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">TargetData 对账：56B/align8/</text>
-<text x="707" y="258" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">偏移 0,8,16,24,40；rank1/3＝40/72B</text>
+<text x="707" y="162" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  按值传 56B Desc：x0＝libffi 副本</text>
+<text x="707" y="178" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  地址（echo 回传 ≠ 原对象地址）</text>
+<text x="707" y="194" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">gcc -O2 -S（C ABI ground truth）：</text>
+<text x="707" y="210" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  getoff_c ≡ getoff_p：ldr x0,[x0,16]</text>
+<text x="707" y="226" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  → 非 HFA &gt;16B 聚合'间接传'，按值＝指针</text>
+<text x="707" y="242" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  make_desc 写 [x8] → sret 返回</text>
+<text x="707" y="258" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  sizeof(struct desc)＝退出码 56</text>
+<text x="707" y="274" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">TargetData 对账：56B/align8/</text>
+<text x="707" y="290" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">偏移 0,8,16,24,40；rank1/3＝40/72B</text>
 <text x="50" y="348" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">探针与误用对照：故意犯的错，真机咬得住</text>
 <path d="M 44.5,363.3 Q 273.6,362.1 505.9,364.3 Q 504.5,458.8 505.5,552.6 Q 275.8,555.0 44.5,555.1 Q 45.2,459.6 44.5,363.3  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.42"/>
 <text x="57" y="383" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">④ 描述符填错（ABI 版探针，确定性错值）</text>
 <text x="57" y="400" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">P1 strides 填反（[6,1] 写成 [1,6]）：20/24 点错，max|diff|=25</text>
-<text x="57" y="416" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  ——对角线 3 点碰巧读对：巧合不等于正确（i=j 时地址恰好相同）</text>
+<text x="57" y="416" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  ——对角线 4 点碰巧读对：巧合不等于正确（i=j 时地址恰好相同）</text>
 <text x="57" y="432" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">P2 offset 错填 8：24/24 点错，max|diff|=8</text>
 <text x="57" y="448" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">  ——整体错位 8 个元素，全局读偏</text>
-<text x="57" y="464" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">两例都真机可复现；对照 D114 P1（仿真层面 2 个 NaN＋120.13）：</text>
+<text x="57" y="464" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">两例都真机可复现；对照 D114 P1（仿真层面 2 个 NaN＋120.0132）：</text>
 <text x="57" y="480" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">描述符错误在任何一层都会暴露——填表、翻译、调用一回事</text>
 <path d="M 530.6,363.0 Q 762.9,364.9 991.6,363.8 Q 991.7,456.6 989.4,552.8 Q 760.0,551.1 530.7,552.4 Q 531.5,456.5 530.6,363.0  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.42"/>
 <text x="542" y="383" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">⑤ ABI 形态误用（错位，值随环境变化）</text>
-<text x="542" y="400" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">byval 形态读到 281474053336576（一次运行的实测值，非确定）</text>
-<text x="542" y="416" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">直接聚合形态读到 281474053336512（同上）</text>
+<text x="542" y="400" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">byval 形态读到 281474176544432（冻结运行值，随环境变化）</text>
+<text x="542" y="416" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">直接聚合形态读到 281474176544368（同上）</text>
 <text x="542" y="432" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">正确形态（ptr）读到 42 —— 三种形态读同一个字段</text>
 <text x="542" y="448" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">错位值是栈上残留内容，随调用环境变化；</text>
 <text x="542" y="464" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.3" fill="#3B3B3B" text-anchor="start">但'错'本身是确定的：签名形态＝ABI 合同，双方必须一致</text>
@@ -69,5 +71,5 @@
 <text x="190" y="676" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ TP7 gcc 证据链</text>
 <text x="510" y="676" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ TP8 探针</text>
 <text x="830" y="676" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ TP9 形状对照</text>
-<text x="510" y="696" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#6b6257" text-anchor="middle">环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ gcc 9.4.0 / aarch64 Linux · 2026-11-13 冻结运行</text>
+<text x="510" y="696" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#6b6257" text-anchor="middle">环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ gcc 9.4.0 / aarch64 Linux · 2026-11-30 冻结运行</text>
 </svg>

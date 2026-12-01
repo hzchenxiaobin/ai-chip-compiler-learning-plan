@@ -12,5 +12,6 @@
 ## 限制
   只支持静态 shape；动态（?）走 D128 的描述符路径
 ## 前后 IR 示例
-  前：const shape=[3,6] → 后：M=3, K=6（S2 签名用）
+  前：reshape %x new_shape=[4,6] → 后：M=4, K=6（A 侧，S2 签名用）
+  B 侧：const shape=[6,3]（原始 [3,6] 先经闸2 折成 [6,3]）→ K=6, N=3
   出处：D122 loop_lower._infer_shape／D143 shape_of

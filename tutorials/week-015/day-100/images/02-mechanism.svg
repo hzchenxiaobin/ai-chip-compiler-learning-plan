@@ -73,8 +73,8 @@
   <text x="586" y="256" text-anchor="middle" class="lab">y · 640 B</text>
   <text x="586" y="274" text-anchor="middle" class="det">[512, 1152)</text>
 
-  <rect x="72" y="165" width="306" height="39" rx="6" fill="#7FA8D9" fill-opacity="0.55" stroke="#3B3B3B" stroke-width="2.3"/>
-  <text x="225" y="190" text-anchor="middle" class="lab" font-size="12px">x · 128 B · [1024,1152)</text>
+  <rect x="72" y="165" width="409" height="39" rx="6" fill="#7FA8D9" fill-opacity="0.55" stroke="#3B3B3B" stroke-width="2.3"/>
+  <text x="276" y="190" text-anchor="middle" class="lab" font-size="12px">x · 128 B · [1024,1152)</text>
 
   <rect x="279" y="126" width="306" height="39" rx="6" fill="#93C6A0" fill-opacity="0.6" stroke="#3B3B3B" stroke-width="2.3"/>
   <text x="432" y="151" text-anchor="middle" class="lab" font-size="12px">t2 · 128 B · [1152,1280)</text>

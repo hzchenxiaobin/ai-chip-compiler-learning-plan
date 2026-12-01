@@ -43,6 +43,11 @@ STRATEGY_LABELS = {
     "size": "H2 按尺寸降序（大块优先）",
     "last-use": "H3 按最后使用点排序（早退房优先）",
 }
+STRATEGY_SHORT = {
+    "def": "H1",
+    "size": "H2",
+    "last-use": "H3",
+}
 
 
 @dataclass
@@ -383,7 +388,7 @@ def order_sweep():
     tensors, ops = build_graph()
     print(f"-- 顺序 × 放置策略扫描（首次适应，对齐 {DEFAULT_ALIGN} B；单位 B）--")
     print(f"{'顺序':8}  {'无复用':>6}  {'峰值下界':>6}  "
-          + "  ".join(f"{s:>5}" for s in ("H1", "H2", "H3")) + "  best")
+          + "  ".join(f"{STRATEGY_SHORT[s]:>5}" for s in STRATEGY_KEYS) + "  best")
     for oname, order in ORDERS.items():
         intervals = compute_intervals(order, tensors, ops)
         dyn = [n for n, t in tensors.items() if t.kind != "param"]
@@ -404,16 +409,17 @@ def align_sweep():
     dyn = [n for n, t in tensors.items() if t.kind != "param"]
     units = make_units(dyn, tensors, intervals)
     peak = peak_live(units)
-    print("-- 对齐扫描（顺序=主干优先，best-of-3；单位 B）--")
-    print("对齐(B)    H1      H2      H3     best   峰值下界  说明")
+    print(f"-- 对齐扫描（顺序=主干优先，best-of-{len(STRATEGY_KEYS)}；单位 B）--")
+    print("对齐(B)    " + "      ".join(STRATEGY_SHORT[s] for s in STRATEGY_KEYS)
+          + "     best   峰值下界  说明")
     for a in (4, 32, 64, 128, 256):
         results, best = plan_best(units, a)
         ws = results[best][1]
         row = "  ".join(f"{results[s][1]:5}" for s in STRATEGY_KEYS)
         note = "已达下界" if ws == peak else f"+{ws - peak} B（对齐填充+碎片）"
         print(f"{a:6}  {row}  {ws:5}   {peak:5}   {note}")
-    print("\n本图 5 个张量的尺寸都是 32 B 的倍数 → 对齐 ≤ 128 B 时零代价；")
-    print("256 B 起，候选偏移被对齐上取整推高，best 从 1280 B 涨到 1408 B。")
+    print("\n本图 5 个张量的尺寸都是 128 B 的倍数（扫描的 4/32/64/128 各档均整除 128）→ 对齐 ≤ 128 B 时零代价；")
+    print("256 B 起，候选偏移被对齐上取整推高（640 不是 256 的倍数），best 从 1280 B 涨到 1408 B。")
 
 
 # ---------------------------------------------------------------- 别名演示

@@ -187,7 +187,8 @@ def exp_a() -> str:
         final[name] = _med(rec)
     wall_final = time.perf_counter() - t0
 
-    # ③ 三种政策的账（全部出自同一批决赛读数，无跨口径漂移）
+    # ③ 两种政策的账（K=1 与 top-5＋决赛，全部出自同一批决赛读数，无跨口径漂移；
+    #    缺省配置并入决赛名单参与排名，但不单独结账）
     champ = min(final, key=final.get)
     model_top1 = model_names[0]
     k1_loss = (final[model_top1] / final[champ] - 1) * 100
@@ -412,20 +413,24 @@ def _slope_walk(f, n, sizes, reps=5):
 
 
 def calibrate_wide(row_w=None, walk_wide=None, walk_narrow=None, col=None):
-    """宽 regime 的第二套单价：镜像 cm.calibrate()，只改 regime 参数。
+    """宽 regime 的第二套单价：镜像 cm.calibrate() 的探针结构。
 
-    与窄校准的三处差别（其余逐行相同）：
+    与窄校准的三处 regime 差别：
       ① 单行宽度 512（窄版 100）——j 内层行在真实宽内核里走的是这么宽的行；
       ② 走 N 维的探针（loop/j0/ju）斜率尺寸用 (128,256,512)——跨过 CPython
         小整数缓存边界 256，量进 v≥257 的整数对象分配；
       ③ 双下标探针的代表列 v2=300（窄版 3）——宽内核的列下标经常出界。
     走 K/M 维的探针仍用窄尺寸（32/64/96）：宽内核里这两维超不出窄 regime。
 
+    测量协议比窄校准轻：_slope_walk 用 n=256、reps=5（窄版 _slope_ns 是
+    n=1024、reps=7），rowC/rowB 行缓冲也从 100 变为 row_w+2——宽表每根
+    读数的噪声比窄表大，解读 j0−k0 这类近对符号时要记住这一点。
+
     四个可选参数把 regime 拧到任意点（5.4 节的剂量对照实验用它）：
     全部缺省时就是上面描述的宽 regime。
     """
     row_w = WIDE_W if row_w is None else row_w
-    walk_w = WIDE_WALK if walk_wide is None else walk_wide
+    walk_w = WALK_WIDE if walk_wide is None else walk_wide
     walk_n = WALK_NARROW if walk_narrow is None else walk_narrow
     col = 300 if col is None else col
     import random
@@ -703,7 +708,11 @@ def exp_c() -> str:
 
 
 def domain_check(M, N, K, budget_idx=256):
-    """出域闸门：负载的任何一维超出校准 regime（下标 ≤96、行宽 ≤256）就亮灯。
+    """出域闸门：任一维越过 budget_idx（默认 256 = 小整数缓存边界）就亮灯。
+
+    一行防线，只拦最远的一根边界：97~256 之间的维度已经越过窄校准的
+    斜率纪律（下标 ≤ 96）却仍会被放行为"内插"——这是有意的简化，
+    把这根线收紧到哪一档是留给读者的标定题（第 7 节选做挑战）。
 
     返回 (in_domain, note)。亮灯 ≠ 拒绝编译——亮灯的含义是：
     窄表对这些候选的预测是外推，要么重校准（换 regime 匹配的单价表），

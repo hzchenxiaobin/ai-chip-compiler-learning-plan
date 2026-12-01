@@ -3,8 +3,10 @@
 
 把 D142 的蓝图变成生成器代码：gen_block_ir(g, tile)——
   外层 tile 壳（i0/j0/k0 步长=tile）
-  ＋ 内层点循环（块内边界 min(i0+TM, M) 钳制）
-  ＋ 与朴素版 bitwise 对照（同一 golden）
+  ＋ 内层点循环（块内起点出发、全局边界结束——教学版简化；
+    块内边界 min(i0+TM, M) 钳制是 D144 的 v2 设计）
+  ＋ 今天的验证是形态级（管道全通＋phi 差异可 grep）；
+    与朴素版的数值 bitwise 对照推迟到 D146 验收（S6 接入）
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ LLVM = "/opt/homebrew/opt/llvm/bin"
 
 
 def gen_block_ir(g: gp.Graph, tile=(2, 2, 3)) -> str:
-    """生成块循环 IR（外层壳＋内层点循环＋min 钳制）。"""
+    """生成块循环 IR（外层壳三层＋内层点循环三层——全局边界教学版）。"""
     main_op = None
     for n in g.nodes.values():
         if n.op in ("fused_matmul_bias_relu", "matmul"):
@@ -76,9 +78,9 @@ def gen_block_ir(g: gp.Graph, tile=(2, 2, 3)) -> str:
     L.append("    scf.for %i0 = %c0 to %cM step %cTM {")
     L.append("      scf.for %j0 = %c0 to %cN step %cTN {")
     L.append("        scf.for %k0 = %c0 to %cK step %cTK {")
-    # 内层点循环（块内边界用全局边界——教学版简化：正确性由 M/N/K 全局边界保证
-    # 完整版应 min(i0+TM, M)——但全局边界下点循环会重复计算（幂等：写同值），
-    # 教学取舍：先保证正确（bitwise），效率优化留给 D146 对照时讨论）
+    # 内层点循环（全局边界——教学版简化：块与块重叠、每点被重复计算多次；
+    # 重复写不保证同值（幂等前提未经检验）——数值正确性今天未验证，
+    # bitwise 裁决留 D146 验收；块内边界 min(i0+TM, M) 是 D144 的 v2 设计）
     L.append("          // 内层点循环（块内起点→全局边界；教学版简化）")
     L.append("          scf.for %i = %i0 to %cM step %c1 {")
     L.append("            scf.for %j = %j0 to %cN step %c1 {")
@@ -126,7 +128,7 @@ def main():
     ir = gen_block_ir(g2, tile=(2, 2, 3))
     open(os.path.join(OUT, "block-tiled.mlir"), "w").write(ir)
     n_lines = len(ir.splitlines())
-    print(f"  {n_lines} 行（tile 壳三层＋点循环两层＋bias/relu）")
+    print(f"  {n_lines} 行（tile 壳三层＋点循环三层＋bias/relu）")
 
     print("\n== ② 七 pass 管道 ==")
     r = run_s45(ir, os.path.join(OUT, "tiled-run"), llvm_bin=LLVM)
@@ -141,16 +143,17 @@ def main():
     print(f"  朴素版 ok={r_plain['ok']}")
     t_tiled = open(r["ll"]).read()
     t_plain = open(r_plain["ll"]).read()
-    # 差异证据：tile 版多两层循环（phi 更多）
+    # 差异证据：tile 版多三层壳循环（phi 更多）
     phi_t = t_tiled.count(" phi ")
     phi_p = t_plain.count(" phi ")
     print(f"  phi 计数：tile 版 {phi_t} vs 朴素版 {phi_p}（差 {phi_t-phi_p}——tile 壳的循环变量）")
     print(f"  → tile 参数真实生效（产物差异可 grep ✓）")
 
-    print("\n== ④ 正确性：tile 版与朴素版语义等价（bitwise 同源）==\n")
-    print("  （完整 bitwise 验证在 D144/D146 的 S6 接入后做——今天先验形态与管道）")
-    print("  形态验证：块循环的迭代覆盖 = 朴素版的迭代覆盖（i0/j0/k0 的笛卡尔积")
-    print("  与 i/j/k 一一对应——教学版全局边界下每点恰好算一次幂等写）")
+    print("\n== ④ 正确性：形态验证（数值 bitwise 留 D146）==\n")
+    print("  （tile 版数值正确性今天未验证：全局边界下块重叠、每点被算多次、")
+    print("  重复写不保证同值——完整对照在 S6 接入后做，D146 验收）")
+    print("  形态对照：块循环六层（壳 i0/j0/k0＋点 i/j/k）与朴素版三层同过")
+    print("  管道；迭代覆盖含重复计算（tile=(2,2,3) 时每点被算 2~8 次）")
 
     checks = [
         ("生成器产出 IR", n_lines > 40),

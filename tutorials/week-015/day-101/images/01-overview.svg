@@ -37,7 +37,7 @@
   <path d="M 416,110 l -7,-3.5 l 1.5,7 z" class="head"/>
 
   <path class="hl" d="M 421,88 Q 518,84 610,89 Q 615,112 612,136 Q 517,141 422,137 Q 418,112 421,88 Z"/>
-  <text x="516" y="104" text-anchor="middle" class="det">D99~104</text>
+  <text x="516" y="104" text-anchor="middle" class="det">D99~105</text>
   <text x="516" y="121" text-anchor="middle" class="nd">内存与硬件映射</text>
   <text x="516" y="136" text-anchor="middle" class="det">（第 15 周，本周）</text>
 

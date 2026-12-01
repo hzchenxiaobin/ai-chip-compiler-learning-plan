@@ -16,7 +16,7 @@ echo "==> 3/4 预算扫描：预算收紧时幸存者怎么变"
 python3 search_space.py --exp sweep | tee outputs/budget-sweep.txt
 
 echo ""
-echo "==> 4/4 断言自检（53 项）"
+echo "==> 4/4 断言自检（55 项）"
 python3 search_space.py --exp self-test | tee outputs/test-all.txt
 
 {

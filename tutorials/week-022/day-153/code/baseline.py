@@ -22,7 +22,6 @@ import numpy as np
 
 import graph_passes as gp
 from loop_lower import run_s45
-from e2e import gen_loop_ir_full
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "outputs")

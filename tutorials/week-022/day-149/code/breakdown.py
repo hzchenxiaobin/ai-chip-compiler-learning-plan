@@ -4,12 +4,12 @@
 计划条目："分别测量各阶段时间，确认主要开销所在；
 产出：时间分解图和初步瓶颈判断。"
 
-把 D148 基线（160³ 朴素 kernel 20.9ms）的端到端拆成五段：
-  T_compile   编译时间（管道七 pass＋translate＋llc＋clang）
+把 D148 基线（160³ 朴素 kernel 21.95ms）的端到端拆成五段：
+  T_compile   编译时间（8 条 pass＋translate＋两次 llc＋clang 链接＋CDLL 加载）
   T_search    搜索时间（教学版无搜索——记 0 并说明）
-  T_launch    launch/调用开销（ctypes 调用＋描述符构造）
-  T_alloc     内存分配（kernel 内 malloc）
-  T_exec      kernel 执行（20.9ms 的主体）
+  T_launch    launch/调用开销（描述符构造单独计时；ctypes 调用与 T_alloc 合并测量）
+  T_alloc     内存分配（kernel 内 malloc——与调用合并测量，无独立测量）
+  T_exec      kernel 执行（D148 基线的主体——今天实测 20.6ms）
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ M, K, N = 160, 160, 160
 
 
 def time_compile() -> float:
-    """T_compile：全管道编译（七 pass＋translate＋llc＋clang）。"""
+    """T_compile：全管道编译（8 条 pass＋translate＋两次 llc＋clang 链接＋CDLL 加载）。"""
     from baseline import build_naive
     t0 = time.perf_counter()
     lib, _ = build_naive(M, K, N)
@@ -102,7 +102,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     print("== T_compile 编译时间 ==")
     t_compile = time_compile()
-    print(f"  全管道（七 pass＋translate＋llc＋clang）：{t_compile:.0f} ms")
+    print(f"  全管道（8 条 pass＋translate＋两次 llc＋clang 链接＋加载）：{t_compile:.0f} ms")
 
     print("\n== T_search 搜索时间 ==")
     print("  教学版无自动搜索（tile 是手选参数）——记 0")

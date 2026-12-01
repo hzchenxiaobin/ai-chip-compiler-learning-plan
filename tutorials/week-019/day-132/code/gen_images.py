@@ -64,14 +64,14 @@ def save(name, body, w=W, h=H):
 def fig1():
     b = []
     b.append(text(W/2, 34, "从同步到异步：调用方的时间线变化", 16, bold=True))
-    # 三种模式的时间线
+    # 三种模式的时间线（sub：0＝整条泳道，1＝上半泳道，2＝下半泳道——双 stream 两 kernel 时间重叠才分泳道）
     modes = [
-        ("同步（CPU 现状）", [("k1 执行 30ms", 0, 30, GREEN), ("k2 执行 30ms", 30, 60, GREEN)],
+        ("同步（CPU 现状）", [("k1 执行 30ms", 0, 30, GREEN, 0), ("k2 执行 30ms", 30, 60, GREEN, 0)],
          "调用方阻塞 60ms", RED),
-        ("异步单 stream", [("launch 0.01ms", 0, 1, ORANGE), ("k1 排队+执行", 1, 31, BLUE), ("k2 排队+执行", 31, 61, BLUE)],
+        ("异步单 stream", [("launch 0.01ms", 0, 1, ORANGE, 0), ("k1 排队+执行", 1, 31, BLUE, 0), ("k2 排队+执行", 31, 61, BLUE, 0)],
          "launch 0.02ms＋自由 60ms（stream 内串行）", ORANGE),
-        ("异步双 stream", [("launch×2 0.02ms", 0, 1, ORANGE), ("k1 @s0", 1, 31, BLUE), ("k2 @s1 并行", 1, 31, GREEN)],
-         "总 42ms（1.4×——真并行）", GREEN),
+        ("异步双 stream", [("launch×2 0.02ms", 0, 1, ORANGE, 1), ("k1 @s0", 1, 31, BLUE, 1), ("k2 @s1 并行", 10, 40, GREEN, 2)],
+         "总 40ms（1.5×——真并行；k2 等 GIL 交接 ~10ms 才启动）", GREEN),
     ]
     for mi, (name, bars, verdict, color) in enumerate(modes):
         y0 = 60 + mi * 170
@@ -80,11 +80,13 @@ def fig1():
         # 时间轴
         tx, tw = 200, 700
         b.append(arrow(tx, y0 + 40, tx + tw, y0 + 40, sw=1.2))
-        for label, start, end, c in bars:
+        for label, start, end, c, sub in bars:
             x = tx + start / 65 * tw
             w = max((end - start) / 65 * tw, 8)
-            b.append(hand_rect(x, y0 + 50, w, 34, fill=c, opacity=0.55))
-            b.append(text(x + w/2, y0 + 71, label, 8.5))
+            by, bh, ly = (y0 + 50, 34, y0 + 71) if sub == 0 else \
+                (y0 + 50, 16, y0 + 62) if sub == 1 else (y0 + 68, 16, y0 + 80)
+            b.append(hand_rect(x, by, w, bh, fill=c, opacity=0.55))
+            b.append(text(x + w/2, ly, label, 8.5))
         b.append(text(540, y0 + 118, verdict, 11.5, bold=True, fill=color))
     # 底部
     b.append(hand_rect(60, 580, 960, 60, fill="#F5E9C8", opacity=0.8))

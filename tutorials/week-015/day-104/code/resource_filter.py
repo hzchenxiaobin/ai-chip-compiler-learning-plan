@@ -4,14 +4,15 @@ Tiling 候选配置，并给出带拒绝码、数字与降级出路的诊断。
 
 设计要点（与 README 一致）：
   1) fail-closed：候选来自搜索空间生成器（D106），什么都可能有——
-     参数不认识/不合法 → BAD_PARAM 拒绝，绝不猜默认值（D95 消费门同款）；
+     参数不认识/不合法 → BAD_PARAM 拒绝，绝不猜默认值（D93 定义、
+     D94 落地的消费门是同款原则）；
      所以 TileCandidate 有意不在构造时校验：候选是数据，设防在判定层。
   2) 检查链有序、短路求值：便宜的参数校验在前，贵的空间估算在后；
      n_param_checks / n_space_checks 计数器把短路顺序变成可观测、可断言。
   3) 只判合法性，不排收益：排序是 D110 Cost Model 的事（D74 分离原则），
      候选生成是 D106 搜索空间的事——过滤器只回答「能不能跑」。
   4) 诊断必须带数字：拒绝码 + 空间明细 + 超出字节数 + 三条降级出路
-     （每条出路本身也要重新过同一道过滤器）。
+     （每条出路也要重新过空间估算与预算判定）。
 
 空间记账与 D101 estimator 同一套规则：五项家当（A/B/C/bias/staging）、
 ×2 只加在 DMA 流入项（A、B）、累加精度不跟输入走（acc=auto 时恒 4 B）、
@@ -29,7 +30,8 @@ from typing import Optional
 # ---------------------------------------------------------------- 基础表
 
 DTYPES = {"fp32": 4, "fp16": 2, "bf16": 2, "int8": 1, "int32": 4}
-ACC_AUTO = {"int8": "int32", "fp16": "fp32", "bf16": "fp32", "fp32": "fp32"}
+ACC_AUTO = {"int8": "int32", "fp16": "fp32", "bf16": "fp32", "fp32": "fp32",
+            "int32": "int32"}
 DTYPE_DOWN = {"fp32": "bf16", "fp16": "int8", "bf16": "int8", "int32": None}
 DEFAULT_ALIGN = 32
 DEFAULT_BUDGET = 256 * 1024
@@ -57,6 +59,8 @@ def fmt_pct(x: float) -> str:
 def parse_bytes(text: str) -> int:
     """接受 256K / 256KB / 262144 / 1M 等写法（K、M 均按 1024 进制）。"""
     t = text.strip().upper().replace("IB", "")
+    if t.endswith("B"):                       # 256KB / 262144B / 256B
+        t = t[:-1]
     if t.endswith("K"):
         return int(float(t[:-1]) * 1024)
     if t.endswith("M"):
@@ -150,7 +154,9 @@ def estimate(cand: TileCandidate, align: int = DEFAULT_ALIGN) -> Breakdown:
 
 @dataclasses.dataclass
 class Suggestion:
-    """一条降级出路：本身也是一个候选，必须重新过同一道过滤器。"""
+    """一条降级出路：本身也是一个候选，合计要重新过磅
+    （现场重算空间估算并按当前预算判定；参数合法性由
+    「在已合法候选上单字段替换」继承）。"""
 
     label: str
     axis: str          # 代价轴：时间 / 空间 / 精度
@@ -220,7 +226,7 @@ class ResourceFilter:
                        suggestions=self._fallbacks(cand))
 
     def _fallbacks(self, cand: TileCandidate) -> list:
-        """三条降级出路：每条都重新过同一道过滤器（合法性递归）。"""
+        """三条降级出路：每条都现场重算空间并按当前预算判定。"""
         alts = []
         if cand.buffering == "double":
             alts.append((dataclasses.replace(cand, buffering="single"),
@@ -272,7 +278,7 @@ def diagnose(v: Verdict, budget: int, align: int) -> str:
     lines.append(f"  预算     : {fmt_b(budget)}，对齐 {align} B")
     lines.append(f"  超出     : {fmt_b(v.overflow)}（预算的 {fmt_pct(v.overflow / budget)}）")
     if v.suggestions:
-        lines.append("  出路（每条都重新过同一道过滤器）:")
+        lines.append("  出路（每条都重新过空间估算与预算判定）:")
         for i, s in enumerate(v.suggestions):
             mark = "✓" if s.ok else "✗"
             lines.append(f"    {'abc'[i]}) {s.label:<10} → {fmt_b(s.total):>10}  {mark}"
@@ -393,8 +399,8 @@ def exp_align_sweep() -> str:
         v = f.check(odd)
         tag = "✓ 贴线放行（合计 == 预算）" if v.ok else f"✗ 拒绝，超 {fmt_b(v.overflow)}"
         lines.append(f"   对齐 {a:>3} B → {tag}")
-    lines.append(" 2 幂 tile（64³）三项天然落网格：换对齐合计纹丝不动——")
-    lines.append(" 奇数 tile 三项同时 padding，贴线时 128 B 就够翻案。")
+    lines.append(" 2 幂 tile（64³）四项天然落网格：换对齐合计纹丝不动——")
+    lines.append(" 奇数 tile 四项同时 padding，贴线时 128 B 就够翻案。")
     return "\n".join(lines)
 
 
@@ -499,7 +505,16 @@ def self_test() -> str:
     except ValueError:
         assert_true("estimate 拒绝未知 dtype（抛 ValueError）", True)
 
-    # ---- 诊断质量：出路必须带数字且重新过闸 ----
+    # ---- 认识的输入必须全链路可判：int32 不留缺口 ----
+    v_i32 = ResourceFilter().check(TileCandidate(64, 64, 64, "int32", "single"))
+    assert_true("int32 输入给出判定，不崩溃", v_i32.ok and v_i32.code == OK)
+    assert_eq("int32 64³ single 合计 49,408（输入/累加均 4 B）", v_i32.total, 49408)
+
+    # ---- 预算写法解析：docstring 承诺的口径都要真能用 ----
+    assert_eq("parse_bytes('256KB')", parse_bytes("256KB"), 262144)
+    assert_eq("parse_bytes('131072')", parse_bytes("131072"), 131072)
+
+    # ---- 诊断质量：出路必须带数字且现场重算 ----
     s = v_bad.suggestions
     assert_eq("三条出路", len(s), 3)
     assert_eq("出路合计（单缓冲/64³/bf16）", [x.total for x in s], [197120, 82176, 197120])

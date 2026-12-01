@@ -23,7 +23,7 @@
   [PASS] memref 转换的膨胀被记录（3→21，描述符展开）
   [PASS] 无操作 pass 也如实记录（'结构无变化'）
 
-[TP3] 时间线：11 个计时点进 manifest
+[TP3] 时间线：11 个计时点落盘 timeline.txt
   计时点 11 个，管道总耗时 ≈ 390 ms
   [S2] S2 循环生成: 4.6 ms
   [S4] pass canonicalize+csi: 45.7 ms
@@ -37,7 +37,7 @@
   [PASS] 「描述符何时进场」→ finalize-memref 记录 llvm.struct +9
   [PASS] 「哪条 pass 最贵」→ 时间线可查（教学量级 ~40-55ms/条）
 
-[TP5] minic 集成：--dump-ir=off/stages/passes/full
+[TP5] 四级粒度枚举可编程消费（minic 的 --dump-ir CLI 接线待后续日）
   [PASS] 四级枚举可编程消费
   [PASS] 粒度×代价矩阵入档 level-matrix.json
 

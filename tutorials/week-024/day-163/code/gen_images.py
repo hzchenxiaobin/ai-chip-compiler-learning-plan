@@ -44,7 +44,7 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "两份标答：融合收益的条件性与语义保证的三层法", 16, bold=True))
     qs = [
-        ("融合为什么不一定更快", "正例 7→5（D121）｜反例×3", "归零（D125）/不融（D83）/0.3×（D151）"),
+        ("融合为什么不一定更快", "正例 7→5（D121）｜反例×3", "归零（D125）/不融（D83）/0.4×（D151）"),
         ("如何保证 Pattern 不改语义", "三层验证＋位等价＋fuzz", "P1 探针（D116）/量化 bug（D121）/200 组（D135）"),
     ]
     for i, (q, ev, note) in enumerate(qs):
@@ -55,7 +55,7 @@ def fig1():
         b.append(text(540, y + 86, note, 10, fill=MUTED))
     b.append(hand_rect(60, 360, 960, 60, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 384, "两题的共同武器：正反例——「什么时候失效」的答案就在反例里", 11.5, bold=True))
-    b.append(text(W/2, 406, "0.3×/1.7×/归零——本仓库最硬的反例实测是面试的差异化弹药", 10.5))
+    b.append(text(W/2, 406, "0.4×/2.5×/归零——本仓库最硬的反例实测是面试的差异化弹药", 10.5))
     save("01-two-answers.svg", "".join(b), h=430)
 
 def fig2():
@@ -64,8 +64,8 @@ def fig2():
     cases = [
         ("融合收益归零", "D125", ".ll 完全不变——cache 命中使 HBM 流量收益=0", ORANGE),
         ("多使用者不融", "D83 T10", "matmul 输出被两个下游用——融了破坏语义", RED),
-        ("tile 负优化", "D151", "0.3×——重复计算 ×6.25 吃掉复用收益", RED),
-        ("O2 的 shape 依赖", "D152", "64×160×32 只 1.7×——K=32 展开空间受限", PURPLE),
+        ("tile 负优化", "D151", "0.4×——总计算量 ×3.24 吃掉复用收益", RED),
+        ("O2 的 shape 依赖", "D152", "96³ 只 2.5×、64×160×32 17.8×——收益是 shape 的函数", PURPLE),
     ]
     for i, (name, day, note, color) in enumerate(cases):
         y = 60 + i * 100
@@ -75,7 +75,7 @@ def fig2():
         b.append(text(620, y + 40, note, 11))
     b.append(hand_rect(60, 470, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 494, "面试官问「你的优化什么时候失效？」——四个反例各有机制解释", 11.5, bold=True))
-    b.append(text(W/2, 516, "答得出反例才是真懂——背概念的人给不出 0.3× 这种数字", 10.5))
+    b.append(text(W/2, 516, "答得出反例才是真懂——背概念的人给不出 0.4× 这种数字", 10.5))
     save("02-cases.svg", "".join(b), h=540)
 
 def fig3():

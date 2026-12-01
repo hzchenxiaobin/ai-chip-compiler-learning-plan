@@ -3,10 +3,10 @@
 
 风格约定：白板涂鸦感——线条用带抖动的贝塞尔手绘路径、马克笔笔触、
 3～4 种柔和强调色（橙/蓝/绿/红）＋米白背景、简单几何形状、手写感字体。
-所有数字来自 2026-11-13 12:32 最终一轮真实运行（code/outputs/）：
-calibration.txt（16 根单价）、model-table.txt / accuracy.txt（排序与误差）、
-guided-search.txt（3/3 冠军、20.0 s vs 68.6 s）、topk-sensitivity.txt
-（K=1 慢 4.8~8.1%）、drift-a-b.txt（同进程交错 A/B）、extrapolation.txt
+所有数字来自 2026-11-30 17:47 最终一轮真实运行（code/outputs/）：
+calibration.txt（16 根净单价）、model-table.txt / accuracy.txt（排序与误差）、
+guided-search.txt（3/3 冠军、20.1 s vs 68.6 s）、topk-sensitivity.txt
+（K=1 慢 5.8~8.5%）、drift-a-b.txt（同进程交错 A/B）、extrapolation.txt
 （外推口径）。固定随机种子，图可复现。
 """
 
@@ -175,8 +175,8 @@ def fig1():
     # D110 引导
     card(b, 508, 338, 420, 120, "D110 路线：Cost Model 预剪（本次真实运行）",
          ["校准 ~2 s（一次性）＋ 静态分析 2.0 ms ＋ 实测 27 次",
-          "→ 引导搜索 20.0 s，冠军与 D108 全测 3/3 同配置",
-          "外推同一空间 ≈ 15 s（校准 0.2 + 分析 0.4 + 实测 15 s）",
+          "→ 引导搜索 20.1 s，冠军与 D108 全测 3/3 同配置",
+          "外推同一空间 ≈ 17 s（校准 2 + 分析 0.4 + 实测 15 s）",
           "搜索成本从『天』压到『分钟』——提速 3.4×（小空间）"],
          GREEN, 11, 10, 0.42)
     b.append(arrow(474, 398, 506, 398, INK, 2.2))
@@ -206,9 +206,9 @@ def fig2():
     b.append(text(172, 107, "计价单位 = 源码行（Ci=C[v];Ai=A[v] 算一行）", 9.5, MUTED))
     layers = [
         ("tile 外壳", "for i0/j0/k0…：循环迭代 1×1×1", "min3 ×1 行"),
-        ("v1 行提升", "k 循环体：64 次迭代", "it_v1=64 · hs1×64"),
-        ("v2 行提升", "内层行 Ci=C[v1]; a=A[v1][v1]", "it_v2=4096 · hsm×4096"),
-        ("v3 主循环", "Ci[v1] += a*Bv[v1]（j 内层）", "it_main=262144 行"),
+        ("v1 行提升", "k 循环体：Bv = B[v1]，64 次迭代", "it_v1=64 · hs1×64"),
+        ("v2 行提升", "i 循环体：Ci=C[v2]; a=A[v2][v1]", "it_v2=4096 · hsm×4096"),
+        ("v3 主循环", "Ci[v3] += a*Bv[v3]（j 内层）", "it_main=262144 行"),
     ]
     for i, (nm, desc, cnt) in enumerate(layers):
         y = 120 + i * 56
@@ -216,36 +216,36 @@ def fig2():
         b.append(hand_rect(40, y, 264, 48, ORANGE if hot else GRAYC,
                            0.5 if hot else 0.4, INK, 1.5 if hot else 1.2))
         b.append(text(52, y + 19, nm, 10.5, INK, "start", hot))
-        b.append(text(52, y + 34, desc, 8.8, MUTED))
+        b.append(text(52, y + 34, desc, 8.8, MUTED, "start"))
         b.append(text(296, y + 27, cnt, 9.2, INK, "end", hot))
         if i < 3:
             b.append(arrow(172, y + 49, 172, y + 55, MUTED, 1.2))
-    b.append(text(172, 358, "262144 行 × 60.2 ns ≈ 15.8 ms（占预测 81%）",
+    b.append(text(172, 358, "262144 行 × 53.2 ns ≈ 13.9 ms（占预测 79%）",
                   10.2, INK, "middle", True))
     b.append(arrow(310, 240, 336, 240, INK, 2.2))
 
     # ---- 中：② 校准单价 ----
     b.append(text(500, 76, "② calibrate()：微基准量单价（ns/行）", 12.5, INK, "middle", True))
     b.append(text(500, 94, "三尺寸最小二乘斜率，中位数×7 次重复；", 9.5, MUTED))
-    b.append(text(500, 107, "镜像三纪律：局部变量 · 数据≤80KB · 下标≤96", 9.5, MUTED))
-    prices = [("j0  j 内层行", 60.2, "Ci[v] += a*Bv[v]", None),
-              ("k0  k 内层行", 61.2, "c += Ai[v]*B[v][v2]", None),
-              ("i0  i 内层行", 92.0, "双跨步最惨家族", RED),
-              ("ju  j 内层+展开", 75.6, "展开税 +15.4 ns", None),
-              ("loop 循环机器", 6.7, "FOR_ITER+STORE", None),
-              ("range3 三参建立", 181.1, "range(lo, lo+n, U)", None),
-              ("hsm 行提升·单+双", 44.5, "Ci=C[v]; a=A[v][v1]", None),
-              ("min3 外壳三连 min", 525.5, "每 tile 一行", None)]
+    b.append(text(500, 107, "镜像三纪律：不碰全局 · 指针骨架≤80KB · 下标≤96", 9.5, MUTED))
+    prices = [("j0  j 内层行", 53.2, "Ci[v] += a*Bv[v]", None),
+              ("k0  k 内层行", 54.4, "c += Ai[v]*B[v][v2]", None),
+              ("i0  i 内层行", 84.2, "双跨步最惨家族", RED),
+              ("ju  j 内层+展开", 68.5, "展开税 +15.3 ns", None),
+              ("loop 循环机器", 7.0, "FOR_ITER+STORE", None),
+              ("range3 三参建立", 181.9, "range(lo, lo+n, U)", None),
+              ("hsm 行提升·单+双", 37.1, "Ci=C[v]; a=A[v][v1]", None),
+              ("min3 外壳三连 min", 521.5, "每 tile 一行", None)]
     bar_x, bar_w = 620, 150
     for i, (nm, v, note, col) in enumerate(prices):
         y = 126 + i * 29
         b.append(text(384, y, nm, 9.6, INK, "end"))
-        w = max(6, min(1, v / 525.5) * bar_w)
+        w = max(6, min(1, v / 521.5) * bar_w)
         b.append(hand_rect(bar_x, y - 10, w, 15, col if col else BLUE, 0.55,
                            INK, 1.1))
         b.append(text(bar_x + w + 8, y, f"{v:g}", 9.6, INK, "start", v >= 90))
     b.append(hand_line(384, 352, 770, 353, BORDER, 1.5))
-    b.append(text(500, 372, "j0 与 k0 是近对：差 1.0 ns——", 10, INK, "middle", True))
+    b.append(text(500, 372, "j0 与 k0 是近对：差 1.2 ns——", 10, INK, "middle", True))
     b.append(text(500, 387, "这条近对决定 j/k 家族次序，对噪声敏感", 10, INK))
     b.append(text(500, 401, "（次序若翻转，冠军在近对内互换，仍在 top-K 里）", 9.4, MUTED))
     b.append(arrow(500, 412, 500, 436, INK, 2.2))
@@ -253,13 +253,13 @@ def fig2():
     # ---- 右/下：③ 预测与三道验证 ----
     b.append(text(500, 456, "③ predict_ms：t = Σ 行数 × 单价", 12.5, INK, "middle", True))
     card(b, 60, 468, 400, 78, "冠军 64³ kij U=1 的求和",
-         ["j0: 262144×60.2 + hsm: 4096×44.5 + loop: 266307×6.7",
+         ["j0: 262144×53.2 + hsm: 4096×37.1 + loop: 266307×7.0",
           "  + range/pre/min3…（16 项）",
-          "→ 预测 19.42 ms；D108 实测 15.81 ms（+22.8%，模型第 2 名）"],
+          "→ 预测 17.64 ms；D108 实测 15.81 ms（+11.6%，模型第 2 名）"],
          BLUE, 10.5, 9.4, 0.45)
     card(b, 520, 468, 400, 78, "流量项：只报账，不进排序（D109 纪律）",
          ["元素访问 790528 次 × 4 B ÷ C 级 2.68 GB/s = 1.18 ms",
-          "≈ 预测的 6%：内存时间比解释时间低一个数量级；",
+          "≈ 预测的 7%：内存时间比解释时间低一个数量级；",
           "它与语句成本是同一批解释器事件的不同计价——不叠加"],
          GRAYC, 10.5, 9.4, 0.45)
     # 三道验证
@@ -268,10 +268,10 @@ def fig2():
          ["settrace 真值：39 配置 × 17 项计数全部一致",
           "（静态数行 = 解释器逐行事件，口径钉死）"], GREEN, 10, 9.2, 0.4)
     card(b, 360, 598, 280, 52, None,
-         ["方向自检：i0=92.0 > k0=61.2/j0=60.2；",
-          "ju>j0；hsm>hs2>hs1——量级 10~200 ns"], GREEN, 10, 9.2, 0.4)
+         ["方向自检：i0=84.2 > k0=54.4/j0=53.2；",
+          "ju>j0；hsm>hs2>hs1——量级 10~100 ns"], GREEN, 10, 9.2, 0.4)
     card(b, 660, 598, 280, 52, None,
-         ["Roofline 下界 9.59 ms ≤ 预测 19.42 ms ✓",
+         ["Roofline 下界 9.59 ms ≤ 预测 17.64 ms ✓",
           "（flops ÷ 解释屋顶 P，与候选无关）"], GREEN, 10, 9.2, 0.4)
     save("02-mechanism.svg", b)
 
@@ -287,11 +287,11 @@ def fig3():
     b.append(text(240, 74, "模型排序 vs D108 实测（24 个候选的前 5 名）",
                   12, INK, "middle", True))
     b.append(text(240, 91, "预测与实测同向吗？近对处谁对谁错？", 9.6, MUTED))
-    rows = [("1", "ikj U=1", "19.34", "16.99", "实测第 2", False),
-            ("2", "kij U=1", "19.42", "15.81", "实测第 1 ★冠军", True),
-            ("3", "ijk U=1", "19.73", "17.48", "实测第 3", False),
-            ("4", "jik U=1", "19.78", "17.83", "实测第 5", False),
-            ("5", "ikj U=4", "21.05", "18.82", "实测第 7", False)]
+    rows = [("1", "ikj U=1", "17.57", "16.99", "实测第 2", False),
+            ("2", "kij U=1", "17.64", "15.81", "实测第 1 ★冠军", True),
+            ("3", "ijk U=1", "17.98", "17.48", "实测第 3", False),
+            ("4", "jik U=1", "18.03", "17.83", "实测第 5", False),
+            ("5", "ikj U=4", "19.19", "18.82", "实测第 7", False)]
     b.append(text(62, 116, "模型名次", 9.5, MUTED))
     b.append(text(112, 116, "配置", 9.5, MUTED))
     b.append(text(196, 116, "预测 ms", 9.5, MUTED))
@@ -302,16 +302,16 @@ def fig3():
         y = 142 + i * 30
         if hot:
             b.append(hand_rect(54, y - 16, 368, 27, ORANGE, 0.5, INK, 1.4))
-        b.append(text(66, y, rk, 10.2, INK, hot))
+        b.append(text(66, y, rk, 10.2, INK, "middle", hot))
         b.append(text(112, y, "64³ " + cfg, 10.2, INK, "start", hot))
-        b.append(text(196, y, pred, 10.2, INK, hot))
-        b.append(text(258, y, act, 10.2, INK, hot))
+        b.append(text(196, y, pred, 10.2, INK, "middle", hot))
+        b.append(text(258, y, act, 10.2, INK, "middle", hot))
         b.append(text(330, y, tag, 9.4, INK if hot else MUTED, "start", hot))
-    b.append(text(240, 305, "Spearman ρ = 0.967（S2 0.980 / S3 0.964）", 10.6, INK,
+    b.append(text(240, 305, "Spearman ρ = 0.974（S2 0.980 / S3 0.964）", 10.6, INK,
                   "middle", True))
-    b.append(text(240, 322, "错误排序现场：预测只差 0.4% 的近对（ikj 19.34 vs kij 19.42），",
+    b.append(text(240, 322, "错误排序现场：预测只差 0.4% 的近对（ikj 17.57 vs kij 17.64），",
                   9.4, INK))
-    b.append(text(240, 336, "模型把 ikj 排第 1；实测 kij 快 7.1%——误差 +22.8% 的一行。",
+    b.append(text(240, 336, "模型把 ikj 排第 1；实测 kij 快 7.5%——误差 +11.6% 的一行。",
                   9.4, INK))
     b.append(text(240, 352, "教训：模型擅长砍数量（ρ 高），不擅长在近对里定名次。",
                   9.6, MUTED))
@@ -324,8 +324,8 @@ def fig3():
     b.append(text(780, 122, "vs 真冠军", 9.5, MUTED, "start"))
     b.append(text(868, 122, "判定", 9.5, MUTED, "start"))
     b.append(hand_line(552, 128, 900, 129, BORDER, 1.4))
-    krows = [("K=1", "ikj U=1", "+4.8% ~ +8.1%", "✗ 漏掉（模型误差的代价）", RED),
-             ("K=2", "kij U=1", "−1.8% ~ −1.9%", "✓ 真冠军（3/3 shape）", GREEN),
+    krows = [("K=1", "ikj U=1", "+5.8% ~ +8.5%", "✗ 漏掉（模型误差的代价）", RED),
+             ("K=2", "kij U=1", "−2.0% ~ +0.2%", "✓ 真冠军（3/3 shape）", GREEN),
              ("K=3~5", "kij U=1", "同上", "✓ 真冠军", GREEN)]
     for i, (k, cfg, delta, verdict, col) in enumerate(krows):
         y = 150 + i * 34
@@ -334,31 +334,31 @@ def fig3():
         b.append(text(640, y, cfg, 10, INK, "start"))
         b.append(text(790, y, delta, 9.4, INK, "middle"))
         b.append(text(868, y, verdict, 8.8, INK, "start"))
-    b.append(text(724, 272, "K=1 会锁死模型的第 1 名——慢 4.8~8.1%；", 9.8, INK))
+    b.append(text(724, 272, "K=1 会锁死模型的第 1 名——慢 5.8~8.5%；", 9.8, INK))
     b.append(text(724, 287, "K=2 起真冠军进名额，交给同进程实测定名次。", 9.8, INK))
     b.append(text(724, 304, "recall@K 才是模型的 KPI，不是 precision@1。", 10, INK, "middle", True))
 
     # ---- 右中：搜索时间账 ----
     b.append(text(724, 340, "搜索时间账：谁的实测次数少", 12, INK, "middle", True))
-    bw, bx = 300, 600
-    b.append(text(585, 362, "D108 全测", 9.8, INK, "end"))
+    bw, bx = 240, 560
+    b.append(text(545, 362, "D108 全测", 9.8, INK, "end"))
     b.append(hand_rect(bx, 352, bw, 22, RED, 0.5, INK, 1.3))
     b.append(text(bx + bw + 10, 367, "68.6 s（98 筛选+12 决赛）", 9.8, INK, "start"))
-    b.append(text(585, 392, "D110 引导", 9.8, INK, "end"))
-    w2 = bw * 20.0 / 68.6
+    b.append(text(545, 392, "D110 引导", 9.8, INK, "end"))
+    w2 = bw * 20.1 / 68.6
     b.append(hand_rect(bx, 382, w2, 22, GREEN, 0.6, INK, 1.3))
-    b.append(text(bx + w2 + 10, 397, "20.0 s（27 次实测）→ 提速 3.4×", 9.8, INK, "start", True))
+    b.append(text(bx + w2 + 10, 397, "20.1 s（27 次实测）→ 提速 3.4×", 9.8, INK, "start", True))
 
     # ---- 底：引导搜索 + 漂移 A/B ----
     b.append(hand_line(52, 430, 928, 431, BORDER, 2))
     card(b, 60, 442, 420, 118, "模型引导搜索（本次运行，3 shape）",
          ["冠军 3/3 与 D108 全测同配置（kij 全胜）",
-          "S1: 15.74 ms · S2: 50.95 ms · S3: 31.70 ms",
+          "S1: 15.71 ms · S2: 51.76 ms · S3: 32.17 ms",
           "实测候选 27 个 vs 全测基线 110 个槽位",
           "纪律不变：每个被实测的候选都过正确性门（3+7 / 3+21）"],
          GREEN, 10.5, 9.4, 0.42)
     card(b, 520, 442, 420, 118, "漂移 A/B 复核（同进程交错 3 回合，drift-a-b.txt）",
-         ["当下进程：kij 15.65 vs ikj 16.67 ms（kij 快 6.5%）",
+         ["当下进程：kij 15.71 vs ikj 16.67 ms（kij 快 6.2%）",
           "D108 记录：kij 15.80 vs ikj 17.07 ms（kij 快 8.0%）→ 次序未变",
           "近对预测只差 0.4%，实测会随机器状态漂移（D107: ~8.6%）",
           "冠军分歧时：以同进程 A/B 为准，不把两个进程放进一张排名表"],

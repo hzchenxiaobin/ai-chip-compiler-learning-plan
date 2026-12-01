@@ -3,7 +3,7 @@
 
 S2 循环生成：fused_matmul_bias_relu / matmul / add / relu / reshape /
            const → D117 的 gemm.mlir 风格（scf.for 三重循环＋memref）
-S3 Tiling： tile 参数 → 循环边界常量（min 钳制接住边界，D90 语义）
+S3 Tiling： tile 参数 → 循环边界常量（min 钳制接住边界，D95 语义）
 S4 Lowering：调用真实 mlir-opt 七 pass 管道（D117 同款）＋ mlir-translate
 S5 代码生成：llvm-as / llc（或直接 clang 消费 .ll）
 

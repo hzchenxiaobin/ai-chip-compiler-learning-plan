@@ -3,33 +3,33 @@
 <text x="490.0" y="34" font-size="18" fill="#3B3B3B" text-anchor="middle" font-weight="bold">第 111 天定位：集成验收——把第四阶段的零件装成一台机器</text>
 <path d="M 281.0,43.4 Q 492.0,43.8 700.8,44.2" stroke="#E8A87C" stroke-width="3" stroke-linecap="round" fill="none"/>
 <text x="52" y="68" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">第四阶段的链路（D85~D112，每站都已各自验收）</text>
-<path d="M 52.2,77.7 Q 120.6,80.3 191.2,78.8 Q 191.9,102.7 188.7,130.7 Q 118.2,131.5 51.9,131.1 Q 54.0,106.1 52.2,77.7  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="121" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">Lowering 骨架</text>
-<text x="121" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D86~90 · mini.matmul→循环</text>
-<path d="M 191.9,105.0 Q 197.3,106.0 201.0,105.0 M 188.0,108.0 L 201.0,105.0 L 188.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-<path d="M 203.1,76.7 Q 273.0,77.5 340.6,78.7 Q 340.1,107.9 338.9,132.9 Q 269.3,131.9 200.9,133.5 Q 202.9,106.9 203.1,76.7  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="271" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">Tiling＋循环变换</text>
-<text x="271" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D91~97 · 顺序/展开/尾部</text>
-<path d="M 341.6,105.6 Q 345.1,106.1 351.0,105.0 M 338.0,108.0 L 351.0,105.0 L 338.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-<path d="M 351.9,79.4 Q 419.5,79.8 490.2,79.5 Q 489.9,103.2 491.5,130.8 Q 420.5,131.2 353.4,132.8 Q 354.3,104.3 351.9,79.4  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="421" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">内存约束</text>
-<text x="421" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D98~104 · 五项记账</text>
-<path d="M 491.6,105.7 Q 496.8,106.5 501.0,105.0 M 488.0,108.0 L 501.0,105.0 L 488.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-<path d="M 502.3,78.8 Q 569.4,81.1 639.9,79.5 Q 638.2,106.8 639.7,131.1 Q 571.4,131.0 500.8,131.2 Q 499.6,103.7 502.3,78.8  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="571" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">搜索空间</text>
-<text x="571" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D106 · 值域剪枝</text>
-<path d="M 642.9,103.8 Q 648.2,104.7 651.0,105.0 M 638.0,108.0 L 651.0,105.0 L 638.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-<path d="M 650.6,77.6 Q 719.6,76.3 789.5,77.1 Q 790.2,104.2 790.4,132.2 Q 722.0,133.9 652.2,131.4 Q 650.6,104.9 650.6,77.6  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="721" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">测量纪律</text>
-<text x="721" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D107 · 3+7/3+21</text>
-<path d="M 792.1,105.3 Q 794.9,106.3 801.0,105.0 M 788.0,108.0 L 801.0,105.0 L 788.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-<path d="M 802.2,76.8 Q 873.5,75.9 941.2,76.4 Q 940.3,104.6 939.0,131.9 Q 870.0,130.5 803.4,132.6 Q 802.1,102.9 802.2,76.8  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
-<text x="871" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">全测＋模型</text>
-<text x="871" y="118" font-size="9.2" fill="#6b6257" text-anchor="middle">D108~110 · 实测/预筛</text>
-<path d="M 950.4,73.0 Q 1020.1,72.6 1091.2,74.4 Q 1090.1,103.4 1090.8,136.2 Q 1019.3,135.7 951.9,137.2 Q 951.8,103.8 950.4,73.0  Z" stroke="#3B3B3B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.75"/>
-<text x="1021" y="96" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">集成验收</text>
-<text x="1021" y="114" font-size="10" fill="#3B3B3B" text-anchor="middle">D111 今天</text>
-<text x="1021" y="128" font-size="9.2" fill="#6b6257" text-anchor="middle">一条命令收口</text>
+<path d="M 52.2,77.7 Q 112.6,80.3 175.2,78.8 Q 175.9,102.7 172.7,130.7 Q 110.2,131.5 51.9,131.1 Q 54.0,106.1 52.2,77.7  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="113" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">Lowering 骨架</text>
+<text x="113" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D86~90 · mini.matmul→循环</text>
+<path d="M 174.9,105.0 Q 177.8,106.0 179.0,105.0 M 166.0,108.0 L 179.0,105.0 L 166.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+<path d="M 181.1,76.7 Q 243.0,77.5 302.6,78.7 Q 302.1,107.9 300.9,132.9 Q 239.3,131.9 178.9,133.5 Q 180.9,106.9 181.1,76.7  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="241" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">Tiling＋循环变换</text>
+<text x="241" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D91~97 · 顺序/展开/尾部</text>
+<path d="M 302.6,105.6 Q 303.6,106.1 307.0,105.0 M 294.0,108.0 L 307.0,105.0 L 294.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+<path d="M 307.9,79.4 Q 367.5,79.8 430.2,79.5 Q 429.9,103.2 431.5,130.8 Q 368.5,131.2 309.4,132.8 Q 310.3,104.3 307.9,79.4  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="369" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">内存约束</text>
+<text x="369" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D98~104 · 五项记账</text>
+<path d="M 430.6,105.7 Q 433.3,106.5 435.0,105.0 M 422.0,108.0 L 435.0,105.0 L 422.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+<path d="M 436.3,78.8 Q 495.4,81.1 557.9,79.5 Q 556.2,106.8 557.7,131.1 Q 497.4,131.0 434.8,131.2 Q 433.6,103.7 436.3,78.8  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="497" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">搜索空间</text>
+<text x="497" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D106 · 值域剪枝</text>
+<path d="M 559.9,103.8 Q 562.7,104.7 563.0,105.0 M 550.0,108.0 L 563.0,105.0 L 550.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+<path d="M 562.6,77.6 Q 623.6,76.3 685.5,77.1 Q 686.2,104.2 686.4,132.2 Q 626.0,133.9 564.2,131.4 Q 562.6,104.9 562.6,77.6  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="625" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">测量纪律</text>
+<text x="625" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D107 · 3+7/3+21</text>
+<path d="M 687.1,105.3 Q 687.4,106.3 691.0,105.0 M 678.0,108.0 L 691.0,105.0 L 678.0,102.0" stroke="#6b6257" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+<path d="M 692.2,76.8 Q 755.5,75.9 815.2,76.4 Q 814.3,104.6 813.0,131.9 Q 752.0,130.5 693.4,132.6 Q 692.1,102.9 692.2,76.8  Z" stroke="#3B3B3B" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
+<text x="753" y="99" font-size="10.5" fill="#3B3B3B" text-anchor="middle">全测＋模型</text>
+<text x="753" y="118" font-size="8.2" fill="#6b6257" text-anchor="middle">D108~110 · 实测/预筛</text>
+<path d="M 818.4,73.0 Q 880.1,72.6 943.2,74.4 Q 942.1,103.4 942.8,136.2 Q 879.3,135.7 819.9,137.2 Q 819.8,103.8 818.4,73.0  Z" stroke="#3B3B3B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.75"/>
+<text x="881" y="96" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">集成验收</text>
+<text x="881" y="114" font-size="10" fill="#3B3B3B" text-anchor="middle">D111 今天</text>
+<text x="881" y="128" font-size="8.2" fill="#6b6257" text-anchor="middle">一条命令收口</text>
 <text x="52" y="172" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">今天的一条流水线：mini.matmul 文本进去，冠军＋报告出来</text>
 <path d="M 51.9,183.3 Q 110.2,183.1 172.8,183.2 Q 171.0,228.7 171.8,270.8 Q 111.2,272.4 52.7,271.3 Q 52.4,228.5 51.9,183.3  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#EDE7DA" fill-opacity="0.5"/>
 <text x="112.0" y="203" font-size="10" fill="#3B3B3B" text-anchor="middle" font-weight="bold">S0 前端</text>
@@ -90,7 +90,7 @@
 <path d="M 100.3,497.5 Q 492.1,494.5 880.9,494.4 Q 879.0,553.5 879.3,614.3 Q 488.6,615.3 101.4,614.5 Q 101.4,556.8 100.3,497.5  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.4"/>
 <text x="490.0" y="515" font-size="11" fill="#3B3B3B" text-anchor="middle" font-weight="bold">集成验收的判据：不是『更快』，是『每个环节都还认账』</text>
 <text x="490.0" y="534.0" font-size="10" fill="#3B3B3B" text-anchor="middle">① 前端拒收坏 shape、闸门拒收超预算 tile、门拒收坏内核——三层 fail-closed 全点火；</text>
-<text x="490.0" y="550.5" font-size="10" fill="#3B3B3B" text-anchor="middle">② 模型预筛省掉 97% 的实测（144→9 个），S4 资源闸门真剪掉 72 个超预算候选；</text>
+<text x="490.0" y="550.5" font-size="10" fill="#3B3B3B" text-anchor="middle">② 模型预筛砍掉 93.8~99.6% 的实测（每 shape 只实测 9 个），S4 资源闸门真剪掉 72 个超预算候选；</text>
 <text x="490.0" y="567.0" font-size="10" fill="#3B3B3B" text-anchor="middle">③ 同进程对照给出 recall@5 命中的硬证据；冠军名次只在同进程内宣布（D107 纪律）。</text>
 <text x="490.0" y="583.5" font-size="10" fill="#3B3B3B" text-anchor="middle">集成不改零件、只装零件——改过的零件要重新验收，这是今天最重要的工程规矩。</text>
 </svg>

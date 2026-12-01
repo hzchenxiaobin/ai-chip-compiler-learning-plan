@@ -448,16 +448,16 @@ def act3_print(cfg: TileConfig, out):
     w("-" * 78 + "\n")
     if mode == "single":
         load_t = align_up(t * t * DTYPE_IN) / DMA_BW
-        w(f"块合计 {st.end:.4f} µs = 填充 {c0.start:.4f}（②）"
-          f" + {n_k}×(搬 {2 * load_t:.4g}＋算 {comp:.4g}) 轮流值班（③）"
+        w(f"块合计 {st.end:.4f} µs = 填充 {c0.start:.4f}（②含首圈搬运）"
+          f" + {n_k - 1}×(搬 {2 * load_t:.4g}＋算 {comp:.4g})＋末圈算 {comp:.4g} 轮流值班（③）"
           f" + 写回 {st.dur:.4g}（④）\n")
     else:
         w(f"块合计 {st.end:.4f} µs = 填充 {c0.start:.4f}（②）"
-          f" + 稳态 {n_k}×{comp:.4g} 双忙（③）"
-          f" + 写回 {st.dur:.4g}（④）\n")
+          f" + 稳态 {n_k - 1}×{comp:.4g} 双忙（③）"
+          f" + 末圈算 {comp:.4g}（DMA 闲） + 写回 {st.dur:.4g}（④）\n")
         load_t = align_up(t * t * DTYPE_IN) / DMA_BW
         single_blk = (align_up(t * DTYPE_ACC) / DMA_BW + 2 * load_t
-                      + n_k * (2 * load_t + comp) + st.dur)
+                      + (n_k - 1) * 2 * load_t + n_k * comp + st.dur)
         w(f"（单缓冲同块 {single_blk:.4f} µs——D102 的轮流值班，见 5.4）\n")
     s1 = sum(1 for o in ops if o.kind == "compute" and o.block == 0)
     s2 = sum(1 for o in ops if o.kind == "load" and o.block == 0
@@ -484,7 +484,8 @@ def act3_print(cfg: TileConfig, out):
         if o.kind == "load" and o.block == 1:
             note = "预取下一块，填空槽"
         elif o.kind == "compute" and o.block == 1:
-            note = "下一块计算无缝续上"
+            note = ("下一块计算不等首圈填充即续上" if o.k == 0
+                    else "稳态圈无缝接续")
         elif o.kind == "store":
             note = "写回与预取并行"
         w(f"{o.start:9.4f}–{o.end:9.4f} "
@@ -644,7 +645,8 @@ def self_test() -> int:
     check(abs(st0.start - 9.0078125) < 1e-9 and abs(st0.end - 9.5078125) < 1e-9,
           "pipeline：store[0] 在 9.0078–9.5078 µs（D103）")
     c10 = [o for o in ops_p if o.kind == "compute" and o.block == 1 and o.k == 0][0]
-    check(abs(c10.start - 9.515625) < 1e-9, "pipeline：c[1,0] 于 9.5156 µs 无缝续上")
+    check(abs(c10.start - 9.515625) < 1e-9,
+          "pipeline：c[1,0] 于 9.5156 µs 续上（边界气泡 0.5 µs）")
 
     print(f"\n自检全部通过：{n[0]}/{n[0]} 项。")
     return n[0]

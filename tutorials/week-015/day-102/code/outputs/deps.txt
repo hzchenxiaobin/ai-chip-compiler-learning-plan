@@ -7,6 +7,7 @@ RAW 真依赖     Compute(k) → Compute(k+1)   C 槽(SRAM)     部分和逐圈�
 WAR 反依赖     Compute(k) → Load A/B(k+1)  A/B 槽(SRAM)   新搬运会覆盖还没读完的块                    S2：等计算完成再发起
 RAW 真依赖     Compute(末圈) → Store C       C 槽(SRAM)     写回的是最终累加结果                      S3：等累加完成
 WAR 反依赖     Store C(本块) → C←0(下块)       C 槽(SRAM)     下块初始化会覆盖待写回数据                   S4：等写回完成
+WAR 反依赖     读 bias(本块) → Load bias(下块)  bias 槽(SRAM)  下块 bias 载入覆盖本块已读的槽              程序顺序兜底（等待 0，不单独计数）
 WAW 输出依赖    Store X → 写 Y（同一段 HBM）      HBM workspace D100 复用：两个写必须有序                 DMA 引擎按提交顺序执行
 ------------------------------------------------------------------------------------------------
 关键结论：单缓冲把 S2（WAR）变成硬等待，Load 与 Compute 只能轮流做，

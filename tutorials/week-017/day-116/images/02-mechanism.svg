@@ -42,20 +42,20 @@
 <text x="50" y="198" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.8" fill="#3B3B3B" text-anchor="start">M1 只取 [1][2][4]；</text>
 <text x="50" y="212" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.8" fill="#3B3B3B" text-anchor="start">M3 负责把 7 个字段全部填进去</text>
 <path d="M 55.1,245.4 Q 269.0,246.2 483.6,246.9 Q 485.4,330.5 486.3,416.8 Q 270.9,417.6 54.2,415.9 Q 55.4,328.8 55.1,245.4  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.42"/>
-<text x="67" y="265" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">M3 填表：输出描述符是怎么造出来的（共 15 条 op）</text>
-<text x="67" y="282" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">%b_c = llvm.mlir.constant(16 : i64)    ← 2×2×4B</text>
+<text x="67" y="265" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">M3 填表：描述符怎么造（15 op＝6 常量＋malloc＋undef＋7 insert）</text>
+<text x="67" y="282" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">%b_c = llvm.mlir.constant(16 : i64)  ← 2×2×4B（6 常量之一）</text>
 <text x="67" y="298" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">%mem_c = llvm.call @malloc(%b_c) : (i64) -&gt; !llvm.ptr</text>
 <text x="67" y="314" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">%u_c = llvm.mlir.undef : !llvm.struct&lt;(...)&gt;</text>
-<text x="67" y="330" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">7 次 insertvalue 依次填：</text>
-<text x="67" y="346" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [0] allocated ← %mem_c    [1] aligned ← %mem_c</text>
-<text x="67" y="362" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [2] offset ← 0    [3,0] size0←2  [3,1] size1←2</text>
-<text x="67" y="378" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [4,0] stride0←2   [4,1] stride1←1   → %c 就是描述符值</text>
-<text x="67" y="394" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">P1 探针埋在 [4,0]/[4,1] 的填充顺序——填反后写读</text>
-<text x="67" y="410" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">共用同一个错坐标系，数值层照样全对（见左下）</text>
+<text x="67" y="330" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">常量共 6 条：字节数 16、offset 0、sizes 2/2、strides 2/1；</text>
+<text x="67" y="346" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">7 次 insertvalue 依次填：</text>
+<text x="67" y="362" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [0] allocated ← %mem_c    [1] aligned ← %mem_c</text>
+<text x="67" y="378" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [2] offset ← 0    [3,0] size0←2  [3,1] size1←2</text>
+<text x="67" y="394" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  [4,0] stride0←2   [4,1] stride1←1   → %c 就是描述符值</text>
+<text x="67" y="410" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">P1 探针埋在 [4,0]/[4,1] 填充顺序——错坐标系下数值层照样全对（见左下）</text>
 <path d="M 508.7,245.9 Q 741.5,245.4 976.3,245.0 Q 977.4,332.4 974.4,416.4 Q 744.1,418.6 510.1,416.9 Q 508.2,333.0 508.7,245.9  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.42"/>
 <text x="522" y="265" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">词汇映射三行＋清单第 10 行的来历</text>
-<text x="522" y="282" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A2  arith.addi/muli : index → add/mul i64（index 位宽＝指针宽度）</text>
-<text x="522" y="298" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A3  arith.addf/mulf : f32  → llvm.addf/mulf（IR 指令名是 fadd/fmul！）</text>
+<text x="522" y="282" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A2  arith.addi/muli : index → add/mul i64（位宽由 DataLayout 定，非指针宽度）</text>
+<text x="522" y="298" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A3  arith.addf/mulf : f32  → llvm.fadd/fmul（与 IR 指令 fadd 同名）</text>
 <text x="522" y="314" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A4  arith.cmpf ogt → llvm.fcmp "ogt"（结果 i1）</text>
 <text x="522" y="330" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    arith.select → llvm.select : i1, f32</text>
 <text x="522" y="346" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">A4 的来历：D114 写清单时输入里没有 cmpf/select；</text>
@@ -83,14 +83,14 @@
 <path d="M 508.8,461.5 Q 741.6,464.0 974.3,462.5 Q 972.7,550.9 974.3,641.6 Q 743.4,639.2 509.2,640.4 Q 509.7,550.8 508.8,461.5  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.42"/>
 <text x="522" y="481" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">边界包装：_mlir_ciface 存在的原因（两份合同）</text>
 <text x="522" y="498" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">内部合同（LLVM↔LLVM）：call %desc @add(%desc %a, %desc %b)</text>
-<text x="522" y="514" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  实测汇编（aarch64，noinline 保边界）：bl add 前用 3 条</text>
-<text x="522" y="530" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  stp/str 把 2×56B 入参复制上栈（14 个 8 字节 ＞ 8 个寄存器）；</text>
-<text x="522" y="546" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  调用后 4 条 stp x0,x1,[x19] … str x6,[x19,#48] 把 56B</text>
-<text x="522" y="562" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  返回值从 x0..x6 写回 outp——拆寄存器，不是 gcc 的 x8</text>
-<text x="522" y="578" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">边界合同（JIT↔ctypes/libffi）：define _mlir_ciface_add(ptr,ptr,ptr)</text>
-<text x="522" y="594" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  三个指针＋store 回写——C 边界只信指针和标量</text>
+<text x="522" y="514" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  实测汇编（aarch64，noinline 保边界）：bl add 前用 2 条 stp</text>
+<text x="522" y="530" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  把 48B 入参复制上栈（14 块＞8 寄存器，8 块进 x0..x7；另 1 条</text>
+<text x="522" y="546" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  stp x30,x19 是序言）；调用后 4 条把 56B 返回从 x0..x6 写回 outp</text>
+<text x="522" y="562" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">边界合同（JIT↔ctypes/libffi）：define _mlir_ciface_add(ptr,ptr,ptr)</text>
+<text x="522" y="578" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  三个指针＋store 回写——两份合同唯一的无歧义交集：ctypes 能按</text>
+<text x="522" y="594" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  值传聚合，但 C ABI 规则与 LLVM 拆分读的地方不同（D115 TP8）</text>
 <text x="522" y="610" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">D115 补完：gcc 实测 56B 聚合返回走 x8（sret）；byval/直接</text>
-<text x="522" y="626" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">聚合配 ctypes 全部读错地方——边界必须降到指针合同</text>
+<text x="522" y="626" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  聚合配 ctypes 全部读错地方——边界必须降到指针合同</text>
 <path d="M 54.9,662.3 Q 507.8,661.3 963.9,663.5" stroke="#E7DFCE" stroke-width="2" stroke-linecap="round" fill="none"/>
 <text x="510" y="688" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.5" fill="#6b6257" text-anchor="middle">链条闭合：源 IR →（六类模式）→ LLVM 方言 →（R2 内联常量）→ .ll →（包装两份合同）→ MCJIT → ctypes → numpy bitwise</text>
 <text x="510" y="710" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.5" fill="#6b6257" text-anchor="middle">@add：21 op → 142 op（膨胀 6.8×）→ .ll 133 条指令（8 条常量内联消失）——膨胀在模式层，收敛在导出层</text>

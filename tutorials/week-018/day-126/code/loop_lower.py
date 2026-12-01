@@ -2,15 +2,18 @@
 """第 122 天核心模块：loop_lower.py——minic S2~S5 的循环生成与 Lowering。
 
 S2 循环生成：fused_matmul_bias_relu / matmul / add / relu / reshape /
-           const → D117 的 gemm.mlir 风格（scf.for 三重循环＋memref）
-S3 Tiling： tile 参数 → 循环边界常量（min 钳制接住边界，D90 语义）
-S4 Lowering：调用真实 mlir-opt 七 pass 管道（D117 同款）＋ mlir-translate
+            const → D117 的 gemm.mlir 风格（scf.for 三重循环＋memref）
+S3 Tiling： tile 参数 → 循环步长常量（生成期 min(TM,M) 只钳步长；M%TM≠0
+            的尾块靠点循环注释里的逐点 min——D124 才落地为 IR）
+S4 Lowering：调用真实 mlir-opt 八组 pass 管道（1 条优化＋6 条转换＋1 条
+            清胶水，D117 同款）＋ mlir-translate
 S5 代码生成：llvm-as / llc（或直接 clang 消费 .ll）
 
 失败诊断（今天的主题之一，计划条目："Conversion 失败时如何保留诊断
 并停止后续执行"）：
-  · S2 遇到不认识的算子 → E202 带节点 id 与算子名，图原样落盘（可复查）
-  · S4 每条 pass 的 stderr 逐条捕获 → E204 带失败 pass 名＋首行报错
+  · S2 遇到不认识的算子 → E202 带节点 id 与算子名，图原样落盘
+    （--dump-ir 时保留 stage-1-graph-opt.graph，可复查）
+  · S4 每条 pass 的 stderr 逐条捕获 → E204 带失败 pass 名＋stderr 首行
   · 失败前的全部中间产物保留在 out/（stage-N-* 文件）——调试不从头再来
 """
 from __future__ import annotations
@@ -78,7 +81,8 @@ def gen_loop_ir(g: gp.Graph, tile=(32, 32, 32)) -> str:
                  + f") -> memref<{M}x{N}xf32> attributes {{ llvm.emit_c_interface }} {{")
     lines.append(f"    %c = memref.alloc() : memref<{M}x{N}xf32>")
     lines.append("    %zero = arith.constant 0.0 : f32")
-    # tile 参数 → 循环步长（min 钳制由运行时的下标钳制承担；教学版 tile 直接做步长）
+    # tile 参数 → 循环步长（生成期 min(TM,M) 只钳步长——TM≥M 时整块退化
+    # 为单 tile；M%TM≠0 的尾块防护是点循环注释里的逐点 min，今天不落地为 IR）
     tm = min(tm, M); tn = min(tn, N); tk = min(tk, K)
     lines.append("    %c0 = arith.constant 0 : index")
     lines.append(f"    %cM = arith.constant {M} : index")
@@ -160,11 +164,14 @@ def find_tool(name: str, llvm_bin: str = "") -> str:
 
 
 def run_s45(loop_ir: str, out_dir: str, llvm_bin: str = "",
-            dump_ir: bool = False, quiet: bool = True) -> dict:
+            dump_ir: bool = False, quiet: bool = True,
+            s2_note: str = "", s3_note: str = "") -> dict:
     """S4 Lowering＋S5 代码生成：返回 {"stages": [...], "ok": bool}。
 
     每一步失败都保留：已完成的中间文件不删、失败 pass 的 stderr 全文
     写进 out/pipeline-error.txt——「失败前的现场完整保留」是今天的主题。
+    s2_note/s3_note：minic 传入的 S2/S3 概要，记在 stages 的正确位置
+    （S2 生成→S2 落盘→S3）——阶段序号单调，时间线不乱序。
     """
     stages = []
     mlir_opt = find_tool("mlir-opt", llvm_bin)
@@ -175,18 +182,26 @@ def run_s45(loop_ir: str, out_dir: str, llvm_bin: str = "",
                 "stages": stages}
 
     os.makedirs(out_dir, exist_ok=True)
-    # 清掉上次运行的 stage 产物——失败现场只属于本次（避免新旧混淆）
+    # 清掉上次运行的 stage 产物——失败现场只属于本次（避免新旧混淆）。
+    # 只清本管道自己写的 stage-2/4/5＋pipeline-error.txt：stage-1 是 minic
+    # S1 的现场、归 minic 在管道入口清（所有权边界——清所有 stage-* 的
+    # 第一版把刚落盘的 stage-1 终图也误删了）
     for f in os.listdir(out_dir):
-        if f.startswith("stage-") or f == "pipeline-error.txt":
+        if f.startswith(("stage-2-", "stage-4-", "stage-5")) \
+                or f == "pipeline-error.txt":
             try:
                 os.remove(os.path.join(out_dir, f))
             except OSError:
                 pass
+    if s2_note:
+        stages.append(("S2", s2_note))
     cur = os.path.join(out_dir, "stage-2-loop.mlir")
     open(cur, "w").write(loop_ir + "\n")
-    stages.append(("S2", f"循环 IR 落盘 stage-2-loop.mlir"))
+    stages.append(("S2", "循环 IR 落盘 stage-2-loop.mlir"))
+    if s3_note:
+        stages.append(("S3", s3_note))
 
-    # S4：七 pass（每条 pass 单独跑——失败时能精确指认是哪条）
+    # S4：八组 pass（每条单独跑——失败时能精确指认是哪条）
     pass_idx = 3
     for name, flags in PASSES:
         nxt = os.path.join(out_dir, f"stage-4-{pass_idx:02d}-{name}.mlir")
@@ -204,6 +219,13 @@ def run_s45(loop_ir: str, out_dir: str, llvm_bin: str = "",
         cur = nxt
         stages.append(("S4", f"pass {name} ✓ → {os.path.basename(nxt)}"))
         pass_idx += 1
+
+    # 结构对账（census 语义）：胶水应为 0。放在 translate 之前——清点的是
+    # reconcile 之后的最终 MLIR，本来就是 S4 阶段的收尾动作（放在 S5 之后
+    # 会让 manifest 的阶段序号乱序）
+    glue = open(cur).read().count("unrealized_conversion_cast")
+    stages.append(("S4", f"胶水清点：{glue} 条 unrealized_conversion_cast"
+                         + ("（0 = reconcile 干净）" if glue == 0 else "（残留！导出会失败）")))
 
     # S5a：导出 .ll
     ll_path = os.path.join(out_dir, "stage-5.ll")
@@ -229,8 +251,4 @@ def run_s45(loop_ir: str, out_dir: str, llvm_bin: str = "",
             return {"ok": False, "error": "E205 S5 llc 失败（见 pipeline-error.txt）",
                     "stages": stages}
 
-    # 结构对账（census 语义）：胶水应为 0
-    glue = open(cur).read().count("unrealized_conversion_cast")
-    stages.append(("S4", f"胶水清点：{glue} 条 unrealized_conversion_cast"
-                         + ("（0 = reconcile 干净）" if glue == 0 else "（残留！导出会失败）")))
     return {"ok": True, "stages": stages, "ll": ll_path, "mlir": cur}

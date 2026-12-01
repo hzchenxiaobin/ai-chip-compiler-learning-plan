@@ -283,7 +283,7 @@ def fig3():
     b.append(text(280, 441, "×8 带宽时双缓冲 97.7% vs 单缓冲 88.3%", 10.5, MUTED))
     b.append(hand_rect(520, 352, 400, 92, BLUE, 0.22, INK, 1.6))
     b.append(text(720, 378, "K 深度摊薄（对照实验二）", 12.5, INK, "middle", True))
-    b.append(text(720, 402, "逐块流水线填充+排空占比：26.4%（K=512）→ 7.5%（K=2048）", 10.5, INK))
+    b.append(text(720, 402, "逐块双缓冲填充+排空占比：26.4%（K=512）→ 7.5%（K=2048）", 10.5, INK))
     b.append(text(720, 424, "跨块预取的填充+排空天生只有一份：0.28%", 10.5, MUTED))
     b.append(text(720, 441, "K 越深圈数越多，逐块方案自动逼近流水线", 10.5, MUTED))
     b.append(hand_rect(70, 466, 850, 66, RED, 0.16, INK, 1.6))

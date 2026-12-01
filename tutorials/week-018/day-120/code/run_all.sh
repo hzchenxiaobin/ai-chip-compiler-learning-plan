@@ -33,7 +33,7 @@ sec "[TP1] --help：选项清单与示例齐全"
   grep -q "minic 0.1.0" "$OUT/version.txt" && ok "--version 输出版本号" || bad "--version 异常"
 
 # ── TP2 退出码合同：0/1/2 三态 ──
-sec "[TP2] 退出码合同（与 clang/gcc 同族）"
+sec "[TP2] 退出码合同（0/1/2 三态，与 argparse 同族：用法错误 2）"
   # 0：合法输入成功（骨架模式）
   minic gemm.mlir -o "$OUT/case-ok" -q > /dev/null 2>&1; RC=$?
   [ "$RC" -eq 0 ] && ok "合法输入 → 退出码 0" || bad "合法输入退出码 ${RC}（期望 0）"

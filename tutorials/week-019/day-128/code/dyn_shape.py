@@ -6,7 +6,7 @@ D127 的审计说 minic 是『纯静态派』（Shape=COMPILE）。今天把这�
 编译期常量变成运行期从描述符读出的参数。
 
 三个子实验（对照出『动态的代价』）：
-  E1 静态基线   memref<4x6>   —— D124 原版（对照锚点）
+  E1 静态基线   memref<4x6>   —— D124 原版语义的 shape 相关部分（对照锚点）
   E2 动态签名   memref<?x?>   —— 同一语义，shape 进描述符
   E3 动态+特化  按运行 shape 派发（D129 预演）
 
@@ -26,7 +26,7 @@ OUT = os.path.join(HERE, "outputs")
 
 LLVM_BIN = "/opt/homebrew/opt/llvm/bin"
 
-# 静态基线（D124 原版语义，简化到最小可对照）
+# 静态基线（D124 原版语义的 shape 相关部分，简化到最小可对照——同样无 bias/relu）
 STATIC_IR = """module {
   func.func @kernel_static(%a: memref<4x6xf32, strided<[6, 1]>>,
                            %b: memref<6x3xf32, strided<[3, 1]>>)
@@ -140,7 +140,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     results = {}
 
-    print("== E1 静态基线（D124 原版语义）==")
+    print("== E1 静态基线（D124 原版语义·shape 相关部分）==")
     r = run_pipeline(STATIC_IR, "e1-static")
     results["e1"] = r
     print(f"  ok={r['ok']}｜.ll {r.get('ll_lines')} 行、ssa {r.get('ssa')}、"
@@ -154,7 +154,10 @@ def main():
     if r["ok"]:
         print(f"  ok=True｜.ll {r['ll_lines']} 行、ssa {r['ssa']}、"
               f"extractvalue {r['extractvalue']}、icmp {r['icmp']}")
-        print(f"  —— 动态版代价：多 {r['extractvalue']} 次描述符读回（静态版 0）")
+        ev1 = results["e1"].get("extractvalue")
+        if ev1 is not None:
+            print(f"  —— 动态版代价：extractvalue {ev1} → {r['extractvalue']}"
+                  f"（+{r['extractvalue'] - ev1}；静态版也读描述符字段，并非 0）")
     else:
         print(f"  ok=False @ {r['stage']}: {r['error'][:200]}")
         print("  —— 动态签名被管道拒收（memref.alloc 动态 shape 不支持）——D128 的发现！")

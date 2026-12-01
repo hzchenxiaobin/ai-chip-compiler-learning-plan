@@ -10,8 +10,10 @@
   3) 资源约束复用 D104 闸门：五项家当 ≤ 预算，记账规则一行不改（与 D101/
      D104 逐数字对账，self_test 里有锚点断言）。
   4) 统计是交付物：每一层剪掉多少、为什么、例子是谁，全部可断言、可复现。
-  5) 值域带逃生门：整除模式剪成空集时（如 516）自动降级到尾部模式——
-     空集不是答案，是值域规则写错了的警报（D95 的尾部机制接得住）。
+  5) 值域带逃生门：整除模式剪成空集时（如 516）自动降级到尾部模式
+     （generate() 里判定 raw_count()==0 且 mode=="div"，降级记录写进
+     SpaceStats.fallback）——空集不是答案，是值域规则写错了的警报
+     （D95 的尾部机制接得住）。
   6) 确定性：纯迭代生成、无随机；同一 SpaceSpec 两次生成逐项相等。
 
 分工边界（D74 分离原则）：生成器只负责"喂"，参数约束和 D104 闸门负责"裁"，
@@ -276,6 +278,7 @@ class SpaceStats:
     n_param_pruned: int = 0
     n_resource_pruned: int = 0
     survivors: int = 0
+    fallback: str = ""    # 空集警报 → 逃生门的降级记录（div 空池自动降级 tail 时写入）
     param_examples: list = dataclasses.field(default_factory=list)
     resource_examples: list = dataclasses.field(default_factory=list)
 
@@ -312,19 +315,28 @@ class SearchSpace:
         return False, total, total - self.spec.budget
 
     def generate(self, stats: Optional[SpaceStats] = None) -> list:
-        """按确定顺序生成全部幸存候选（不含被剪的搭配）。"""
+        """按确定顺序生成全部幸存候选（不含被剪的搭配）。
+
+        逃生门（本文实现）：div 模式被剪成空集（raw_count() == 0）时
+        自动降级 tail 模式，并把降级记录写进 stats.fallback——空集不是
+        答案，是值域规则写错了的警报，静默返回空表等于把警报吞掉。
+        """
         stats = stats if stats is not None else SpaceStats()
-        stats.naive = naive_count(self.spec.M, self.spec.N, self.spec.K)
-        stats.raw = self.spec.raw_count()
+        spec = self.spec
+        if spec.mode == "div" and spec.raw_count() == 0:
+            spec = dataclasses.replace(spec, mode="tail")
+            stats.fallback = "div 剪成空集 → 自动降级 tail 模式"
+        stats.naive = naive_count(spec.M, spec.N, spec.K)
+        stats.raw = spec.raw_count()
         survivors = []
-        for tm in self.spec.tile_ms:
-            for tn in self.spec.tile_ns:
-                for tk in self.spec.tile_ks:
+        for tm in spec.tile_ms:
+            for tn in spec.tile_ns:
+                for tk in spec.tile_ks:
                     for order in ORDERS:
                         for unroll in UNROLL_POOL:
                             for buffering in ("single", "double"):
                                 cand = KernelConfig(tm, tn, tk, order, unroll, buffering,
-                                                    dtype_in=self.spec.dtype_in)
+                                                    dtype_in=spec.dtype_in)
                                 ok, why = self._check_params(cand)
                                 if not ok:
                                     stats.n_param_pruned += 1
@@ -484,23 +496,26 @@ def exp_shape(outdir: Optional[str] = None, budget: int = DEFAULT_BUDGET) -> str
     lines.append(f"        div 模式 tile 池（516）= {list(empty)}  ← 空集警报：值域剪过头不是省钱，是断粮")
     lines.append("")
     lines.append(" 逃生门：div 剪成空集 → 自动降级 tail 模式（D95 尾部机制接住非整除）")
-    spec516 = SpaceSpec(M=516, N=516, K=516, mode="tail", budget=budget)
-    lines.append(f" 516³ tail 模式 tile 池 = {list(spec516.tile_ms)}（{len(spec516.tile_ms)} 个/维）")
-    n_tail = sum(1 for t in spec516.tile_ms if 516 % t != 0)
-    lines.append(f"        池里 {n_tail}/{len(spec516.tile_ms)} 个值不整除 516 → 216 个 tile 组合全部带尾部")
+    spec516 = SpaceSpec(M=516, N=516, K=516, mode="div", budget=budget)  # 保持 div，让生成器自己走逃生门
+    tail_pool = tile_axis_pool(516, spec516.dtype_in, spec516.align, "tail")
+    lines.append(f" 516³ 降级后 tile 池 = {list(tail_pool)}（{len(tail_pool)} 个/维）")
+    n_tail = sum(1 for t in tail_pool if 516 % t != 0)
+    lines.append(f"        池里 {n_tail}/{len(tail_pool)} 个值不整除 516 → 216 个 tile 组合全部带尾部")
     lines.append("        （516 的因数里没有 32~256 的值——它是天然的『尾部 shape』，D97 冠军翻转的现场）")
     lines.append("")
 
-    for tag, spec in (("512·div", spec512), ("516·tail", spec516)):
+    for tag, spec in (("512·div", spec512), ("516·div→tail", spec516)):
         space = SearchSpace(spec)
         stats = SpaceStats()
         cands = space.generate(stats)
         lines.append(f" [{tag}]  值域原始 {stats.raw:,} → 参数剪 {stats.n_param_pruned:,} 个"
                      f" → 资源剪 {stats.n_resource_pruned:,} 个 → 幸存 {stats.survivors:,} 个")
+        if stats.fallback:
+            lines.append(f"     逃生门触发：{stats.fallback}（记录在 SpaceStats.fallback）")
         if stats.param_examples:
             desc, why = stats.param_examples[0]
             lines.append(f"     参数剪例：{desc}  {why}")
-        if tag == "516·tail":
+        if spec is spec516:
             n96 = sum(1 for c in cands if (c.tm, c.tn, c.tk) == (96, 96, 96))
             n160 = sum(1 for c in cands if (c.tm, c.tn, c.tk) == (160, 128, 64))
             lines.append(f"     老朋友回来了：96³ 幸存 {n96} 个配置、160×128×64 幸存 {n160} 个")
@@ -656,6 +671,13 @@ def self_test() -> str:
     n96 = sum(1 for c in cands516 if (c.tm, c.tn, c.tk) == (96, 96, 96))
     assert_true("D104 老朋友 96³ 回到幸存者名单（184,704 B ✓）", n96 > 0)
 
+    # ---- 逃生门：div 空集时 generate() 自动降级 tail（不是静默空表）----
+    st516div = SpaceStats()
+    cands516div = SearchSpace(SpaceSpec(M=516, N=516, K=516, mode="div")).generate(st516div)
+    assert_true("516·div 触发逃生门：自动降级 tail，幸存数与显式 tail 相同（8,340）",
+                st516div.fallback != "" and st516div.survivors == st516.survivors
+                and [c.describe() for c in cands516div] == [c.describe() for c in cands516])
+
     # ---- 预算扫描单调性 ----
     counts = []
     for b in (512 * 1024, 256 * 1024, 192 * 1024, 128 * 1024, 64 * 1024):
@@ -669,6 +691,13 @@ def self_test() -> str:
     assert_true("生成器输出不含任何性能排序信息",
                 not hasattr(SearchSpace(spec), "rank")
                 and not hasattr(SearchSpace(spec), "score"))
+    enum_rank = {k: i for i, k in enumerate(
+        itertools.product(spec.tile_ms, spec.tile_ns, spec.tile_ks,
+                          ORDERS, UNROLL_POOL, ("single", "double")))}
+    seq = [enum_rank.get((c.tm, c.tn, c.tk, c.order, c.unroll, c.buffering), -1)
+           for c in cands]
+    assert_true("输出顺序＝六层枚举序（tm→tn→tk→order→U→buffering，偷排序会现形）",
+                -1 not in seq and seq == sorted(seq))
 
     # ---- dtype 扩展钩子：换 dtype 连值域都改写 ----
     assert_eq("bf16 的 tile 池比 fp32 少一档（对齐元素数翻倍）",

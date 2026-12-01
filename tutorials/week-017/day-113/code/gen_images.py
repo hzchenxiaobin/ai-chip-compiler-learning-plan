@@ -358,7 +358,7 @@ def fig3():
     card(b, 580, 350, 380, 210, "x86_64（-O2，5 条指令）", [
         "指令选择：leal 算地址式加法 + cmovll",
         "寄存器：edi/ecx/eax（32 位视图）",
-        "比较写成 cmpl $21（= 20+1 的无溢出写法）"],
+        "比较写成 cmpl $21（x>20 的等价写法 = 20+1）"],
         BLUE, 10.5, 9.8, 0.4, anchor_left=True,
         mono_lines=["  leal   -20(%rdi), %ecx",
                     "  leal    20(%rdi), %eax",

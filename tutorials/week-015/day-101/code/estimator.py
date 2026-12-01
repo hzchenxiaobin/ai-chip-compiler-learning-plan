@@ -262,7 +262,9 @@ def budget_sweep(align: int = DEFAULT_ALIGN) -> str:
     t64 = estimate(TileConfig(64, 64, 64, dtype_in="fp32"), "double").total
     lines.append(f"两个看点：① 2 幂网格在 256 KB 上只敢住 64³（{t64 / (256 * 1024) * 100:.1f}%），"
                  f"最优 114³ 用到 {t114 / (256 * 1024) * 100:.1f}%——")
-    lines.append("  非 2 幂 Tile（96/112/114）是真实编译器的常规选择（尾部代价另见 D95）；")
+    lines.append("  非 2 幂 Tile 有先例但不普适：TVM 类会搜 96/112；Triton 的 tl.arange 要求 2 幂，")
+    lines.append("  多数后端还要求向量宽度/MMA 原子的倍数——114 非 8 的倍数，真实后端几乎不选")
+    lines.append("  （114³ 是只看字节数模型的产物；尾部代价另见 D95）；")
     lines.append("② int8 在 128 KB 上 t=128 差 bias 的 512 B 被挤出去，最大只能 127³——")
     lines.append("  小缓冲在贴线时不是零头，是决定性的。")
     return "\n".join(lines)
@@ -292,10 +294,13 @@ def reuse(shape=(512, 512, 512), dtype="fp32",
                      f"{fmt_b(int(ab) + c_write):>15}{flops / (ab + c_write):>10.1f}f"
                      f"{fmt_b(tot):>15}{'✓' if ok else '✗':>8}")
     lines.append("")
-    lines.append("读法：Tile 每翻一倍，A+B 流量减半（1/t + 1/t），算术强度翻倍；")
+    lines.append("读法：算术强度 = FLOPs/字节数（D71 的 AI，f 即 FLOP/B）；")
+    lines.append("     Tile 每翻一倍，A+B 流量减半（1/t + 1/t），算术强度翻倍；")
     lines.append("     但片上空间按 t² 涨——SRAM 容量就是「再省流量」的硬上限。")
-    lines.append("     注：这是 C 常驻（k0 最内层）的账；D94 的 k0 最外层形态对应 C 流出，")
-    lines.append("     流量更高。顺序 × 搬运的相互作用是 D102 的主场。")
+    lines.append("     注：这是 C 常驻（k0 最内层）的账——D94 生成的块循环嵌套 i0 > j0 > k0")
+    lines.append("     恰好同序，只是 D94 把所有 load/store 记在同一平面内存（C 读=C 写=")
+    lines.append("     M·N·K/Tk）。若把 k0 挪到 i0/j0 之外，C 块要写回再读入、流量更高。")
+    lines.append("     顺序 × 搬运的相互作用是 D102 的主场。")
     return "\n".join(lines)
 
 

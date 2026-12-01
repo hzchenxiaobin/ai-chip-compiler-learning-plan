@@ -1,7 +1,7 @@
 {
-  "version": "minic 0.2.0 (day-121: S1 graph passes)",
-  "input": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-122/code/main.graph",
-  "output_dir": "/Users/chenbinbin/GitHub/ai-chip-compiler-learning-plan/tutorials/day-122/code/outputs/main",
+  "version": "minic 0.3.0 (day-122: S2~S5 loop + LLVM lowering)",
+  "input": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-122/code/main.graph",
+  "output_dir": "/mnt/workspace/aiinfra/ai-chip-compiler-learning-plan/tutorials/week-018/day-122/code/outputs/main",
   "opt_level": 2,
   "tile": [
     2,
@@ -32,12 +32,12 @@
       "note": "循环生成：fused/matmul → scf.for 三重循环（M/N/K 推断自图）"
     },
     {
-      "id": "S3",
-      "note": "Tiling：tile 参数进循环步长（(2, 3, 6)，min 钳制接边界）"
-    },
-    {
       "id": "S2",
       "note": "循环 IR 落盘 stage-2-loop.mlir"
+    },
+    {
+      "id": "S3",
+      "note": "Tiling：tile 参数进循环步长（(2, 3, 6)，min 钳步长；尾块逐点钳制在点循环注释）"
     },
     {
       "id": "S4",
@@ -72,16 +72,16 @@
       "note": "pass reconcile-unrealized-casts ✓ → stage-4-10-reconcile-unrealized-casts.mlir"
     },
     {
+      "id": "S4",
+      "note": "胶水清点：0 条 unrealized_conversion_cast（0 = reconcile 干净）"
+    },
+    {
       "id": "S5",
       "note": "mlir-translate → stage-5.ll"
     },
     {
       "id": "S5",
       "note": "llc → stage-5.s（可编译证明）"
-    },
-    {
-      "id": "S4",
-      "note": "胶水清点：0 条 unrealized_conversion_cast（0 = reconcile 干净）"
     },
     {
       "id": "S6",

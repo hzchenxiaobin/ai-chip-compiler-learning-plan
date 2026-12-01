@@ -2,7 +2,9 @@
 """生成第 120 天（minic CLI 设计）的 3 张手绘 sketch 风 SVG 图。
 
 风格与 D110~D119 一致。数字来自 outputs/report.txt 真实合同测试
-（2026-11-14，macOS arm64，Python 3.9.6）。固定随机种子 120。
+（2026-11-14 首次冻结，macOS arm64／Python 3.9.6；2026-11-30 按技术
+校对意见修订后重跑固化，Linux aarch64／Python 3.11.4，两次 25/25）。
+固定随机种子 120。
 """
 from __future__ import annotations
 
@@ -108,7 +110,7 @@ def fig1():
     # 中：六阶段管道
     b.append(text(W/2, 240, "六阶段管道（S0 读入＋S1~S6；今天是骨架，排期已定）", 14, bold=True))
     stages = [
-        ("S0", "读入", "38 行 30 op\n预检+计数", GREEN),
+        ("S0", "读入", "38 行·非注释 30\n预检+计数", GREEN),
         ("S1", "图优化", "shape/简化/融合\n-O0 跳过", BLUE),
         ("S2", "循环生成", "mini.matmul\n→scf.for", BLUE),
         ("S3", "Tiling", "tile→边界常量\nmin 钳制", BLUE),
@@ -132,8 +134,8 @@ def fig1():
     b.append(text(W/2, 392, "今天的四份合同（25/25 合同测试全过）", 14, bold=True))
     contracts = [
         ("帮助文本", "--help：10 个选项\n+示例+版本号\n用户的第一份文档", GREEN),
-        ("退出码", "0 成功 / 1 编译失败\n2 用法错误\n（clang/gcc 同族）", BLUE),
-        ("诊断体系", "E1xx 用法×7\nE2xx 管道×6 / W1xx×3\n每条带修复建议", ORANGE),
+        ("退出码", "0 成功 / 1 编译失败\n2 用法错误\n（argparse 同族）", BLUE),
+        ("诊断体系", "E1xx 用法×7\nE2xx×6 / W1xx×3\nE 码带修复建议", ORANGE),
         ("manifest", "JSON 机器合同\nversion/tile/stages\nexit_code 全记录", RED),
     ]
     cw, chh, cgap = 232, 130, 20
@@ -162,7 +164,7 @@ def fig2():
     steps = [
         ("argv", ["minic gemm.mlir", "-O2 --tile 32,32,32", "-o out/"], GREEN),
         ("parse", ["argparse 解析", "--help/--version", "在此拦截"], GREEN),
-        ("校验", ["E101 文件存在?", "E104 tile 格式?", "E103 目录可写?"], BLUE),
+        ("校验", ["E101 文件存在?", "E104 tile 格式?", "E103 目录可创建?"], BLUE),
         ("Options", ["单一配置对象", "管道各阶段只读", "不碰 argv"], BLUE),
         ("管道 S0~S6", ["S0 读入计数", "S1~S6 骨架日志", "排期 D121~D125"], ORANGE),
         ("manifest", ["JSON 落盘", "机器合同", "CI 可消费"], ORANGE),
@@ -204,7 +206,7 @@ def fig2():
     b.append(text(160, 506, "├─ 原因：具体什么不合法  └─ 修复建议：用户下一步动作——四件套缺一不可", 10, anchor="start", fill=MUTED))
 
     # 退出码合同
-    b.append(text(W/2, 556, "退出码合同（与 clang/gcc 同族——脚本可编程消费）", 14, bold=True))
+    b.append(text(W/2, 556, "退出码合同（0/1/2 三态，argparse 同族——脚本可编程消费）", 14, bold=True))
     codes = [("0", "成功（若 --verify 则含验证通过）", GREEN),
              ("1", "编译/验证失败（E2xx）", ORANGE),
              ("2", "用法错误（E1xx）", RED)]
@@ -226,12 +228,12 @@ def fig3():
     b.append(hand_rect(50, 60, 560, 480, fill=BLUE, opacity=0.3))
     b.append(text(330, 86, "run_all.sh 的六个 TP（25 项断言）", 13.5, bold=True))
     tps = [
-        ("TP1 帮助文本", "8 项：--help 含 usage/-O/--tile/--emit/", "--dump-ir/--verify/--llvm-bin/示例；", "--version 输出版本号", GREEN),
+        ("TP1 帮助文本", "9 项：--help 含 usage/-O/--tile/", "--emit/--dump-ir/--verify/", "--llvm-bin/示例＋--version", GREEN),
         ("TP2 退出码", "3 项：合法输入→0；E101→2；E104→2", "（三态合同的每个出口都有测试）", "", BLUE),
         ("TP3 诊断体系", "7 项：E101（含修复建议）/E102/", "E104 非数字/E104 四维/E105/", "E107 逐条触发", ORANGE),
         ("TP4 manifest", "2 项：生成＋字段齐全", "（version/input/tile/stages/", "exit_code 逐个断言）", RED),
         ("TP5 开关与警告", "3 项：W102 触发；-O0 退出 0；", "manifest 记录跳过原因", "", PURPLE),
-        ("TP6 合同快照", "2 项：help.txt 入档；选项 ≥10", "（明天起 --help 的任何变化", "都该反映在 diff 里）", GREEN),
+        ("TP6 合同快照", "1 项：选项 ≥10", "（help.txt 快照入档；明天起", "--help 的任何变化都该在 diff 里）", GREEN),
     ]
     y = 108
     for name, l1, l2, l3, color in tps:

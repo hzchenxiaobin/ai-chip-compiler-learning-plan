@@ -1,4 +1,4 @@
-// 块循环 v2：块内边界 min(i0+TM, M)——无重复计算（D144 完整版）
+// 块循环 v2：块内边界 min(i0+TM, M)——设计版（点循环仍用全局边界，同 D143 v1）
 // tile=(1,1,1)，shape=4x6x3
 module {
   func.func @main_kernel(
@@ -19,10 +19,10 @@ module {
     scf.for %i0 = %c0 to %cM step %cTM {
       scf.for %j0 = %c0 to %cN step %cTN {
         scf.for %k0 = %c0 to %cK step %cTK {
-          // 块内边界（min 钳制——D90 语义）：消除重复计算
-          %ihi = arith.minsi %i0, %cM : index  // 教学简化：完整版需 addi+minsi
+          // 块内边界（min 钳制——D95 语义）：设计目标＝消除重复计算（当日 IR 未落地）
+          %ihi = arith.minsi %i0, %cM : index  // 占位（死代码，无使用者）：完整版需先 addi
           // 注：min(i0+TM, M) 的完整表达需要 %t = addi %i0, %cTM; %ihi = minsi %t, %cM
-          // 教学版用全局边界保证正确（幂等），重复计算的性能账在 README 声明
+          // 教学版点循环仍用全局边界（同 v1）——重复计算未消除；数值正确性未验证（D145 执行对照裁决）
           scf.for %i = %i0 to %cM step %c1 {
             scf.for %j = %j0 to %cN step %c1 {
               %bj = memref.load %bias[%j] : memref<3xf32, strided<[1]>>

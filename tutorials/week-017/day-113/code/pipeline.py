@@ -4,9 +4,9 @@
   目标无关优化（IR → IR）：
       只看 IR 本身能证明的事实，不需要任何 CPU 信息。
       显式跑 3 个 pass（O0 基线之上）：
-        instcombine（指令化简：常量折叠、加零消除、分支变 select）
+        instcombine（指令化简：常量折叠、加零消除）
         sccp（稀疏条件常量传播）
-        simplifycfg（控制流化简：合并/删除基本块）
+        simplifycfg（控制流化简：合并/删除基本块、菱形折叠成 select）
   目标相关编译（IR → 汇编）：
       同一份优化后的 IR，分别交给 aarch64 和 x86_64 两个 TargetMachine，
       由目标各自做指令选择、寄存器分配、指令调度——产物不同。
@@ -70,8 +70,9 @@ def run(ll_path: Path, tag: str, outdir: Path):
     llvm.initialize_all_asmprinters()
 
     # ---- 2. 目标无关优化：IR → IR ----
-    # PassBuilder 挂在 aarch64 的 TargetMachine 上，但下面 3 个 pass
-    # 只读 IR 本身、不看目标——所以结果对任何目标都一样（这正是"目标无关"）。
+    # PassBuilder 挂在 aarch64 的 TargetMachine 上；这 3 个 pass 属于目标无关层，
+    # 本例实测：换挂 x86_64 的 TargetMachine 重跑，优化后 IR 逐字节相同。
+    # （严格说这类 pass 仍会消费目标派生的 TLI/TTI，复杂 IR 上可能有差异。）
     tm_arm = llvm.Target.from_triple(TARGETS[0][0]).create_target_machine(opt=2)
     pto = llvm.create_pipeline_tuning_options(speed_level=0)  # O0 基线
     pb = llvm.create_pass_builder(tm_arm, pto)

@@ -42,12 +42,12 @@ def save(name, body, w=W, h=H):
 
 def fig1():
     b = []
-    b.append(text(W/2, 34, "Roofline：实测 0.39GF 离两个屋顶都远——执行效率瓶颈", 15, bold=True))
+    b.append(text(W/2, 34, "Roofline：实测 0.37GF 离两个屋顶都远——执行效率瓶颈", 15, bold=True))
     # 理论量
     cards = [
         ("计算量", "2×160³ = 8.2 MFLOP", GREEN),
-        ("访存量", "最坏 61.4MB｜cache 25.6MB", BLUE),
-        ("算术强度 AI", "最坏 0.13｜cache 0.32\nFLOP/Byte", ORANGE),
+        ("访存量", "最坏 33.0MB｜cache 16.6MB", BLUE),
+        ("算术强度 AI", "最坏 0.25｜cache 0.49\nFLOP/Byte", ORANGE),
         ("拐点 AI*", "50GF/50GB = 1.0\nFLOP/Byte", PURPLE),
     ]
     for i, (name, val, color) in enumerate(cards):
@@ -59,10 +59,10 @@ def fig1():
     # 对照
     b.append(text(W/2, 216, "实测与屋顶的对照", 13.5, bold=True))
     rows = [
-        ("实测（D148 基线）", "0.392 GFLOP/s", "——", RED),
-        ("计算屋顶", "50 GFLOP/s", "差距 128×", BLUE),
-        ("访存屋顶（最坏 AI）", "12.4 GFLOP/s", "差距 32×", ORANGE),
-        ("访存屋顶（cache AI）", "12.3 GFLOP/s", "差距 31×", PURPLE),
+        ("实测（D148 冻结基线）", "0.373 GFLOP/s", "——", RED),
+        ("计算屋顶", "50 GFLOP/s", "差距 134×", BLUE),
+        ("访存屋顶（最坏 AI）", "12.4 GFLOP/s", "差距 33×", ORANGE),
+        ("访存屋顶（cache AI）", "24.7 GFLOP/s", "差距 66×", PURPLE),
     ]
     y = 238
     for name, val, dist, color in rows:
@@ -73,8 +73,8 @@ def fig1():
         y += 50
     # 判定
     b.append(hand_rect(60, y + 8, 960, 76, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, y + 32, "瓶颈判定：两个屋顶都远（128× 与 32×）——不是「计算 vs 访存」二选一，", 12, bold=True))
-    b.append(text(W/2, y + 54, "而是「执行效率」：循环控制/地址计算/依赖链的指令开销吞掉性能——每个乘加只用了 ~0.4GF 的有效算力", 10.5))
+    b.append(text(W/2, y + 32, "瓶颈判定：两个屋顶都远（134× 与 33×）——不是「计算 vs 访存」二选一，", 12, bold=True))
+    b.append(text(W/2, y + 54, "而是「执行效率」：循环控制/地址计算/依赖链的指令开销吞掉性能——整个 kernel 的有效吞吐只有 ~0.37GFLOP/s（乘加被非计算指令稀释）", 10.5))
     save("01-roofline.svg", "".join(b), h=y + 100)
 
 def fig2():
@@ -82,7 +82,7 @@ def fig2():
     b.append(text(W/2, 34, "三个假设：瓶颈的进一步分解（D151 的实验设计）", 16, bold=True))
     hyps = [
         ("H1 循环控制开销", "三重循环每圈 ~10 条控制指令\n（cmp/br/自增）——占比高",
-         "展开可救（消循环控制）\n证据：D125 的 O2 = 3.4GF（8×）\nD151 验证：-O2 对照", GREEN),
+         "展开可救（消循环控制）\n证据：D125 反例（小 kernel 展开\n更慢——大 kernel 待验）\nD151 验证：-O2 对照", GREEN),
         ("H2 数据复用不足", "B 列每 (i,j) 流一遍\nL1 miss 频繁",
          "tile 化可救（块内复用）\n证据：教学 tile 已有（D143）\nD151 验证：tile 扫描", ORANGE),
         ("H3 依赖链限 ILP", "acc 串行链——fadd 依赖\n前一圈的 fadd",
@@ -108,7 +108,7 @@ def fig3():
     b = []
     b.append(text(W/2, 34, "明天 D151：有依据的优化——验证 H1 与 H2", 16, bold=True))
     exps = [
-        ("实验 A：O2 展开（验 H1）", "同一 kernel：-O0 vs -O2 编译\n对照 GFLOPS：0.39 → 3.4（预期 8×）\n若成立：循环开销是主因之一", GREEN),
+        ("实验 A：O2 展开（验 H1）", "同一 kernel：-O0 vs -O2 编译\n对照 GFLOPS：0.37 → ?（预测显著加速）\n若成立：循环开销是主因之一", GREEN),
         ("实验 B：tile 扫描（验 H2）", "tile=(32,32,32)/(64,64,64)/…\n对照朴素版的 GFLOPS\n若成立：块内复用提升有效", ORANGE),
         ("实验 C：组合（O2＋tile）", "两个优化的叠加效果\n预期：>各自单独（正交互用）\nD152 的跨 shape 验证基础", PURPLE),
     ]

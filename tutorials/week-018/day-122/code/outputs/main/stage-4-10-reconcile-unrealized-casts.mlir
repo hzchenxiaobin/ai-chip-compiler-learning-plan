@@ -6,10 +6,10 @@ module {
     %2 = llvm.mlir.constant(1 : index) : i64
     %3 = llvm.mlir.constant(12 : index) : i64
     %4 = llvm.mlir.zero : !llvm.ptr
-    %5 = llvm.getelementptr %4[%3] : (!llvm.ptr, i64) -> !llvm.ptr, f32
+    %5 = llvm.getelementptr %4[12] : (!llvm.ptr) -> !llvm.ptr, f32
     %6 = llvm.ptrtoint %5 : !llvm.ptr to i64
     %7 = llvm.call @malloc(%6) : (i64) -> !llvm.ptr
-    %8 = llvm.mlir.poison : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
+    %8 = llvm.mlir.undef : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
     %9 = llvm.insertvalue %7, %8[0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %10 = llvm.insertvalue %7, %9[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> 
     %11 = llvm.mlir.constant(0 : index) : i64

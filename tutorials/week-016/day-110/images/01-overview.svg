@@ -67,8 +67,8 @@
 <path d="M 509.5,338.4 Q 716.3,338.1 926.5,338.4 Q 928.5,399.1 928.2,459.5 Q 718.9,457.3 508.9,458.7 Q 509.3,396.7 509.5,338.4  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.42"/>
 <text x="718.0" y="357" font-size="11" fill="#3B3B3B" text-anchor="middle" font-weight="bold">D110 路线：Cost Model 预剪（本次真实运行）</text>
 <text x="718.0" y="376.0" font-size="10" fill="#3B3B3B" text-anchor="middle">校准 ~2 s（一次性）＋ 静态分析 2.0 ms ＋ 实测 27 次</text>
-<text x="718.0" y="392.5" font-size="10" fill="#3B3B3B" text-anchor="middle">→ 引导搜索 20.0 s，冠军与 D108 全测 3/3 同配置</text>
-<text x="718.0" y="409.0" font-size="10" fill="#3B3B3B" text-anchor="middle">外推同一空间 ≈ 15 s（校准 0.2 + 分析 0.4 + 实测 15 s）</text>
+<text x="718.0" y="392.5" font-size="10" fill="#3B3B3B" text-anchor="middle">→ 引导搜索 20.1 s，冠军与 D108 全测 3/3 同配置</text>
+<text x="718.0" y="409.0" font-size="10" fill="#3B3B3B" text-anchor="middle">外推同一空间 ≈ 17 s（校准 2 + 分析 0.4 + 实测 15 s）</text>
 <text x="718.0" y="425.5" font-size="10" fill="#3B3B3B" text-anchor="middle">搜索成本从『天』压到『分钟』——提速 3.4×（小空间）</text>
 <path d="M 473.7,397.1 Q 488.1,398.9 506.0,398.0 M 493.0,401.0 L 506.0,398.0 L 493.0,395.0" stroke="#3B3B3B" stroke-width="2.2" stroke-linecap="round" fill="none"/>
 <text x="490" y="388" font-size="12" fill="#3B3B3B" text-anchor="middle">换</text>

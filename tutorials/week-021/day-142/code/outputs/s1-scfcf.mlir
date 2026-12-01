@@ -23,44 +23,47 @@ module {
     %5 = arith.cmpi slt, %4, %c6 : index
     cf.cond_br %5, ^bb6, ^bb16
   ^bb6:  // pred: ^bb5
-    %6 = arith.minsi %0, %c4 : index
+    %6 = arith.addi %0, %c2 : index
+    %7 = arith.minsi %6, %c4 : index
+    %8 = arith.addi %2, %c2 : index
+    %9 = arith.minsi %8, %c3 : index
     cf.br ^bb7(%0 : index)
-  ^bb7(%7: index):  // 2 preds: ^bb6, ^bb14
-    %8 = arith.cmpi slt, %7, %6 : index
-    cf.cond_br %8, ^bb8, ^bb15
+  ^bb7(%10: index):  // 2 preds: ^bb6, ^bb14
+    %11 = arith.cmpi slt, %10, %7 : index
+    cf.cond_br %11, ^bb8, ^bb15
   ^bb8:  // pred: ^bb7
     cf.br ^bb9(%2 : index)
-  ^bb9(%9: index):  // 2 preds: ^bb8, ^bb13
-    %10 = arith.cmpi slt, %9, %c3 : index
-    cf.cond_br %10, ^bb10, ^bb14
+  ^bb9(%12: index):  // 2 preds: ^bb8, ^bb13
+    %13 = arith.cmpi slt, %12, %9 : index
+    cf.cond_br %13, ^bb10, ^bb14
   ^bb10:  // pred: ^bb9
-    cf.br ^bb11(%4, %cst : index, f32)
-  ^bb11(%11: index, %12: f32):  // 2 preds: ^bb10, ^bb12
-    %13 = arith.cmpi slt, %11, %c6 : index
-    cf.cond_br %13, ^bb12, ^bb13
+    cf.br ^bb11(%c0, %cst : index, f32)
+  ^bb11(%14: index, %15: f32):  // 2 preds: ^bb10, ^bb12
+    %16 = arith.cmpi slt, %14, %c6 : index
+    cf.cond_br %16, ^bb12, ^bb13
   ^bb12:  // pred: ^bb11
-    %14 = memref.load %arg0[%7, %11] : memref<4x6xf32, strided<[6, 1]>>
-    %15 = memref.load %arg1[%11, %9] : memref<6x3xf32, strided<[3, 1]>>
-    %16 = arith.mulf %14, %15 : f32
-    %17 = arith.addf %12, %16 : f32
-    %18 = arith.addi %11, %c1 : index
-    cf.br ^bb11(%18, %17 : index, f32)
+    %17 = memref.load %arg0[%10, %14] : memref<4x6xf32, strided<[6, 1]>>
+    %18 = memref.load %arg1[%14, %12] : memref<6x3xf32, strided<[3, 1]>>
+    %19 = arith.mulf %17, %18 : f32
+    %20 = arith.addf %15, %19 : f32
+    %21 = arith.addi %14, %c1 : index
+    cf.br ^bb11(%21, %20 : index, f32)
   ^bb13:  // pred: ^bb11
-    memref.store %12, %alloc[%7, %9] : memref<4x3xf32>
-    %19 = arith.addi %9, %c1 : index
-    cf.br ^bb9(%19 : index)
+    memref.store %15, %alloc[%10, %12] : memref<4x3xf32>
+    %22 = arith.addi %12, %c1 : index
+    cf.br ^bb9(%22 : index)
   ^bb14:  // pred: ^bb9
-    %20 = arith.addi %7, %c1 : index
-    cf.br ^bb7(%20 : index)
+    %23 = arith.addi %10, %c1 : index
+    cf.br ^bb7(%23 : index)
   ^bb15:  // pred: ^bb7
-    %21 = arith.addi %4, %c3 : index
-    cf.br ^bb5(%21 : index)
+    %24 = arith.addi %4, %c3 : index
+    cf.br ^bb5(%24 : index)
   ^bb16:  // pred: ^bb5
-    %22 = arith.addi %2, %c2 : index
-    cf.br ^bb3(%22 : index)
+    %25 = arith.addi %2, %c2 : index
+    cf.br ^bb3(%25 : index)
   ^bb17:  // pred: ^bb3
-    %23 = arith.addi %0, %c2 : index
-    cf.br ^bb1(%23 : index)
+    %26 = arith.addi %0, %c2 : index
+    cf.br ^bb1(%26 : index)
   ^bb18:  // pred: ^bb1
     return %alloc : memref<4x3xf32>
   }

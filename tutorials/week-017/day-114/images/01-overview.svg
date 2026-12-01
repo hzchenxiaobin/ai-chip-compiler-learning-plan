@@ -77,7 +77,7 @@
 <path d="M 48.1,568.5 Q 196.4,567.3 341.6,569.1 Q 342.4,630.8 341.2,692.5 Q 194.4,693.9 48.3,692.2 Q 49.1,629.9 48.1,568.5  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#A9C4D4" fill-opacity="0.45"/>
 <text x="60" y="589" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#3B3B3B" text-anchor="start" font-weight="bold">产出 1：合法性清单（主产出）</text>
 <text x="60" y="606" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">legality-checklist.md（机器生成）</text>
-<text x="60" y="622" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">10 条模式 F1/R1/A1~A3/C1/M1~M3</text>
+<text x="60" y="622" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">9 条模式 F1/R1/A1~A3/C1/M1~M3</text>
 <text x="60" y="638" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">每行：终态判定＋目标序列＋排期</text>
 <text x="60" y="654" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">＋暂不支持清单 7 条＋类型表 6 行</text>
 <path d="M 362.6,571.0 Q 511.3,571.5 658.8,571.1 Q 660.2,630.4 659.3,693.3 Q 511.7,692.4 363.8,692.2 Q 362.7,630.8 362.6,571.0  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.45"/>
@@ -89,7 +89,7 @@
 <path d="M 679.1,571.3 Q 825.8,569.3 972.2,571.6 Q 971.2,633.5 971.7,692.6 Q 827.4,690.7 680.4,692.3 Q 678.0,631.9 679.1,571.3  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.45"/>
 <text x="692" y="589" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#3B3B3B" text-anchor="start" font-weight="bold">产出 3：真机验证</text>
 <text x="692" y="606" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">gemm.ll（真 LLVM IR）</text>
-<text x="692" y="622" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">llvmlite 22.1.0：parse+verify+MCJIT</text>
+<text x="692" y="622" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">llvmlite 0.50.0（LLVM 22.1.0）：parse+verify+MCJIT</text>
 <text x="692" y="638" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">执行结果与逐项参考 bitwise 一致</text>
 <text x="692" y="654" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="9.4" fill="#3B3B3B" text-anchor="start">解释器 211 步同样逐位一致</text>
 </svg>

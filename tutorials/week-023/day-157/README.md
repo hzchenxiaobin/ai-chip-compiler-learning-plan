@@ -3,18 +3,18 @@
 > **今日目标**：完成本教程后，你能做到——
 > 1. 写出 **Lowering 文档的主线**（**抽象逐级消失、语义全程保持**——一个 MatMul（main.graph）从图 IR 到机器码的六阶段旅程，每阶段标注"什么在场/什么消失"＋**关键转换**（下一跳的 pass 名））；
 > 2. 串起**六阶段快照**（①图 IR（`matmul+add+relu`——算子语义在场）→②循环 IR（`scf.for＋iter_args(%acc=%bj)`——bias 融 k=0、k 序乘加、cmpf+select）→③cf 层（块＋跳转边——"循环"的结构语义消失）→④LLVM 方言（描述符＋gep——memref 消失、56B 契约新增）→⑤LLVM IR（phi＋`icmp slt`——名字/常量消失、C 合同定形）→⑥机器码（`ldr/fmul` arm64——SSA 消失…；
-> 3. 配**三个关键转换的现场证据**（②→③ scf→cf：`iter_args(%acc=%bj)` 变 `^header(%k,%acc)` 块参数；④→⑤ translate R3：`^merge(%m)` 变 `%11=phi`；⑤→⑥ llc：`load/fmul` 变 `ldr s0/fmul s1`——**每跳都有前后 IR 片段**）；
+> 3. 配**三个关键转换的现场证据**（②→③ scf→cf：`iter_args(%acc=%bj)` 变 `^bb5(%5,%6)` 块参数；④→⑤ translate R3：块参数 `^bb5(%52,%53)` 变 `%59/%60 = phi`；⑤→⑥ llc：`%67 = load/%73 = fmul` 变 `ldr s2, [x19, x14]/fmul s2, s2, s3`——**每跳都有前后 IR 片段（出处 D124 outputs/e2e-run，可 grep）**）；
 > 4. **信息守恒表**（算子语义：② 消失（三层 for 不再"是"MatMul）／shape 决策：⑤ 内联成常量（`icmp slt ..., 4` 的 4=M）／描述符合同：④ 新增（D115 的 56B）／正确性裁判：⑥ 总验（执行＋golden）——D119 的结论在新证据下复述）；
 > 5. **文档的两类读者**（新人——顺着六阶段读懂"数据怎么变"；维护者——debug 时查"哪个转换动了哪层"的地图——**每阶段的关键转换标注就是 debug 的路标**）。
 > **预计时间**：学习 20 分钟＋实践 30 分钟
-> **前置准备**：D119 的七层对账（今天文档的理论蓝本）、D122~D124 的 stage 产物（证据来源）、D155/D156 的架构与 Pass 文档（同系列的姊妹篇）。工具：python3。本文环境：Python 3.9.6，macOS arm64，2026-11-15。
+> **前置准备**：D119 的七层对账（今天文档的理论蓝本）、D121~D124 的 stage 产物（证据来源：stage-1-graph-opt.graph 冻结在 D121 outputs/main，stage-2~stage-5 冻结在 D124 outputs/e2e-run）、D155/D156 的架构与 Pass 文档（同系列的姊妹篇）。工具：python3。本文环境：Python 3.9.6，macOS arm64，2026-11-15。
 > **今日产出**：`code/lowering_doc.py`（文档生成＋六阶段断言）、`code/outputs/lowering-doc.md`（**主产出：Lowering 文档**）＋本文 3 张手绘图。
 
 ## 1. 今天解决什么问题？
 
 第 23 周第三天。计划 D157 条目："用一个 MatMul 示例串联各阶段 IR，标注关键转换。"——Lowering 层的文档化。架构图（D155）给了形状、Pass 文档（D156）给了零件说明——今天给**整条 Lowering 链的旅程叙述**：一个 MatMul 怎么从图变成机器码、每一跳发生了什么。
 
-主线是 D119 的结论："抽象逐级消失、语义全程保持"——但今天的版本**升级了证据**：六阶段快照不再是理论推导，而是 D122~D124 管道的真实产物（stage-1-graph-opt.graph→stage-2-loop.mlir→s4-*.mlir→stage-5.ll→.s）。
+主线是 D119 的结论："抽象逐级消失、语义全程保持"——但今天的版本**升级了证据**：六阶段快照不再是理论推导，而是 D121~D124 同一条 minic 管道的真实产物（D121 的 stage-1-graph-opt.graph→D124 e2e-run 的 stage-2-loop.mlir→s4-*.mlir→stage-5.ll→stage-5.s）。
 
 ## 2. 先看全貌
 
@@ -24,9 +24,9 @@
 
 ## 3. 核心概念
 
-![信息守恒表与文档的两类读者](images/03-conservation.svg)
+![信息守恒表与文档的两类读者](images/02-conservation.svg)
 
-**图 3**：看**四行守恒表＋读者金框**——算子语义（阶段② 消失——三层 for 不再"是"MatMul·红）；shape 决策（阶段⑤ 内联成常量——`icmp slt ..., 4` 的 4=M·橙）；描述符合同（阶段④ 新增——D115 的 56B 契约·绿）；正确性裁判（阶段⑥ 总验——执行＋golden 12/12·蓝）；金框：**Lowering 文档的两类读者——新人（顺着六阶段读懂"数据怎么变"）＋维护者（debug 时查"哪个转换动了哪层"的地图）**。
+**图 2**：看**四行守恒表＋读者金框**——算子语义（阶段② 消失——三层 for 不再"是"MatMul·红）；shape 决策（阶段⑤ 内联成常量——`icmp slt ..., 4` 的 4=M·橙）；描述符合同（阶段④ 新增——D115 的 56B 契约·绿）；正确性裁判（阶段⑥ 总验——执行＋golden 12/12·蓝）；金框：**Lowering 文档的两类读者——新人（顺着六阶段读懂"数据怎么变"）＋维护者（debug 时查"哪个转换动了哪层"的地图）**。
 
 ### 3.1 旅程叙述：每跳都有证据
 
@@ -44,9 +44,9 @@
 
 ## 4. 图解核心机制
 
-![三个关键转换的现场](images/02-scenes.svg)
+![三个关键转换的现场](images/03-scenes.svg)
 
-**图 2**：看**三组前后对照**——②→③（`iter_args(%acc=%bj)`→`^header(%k,%acc)` 块参数——phi 前身）；④→⑤（`^merge(%m)`→`%11=phi`——R3 兑现）；⑤→⑥（`load/fmul`→`ldr s0/fmul s1`——指令选择）——**每跳的前后 IR 是文档最硬的证据**。
+**图 3**：看**三组前后对照**——②→③（`iter_args(%acc=%bj)`→`cf.br ^bb5(%c0, %4 : index, f32)`＋`^bb5(%5,%6)` 块参数——phi 前身）；④→⑤（块参数 `^bb5(%52,%53)`→`%59/%60 = phi`——R3 兑现）；⑤→⑥（`%67 = load/%73 = fmul`→`ldr s2, [x19, x14]/fmul s2, s2, s3`——指令选择）——**每跳的前后 IR 是文档最硬的证据**（出处为 D124 outputs/e2e-run 的冻结产物，图中逐组标注，行行可 grep）。
 
 ## 5. 动手实践
 
@@ -56,8 +56,8 @@
 tutorials/week-023/day-157/
 ├── README.md / images/（3 图）
 └── code/
-    ├── lowering_doc.py / run_all.sh
-    └── outputs/lowering-doc.md（主产出）
+    ├── lowering_doc.py / gen_images.py / run_all.sh
+    └── outputs/（lowering-doc.md（主产出）＋ report.txt）
 ```
 
 一键复现：`cd tutorials/week-023/day-157/code && ./run_all.sh`（约 2 秒）。
@@ -90,3 +90,7 @@ tutorials/week-023/day-157/
 今天的闭环：**主线**——抽象逐级消失、语义全程保持（一个 MatMul 的六阶段旅程）；**快照**——每阶段"在场/消失"＋关键转换（S1 融合/scf→cf/五 convert/R1~R3/llc）；**证据**——三个转换现场的前后 IR（可 grep）；**守恒表**——D119 结论在真实 stage 产物下的复述；**读者**——新人（旅程）＋维护者（debug 地图）。明天 D158 整理测试文档：测试金字塔（L1/L2/L3）＋分类运行命令＋覆盖范围与当前缺口——**"怎么验证这个项目是对的"的一页答案**。
 
 > **第 23 周积分卡**：D155 架构 → D156 Pass 文档 → **D157 Lowering 文档（4/4）** → D158 测试文档 → D159 性能材料 → D160 干净复现 → D161 复盘。
+
+<!-- tutorial-review: v1 -->
+
+<!-- technical-review-applied: v1 -->

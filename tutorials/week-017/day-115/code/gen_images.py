@@ -4,7 +4,7 @@
 风格与 D110~D114 一致：白板涂鸦感——带抖动的贝塞尔手绘路径、马克笔笔触、
 3～4 种柔和强调色（蓝/橙/绿/红）＋米白背景、简单几何形状、手写感字体。
 所有数字来自 outputs/ 的真实冻结运行（func-report.txt /
-func-report-s232.txt，2026-11-13，Python 3.11.4 aarch64，numpy 1.26.4，
+func-report-s232.txt，2026-11-30，Python 3.11.4 aarch64，numpy 1.26.4，
 llvmlite 0.50.0 内嵌 LLVM 22.1.0，gcc 9.4.0）。固定随机种子，图可复现。
 """
 
@@ -166,10 +166,11 @@ def fig1():
          BLUE, 11.5, 10, 0.45, True)
     card(b, 367, 346, 288, 150, "② DataLayout：类型→字节的规则书",
          ["大小：f32=4B，ptr=8B，i64=8B", "对齐：结构体逐成员补齐到边界",
-          "index 位宽＝目标指针宽（64 位）", "rank1/2/3 描述符＝40/56/72B，align 8"],
+          "index 位宽：真实 MLIR 缺省 64 位", "（教学模型随指针宽，dlti 可覆盖）",
+          "rank1/2/3 描述符＝40/56/72B，align 8"],
          GREEN, 11.5, 10, 0.45, True)
     card(b, 679, 346, 288, 150, "③ ABI 基础：字节怎么上寄存器/栈",
-         [">16B 聚合＝调用方复制＋传地址（indirect）", "大返回＝x8 隐式结果指针（sret）",
+         ["非 HFA >16B 聚合＝调用方复制＋传地址", "非 HFA 大返回＝x8 隐式结果指针（sret）",
           "JIT 入口按 C ABI 用 ptr 签名", "证据链：gcc 汇编＋ctypes 实测"],
          ORANGE, 11.5, 10, 0.45, True)
     for x1, x2 in [(343, 367), (655, 679)]:
@@ -247,10 +248,11 @@ def fig2():
     # 左下：胶水（三类）
     card(b, 50, 340, 430, 190, "半转换产物里的 8 条胶水（unrealized_conversion_cast）",
          ["入口参数已换新类型，残留 op 还要旧值 → 源物化：",
-          "  %a_m = cast %a : !llvm.struct<...> -> memref<...>   ×2",
-          "  %c0_i = cast %c0 : i64 -> index   ×5（scf.for 还要 index）",
+          "  %a_m = cast %a : !llvm.struct<...> to memref<...>   ×2",
+          "  %c0_i = cast %c0 : i64 to index   ×5（scf.for 还要 index）",
           "返回值要新类型，旧值要换新 → 目标物化：",
-          "  %c_d = cast %c : memref<...> -> !llvm.struct<...>   ×1",
+          "  %c_d = cast %c : memref<...> to !llvm.struct<...>   ×1",
+          "（真实语法：类型分隔符是 to——BuiltinOps.td 的 assemblyFormat）",
           "账本：D116 的 M1~M3/A2~A3 逐条消费这些旧值；",
           "D117 导出前由 reconcile-unrealized-casts 清零"],
          GREEN, 11.5, 10.2, 0.42, True)
@@ -258,7 +260,7 @@ def fig2():
     # 右下：ABI 三形态
     card(b, 510, 340, 465, 190, "ABI 三形态：同一个 offset=42 的真机实测（aarch64）",
          ["✓ define @f(ptr %d)＋ctypes 传 &desc → 读到 42",
-          "  C ABI 上 >16B 聚合本来就'间接传'：gcc 实测 getoff_c(按值)",
+          "  C ABI 上非 HFA >16B 聚合'间接传'：gcc 实测 getoff_c(按值)",
           "  与 getoff_p(指针) 汇编一字不差：ldr x0,[x0,16]",
           "✗ define @f(ptr byval(%desc) %d) → 错位（LLVM 从参数栈区读）",
           "✗ define @f({ptr,ptr,i64,...} %d) → 错位（LLVM 自行拆传）",
@@ -269,8 +271,8 @@ def fig2():
     b.append(text(50, 560, "GEMM 的 ABI 账单（来自签名转换表的字节账）", 12.5, INK, "start", True))
     bill = [("参数 %a", "56B 描述符", "调用方复制，x0 传副本地址"),
             ("参数 %b", "56B 描述符", "x1 传副本地址"),
-            ("参数合计", "112B", "D114'56 字节按值传参'伏笔的兑现"),
-            ("返回 %c", "56B 描述符", "大聚合返回：x8 隐式结果指针（sret）")]
+            ("参数合计", "112B", "两份 56B——本系列的参数建模口径"),
+            ("返回 %c", "56B 描述符", "非 HFA 大聚合返回：x8 隐式指针（sret）")]
     bx = 50
     for i, (what, size, how) in enumerate(bill):
         w = 222
@@ -285,6 +287,8 @@ def fig2():
     b.append(text(510, 708, "多结果函数：≥2 个结果在 MLIR 层打包成 !llvm.struct<(...)>（S9 例：struct<(desc,desc)>＝112B，align 8）",
                   10.5, MUTED, "middle"))
     b.append(text(510, 728, "真机验证：peek 用 ptr 签名读连续/转置布局全点 bitwise 对；mul2_out 演示 sret 式双出口",
+                  10.5, MUTED, "middle"))
+    b.append(text(510, 748, "注：单个 56B 描述符参数是本系列的建模；真实 MLIR 默认把 memref 参数展开成逐字段标量（rank2＝2×ptr＋5×i64）；返回侧打包与真实 MLIR 一致",
                   10.5, MUTED, "middle"))
     save("02-mechanism.svg", b)
 
@@ -332,9 +336,11 @@ def fig3():
           "  连续 4×6：24/24 点",
           "  转置 4×3（strides (1,4)）：12/12 点",
           "  mul2_out：ret=23，out=46 双出口对",
+          "  按值传 56B Desc：x0＝libffi 副本",
+          "  地址（echo 回传 ≠ 原对象地址）",
           "gcc -O2 -S（C ABI ground truth）：",
           "  getoff_c ≡ getoff_p：ldr x0,[x0,16]",
-          "  → >16B 聚合'间接传'，按值＝指针",
+          "  → 非 HFA >16B 聚合'间接传'，按值＝指针",
           "  make_desc 写 [x8] → sret 返回",
           "  sizeof(struct desc)＝退出码 56",
           "TargetData 对账：56B/align8/",
@@ -345,15 +351,15 @@ def fig3():
     b.append(text(50, 348, "探针与误用对照：故意犯的错，真机咬得住", 12.5, INK, "start", True))
     card(b, 45, 364, 460, 190, "④ 描述符填错（ABI 版探针，确定性错值）",
          ["P1 strides 填反（[6,1] 写成 [1,6]）：20/24 点错，max|diff|=25",
-          "  ——对角线 3 点碰巧读对：巧合不等于正确（i=j 时地址恰好相同）",
+          "  ——对角线 4 点碰巧读对：巧合不等于正确（i=j 时地址恰好相同）",
           "P2 offset 错填 8：24/24 点错，max|diff|=8",
           "  ——整体错位 8 个元素，全局读偏",
-          "两例都真机可复现；对照 D114 P1（仿真层面 2 个 NaN＋120.13）：",
+          "两例都真机可复现；对照 D114 P1（仿真层面 2 个 NaN＋120.0132）：",
           "描述符错误在任何一层都会暴露——填表、翻译、调用一回事"],
          RED, 11.5, 10.3, 0.42, True)
     card(b, 530, 364, 460, 190, "⑤ ABI 形态误用（错位，值随环境变化）",
-         ["byval 形态读到 281474053336576（一次运行的实测值，非确定）",
-          "直接聚合形态读到 281474053336512（同上）",
+         ["byval 形态读到 281474176544432（冻结运行值，随环境变化）",
+          "直接聚合形态读到 281474176544368（同上）",
           "正确形态（ptr）读到 42 —— 三种形态读同一个字段",
           "错位值是栈上残留内容，随调用环境变化；",
           "但'错'本身是确定的：签名形态＝ABI 合同，双方必须一致",
@@ -369,7 +375,7 @@ def fig3():
         col = i % 3
         row = i // 3
         b.append(text(190 + col * 320, 632 + row * 22, f"✓ {c}", 11, GREEN, "middle"))
-    b.append(text(510, 696, "环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ gcc 9.4.0 / aarch64 Linux · 2026-11-13 冻结运行",
+    b.append(text(510, 696, "环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ gcc 9.4.0 / aarch64 Linux · 2026-11-30 冻结运行",
                   10, MUTED, "middle"))
     save("03-example.svg", b)
 

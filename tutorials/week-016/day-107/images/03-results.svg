@@ -39,7 +39,7 @@
 <text x="882" y="164" font-size="12" fill="#5a7d4e" text-anchor="middle" font-weight="bold">→ 结论成立</text>
 <path d="M 55.0,399.6 Q 277.0,399.7 496.8,400.2 Q 497.1,466.2 496.9,531.8 Q 275.8,533.1 56.2,532.9 Q 56.4,466.8 55.0,399.6 Z" stroke="#3B3B3B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.22"/>
 <text x="276" y="422" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">翻车现场 ①：U=8 在 CPython 里反而慢</text>
-<text x="276" y="442" font-size="10" fill="#6b6257" text-anchor="middle">D96 的 C++ 账：展开省循环开销（U=8 机器码 3.2×）</text>
+<text x="276" y="442" font-size="10" fill="#6b6257" text-anchor="middle">D96 的 C++ 账：展开省循环开销（代价：U=8 机器码体积 3.2×）</text>
 <text x="276" y="460" font-size="10" fill="#3B3B3B" text-anchor="middle">CPython 的账：Ci[v3 + u] 每条多一次加法＋下标，</text>
 <text x="276" y="478" font-size="10" fill="#3B3B3B" text-anchor="middle">比省下的 FOR_ITER 更贵 → 57.36 → 70.93（+23.6%）</text>
 <text x="276" y="500" font-size="10.5" fill="#C97B7B" text-anchor="middle" font-weight="bold">『看起来该快的变换』必须实测——这就是工具存在的理由</text>

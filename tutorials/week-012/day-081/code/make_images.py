@@ -140,7 +140,7 @@ def fig1():
         ("② 选方案", "对称 / 非对称", 140, None),
         ("③ 算参数", "scale, zero_point", 170, BLUE),
         ("④ 量化", "round + 平移 + 饱和", 190, None),
-        ("⑤ 反量化 + 验证", "范围内误差 ≤ 1 格", 160, None),
+        ("⑤ 反量化 + 验证", "范围内误差 ≤ 半格", 160, None),
     ]
     x = 50
     xs2 = []
@@ -261,8 +261,8 @@ def fig2():
     b.append(dot(152, yI + 125, RED, 6))
     b.append(arrow(152, yI + 125, 157, yI + 125, RED, 2.0))
     b.append(text(285, yI + 122, "落在两格之间 → 就近靠档", 12.5, INK))
-    b.append(text(285, yI + 142, "≤ scale/2 = 0.0069；zp 取整再添 ≤ 半格", 12.5, INK))
-    b.append(text(285, yI + 158, "→ 总误差上界 1 格（scale）", 12.5, SOFT))
+    b.append(text(285, yI + 142, "误差 ≤ scale/2 = 0.0069", 12.5, INK))
+    b.append(text(285, yI + 158, "zp 是整数，往返相消不添税", 12.5, SOFT))
 
     # 右下：饱和
     b.append(srect(510, yI + 66, 430, 96, L_RED, RED, 2.4))

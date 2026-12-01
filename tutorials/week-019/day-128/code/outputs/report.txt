@@ -2,11 +2,11 @@
 环境：Python 3.9.6｜Darwin arm64｜Homebrew clang version 23.1.5
 
 [TP1] E1 静态基线：shape 固化的形态
-== E1 静态基线（D124 原版语义）==
+== E1 静态基线（D124 原版语义·shape 相关部分）==
   ok=True｜.ll 95 行、ssa 65、extractvalue 17、icmp 3
 == E2 动态签名（shape 进描述符）==
   ok=True｜.ll 104 行、ssa 74、extractvalue 23、icmp 3
-  —— 动态版代价：多 23 次描述符读回（静态版 0）
+  —— 动态版代价：extractvalue 17 → 23（+6；静态版也读描述符字段，并非 0）
   [PASS] 静态管道全通（.ll 95 行）
 
 [TP2] E2 动态签名：shape 进描述符的代价
@@ -22,9 +22,9 @@ shape 8x8@8x8 : PASS（对角×2 缩放，C[3][5]=58.0 vs golden 58.0）
 
 [TP4] 动态代价量化：指令数对照
   .ll 行数：静态 95 → 动态 104（+9%）
-  extractvalue：17 → 23（+6——3 个 dim 各读 2 处）
-  核心循环指令（phi/fmul）：不变——动态化只加头部开销
-  [PASS] 代价量化入档（+9 行、+6 extractvalue、循环体不变）
+  extractvalue：17 → 23（+6——3 处 dim 读回（头部）＋3 处 stride 读回（循环体））
+  核心循环指令（phi/fmul）：4/1 → 4/1（计数不变——乘加链不动；循环体边界/地址计算指令实际不同）
+  [PASS] 代价量化入档（+9 行：头部 +6、循环体 +3）
 
 汇总
   PASS: 5  FAIL: 0

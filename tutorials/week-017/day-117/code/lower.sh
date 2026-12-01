@@ -10,14 +10,15 @@
 #   <前缀>-3.ll                    阶段 3：mlir-translate 导出的 LLVM IR
 #   <前缀>-3.s                     阶段 4：llc 编译到汇编（证明可编译，不执行）
 #
-# "必要 Pass"清单（每条 pass 负责一层，右侧是对 D114 模式编号的接管关系）：
+# "必要 Pass"清单（右侧是对 D114 模式编号的接管关系；实测分工不均——
+#   本版 MLIR 的 func 站还内嵌 arith/cf 的转换模式，cf/arith 两站对本输入空转）：
 #   --canonicalize --cse           MLIR 级优化（折叠朴素冗余）
 #   --convert-scf-to-cf            C1：scf.for 拆四块（init/header/body/latch）
 #   --finalize-memref-to-llvm      M1/M2/M3：读写/分配 -> 描述符字段操作
 #   --convert-func-to-llvm         F1：签名 -> llvm.func（memref 按 7 字段展开）
 #   --convert-cf-to-llvm           cf.br/cond_br -> llvm.br/cond_br
 #   --convert-arith-to-llvm        A2/A3：arith 整数/浮点 -> llvm 指令
-#   --convert-index-to-llvm        index -> i64（清 i64<->index 胶水的前半）
+#   --convert-index-to-llvm        折叠 cast 链：中间态 11 -> 6 条（本输入无 index 方言 op）
 #   --reconcile-unrealized-casts  胶水清零（管道中间态实测 6 条）
 set -euo pipefail
 

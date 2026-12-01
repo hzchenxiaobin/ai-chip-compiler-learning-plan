@@ -256,6 +256,7 @@ def report_deps() -> str:
         ("WAR 反依赖", "Compute(k) → Load A/B(k+1)", "A/B 槽(SRAM)", "新搬运会覆盖还没读完的块", "S2：等计算完成再发起"),
         ("RAW 真依赖", "Compute(末圈) → Store C", "C 槽(SRAM)", "写回的是最终累加结果", "S3：等累加完成"),
         ("WAR 反依赖", "Store C(本块) → C←0(下块)", "C 槽(SRAM)", "下块初始化会覆盖待写回数据", "S4：等写回完成"),
+        ("WAR 反依赖", "读 bias(本块) → Load bias(下块)", "bias 槽(SRAM)", "下块 bias 载入覆盖本块已读的槽", "程序顺序兜底（等待 0，不单独计数）"),
         ("WAW 输出依赖", "Store X → 写 Y（同一段 HBM）", "HBM workspace", "D100 复用：两个写必须有序", "DMA 引擎按提交顺序执行"),
     ]
     for r in rows:
@@ -386,7 +387,7 @@ def self_test() -> list:
         utils.append(s2["comp_util"])
     check("DMA 倍速扫描：利用率单调上升", all(a < b for a, b in zip(utils, utils[1:])))
     check("DMA 带宽×8 后计算利用率仍 < 100%（单缓冲天花板）", utils[-1] < 1.0)
-    check("每圈时长与带宽无关地等于 Load+Compute（串行）",
+    check("×0.5 带宽行利用率 = 512/1601（逐项分解对账：计算 512＋搬入 1024＋Store 64＋bias 1）",
           abs(utils[0] - 512 / (512 + 1024 + 64 + 1)) < 1e-9)
 
     # Tile 扫描：空间与利用率

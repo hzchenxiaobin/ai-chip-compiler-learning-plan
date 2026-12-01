@@ -128,7 +128,7 @@ def main():
     ir = gen_block_v2(g2, tile=(2, 2, 3))
     open(os.path.join(OUT, "block-v2.mlir"), "w").write(ir)
     r = run_s45(ir, os.path.join(OUT, "v2-run"), llvm_bin=LLVM)
-    print(f"  v2 生成＋七 pass：{'PASS' if r['ok'] else 'FAIL'}")
+    print(f"  v2 生成＋八 pass：{'PASS' if r['ok'] else 'FAIL'}")
     print(f"  （min 钳制的完整 addi+minsi 表达是教学边界——README 6.1 详述）")
 
     print("\n== C2 参数校验负例 ==")
@@ -154,7 +154,7 @@ def main():
                     llvm_bin=LLVM)
         ok = r["ok"]
         n_pass += ok
-        print(f"  tile={tile}（{name}）：{'PASS 七 pass 全通' if ok else 'FAIL'}")
+        print(f"  tile={tile}（{name}）：{'PASS 八 pass 全通' if ok else 'FAIL'}")
     print(f"  {n_pass}/3 极端全过（不许崩）")
 
     checks = [

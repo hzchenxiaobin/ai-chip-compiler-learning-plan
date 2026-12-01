@@ -4,8 +4,8 @@
 // 会被 finalize-memref-to-llvm 的 identity 检查拒绝（见 README 常见错误 1）。
 // 故意保留三处"朴素冗余"：下界写成 6-6、上界写成 2×2 和 3+(6-6)、
 // 重复常量 %c1a/%c1b——用于"优化前后 MLIR"对照（canonicalize + CSE 折叠）。
-// llvm.emit_c_interface 让 mlir-translate 自动生成 _mlir_ciface_gemm
-// 包装（D116 手写包装的真工具版，D118 执行时按 C 合同调用）。
+// llvm.emit_c_interface 让 --convert-func-to-llvm 生成 _mlir_ciface_gemm
+// 包装（方言层就有，mlir-translate 只照实翻译；D118 按 C 合同调用）。
 module {
   func.func @gemm(%a: memref<4x6xf32, strided<[6, 1]>>,
                   %b: memref<6x3xf32, strided<[3, 1]>>) -> memref<4x3xf32>

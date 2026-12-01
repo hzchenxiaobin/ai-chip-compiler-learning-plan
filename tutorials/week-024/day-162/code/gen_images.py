@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 162 天 3 张 SVG。种子 162。"""
+"""第 162 天 4 张 SVG。种子 162。"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -29,6 +29,22 @@ def text(x, y, s, size=13, fill=INK, anchor="middle", bold=False, mono=False):
     fam = "'Courier New',monospace" if mono else FONT
     return (f'<text x="{x}" y="{y}" font-family="{fam}" font-size="{size}" '
             f'fill="{fill}" text-anchor="{anchor}"{wt}>{s}</text>')
+def hand_line(x1, y1, x2, y2, sw=1.8, stroke=INK):
+    mx, my = (x1 + x2) / 2 + jit(1.5), (y1 + y2) / 2 + jit(1.5)
+    d = (f"M {x1 + jit():.1f},{y1 + jit():.1f} "
+         f"Q {mx:.1f},{my:.1f} {x2 + jit():.1f},{y2 + jit():.1f}")
+    return (f'<path d="{d}" stroke="{stroke}" stroke-width="{sw}" '
+            f'stroke-linecap="round" fill="none"/>')
+def arrow_head(x, y, dx, dy, sw=1.8, stroke=INK, size=8):
+    ang = math.atan2(dy, dx)
+    p1 = (x + size * math.cos(ang + math.pi * 0.82) + jit(0.8),
+          y + size * math.sin(ang + math.pi * 0.82) + jit(0.8))
+    p2 = (x + size * math.cos(ang - math.pi * 0.82) + jit(0.8),
+          y + size * math.sin(ang - math.pi * 0.82) + jit(0.8))
+    d = (f"M {p1[0]:.1f},{p1[1]:.1f} L {x + jit(0.8):.1f},{y + jit(0.8):.1f} "
+         f"L {p2[0]:.1f},{p2[1]:.1f}")
+    return (f'<path d="{d}" stroke="{stroke}" stroke-width="{sw}" '
+            f'stroke-linecap="round" stroke-linejoin="round" fill="none"/>')
 def svg_open(w=W, h=H):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
             f'viewBox="0 0 {w} {h}">'
@@ -46,9 +62,9 @@ def fig1():
     qs = [
         ("为什么需要多层 IR", "七层对账（D119）＋分层优化的分工",
          "融合在图层（需要算子语义）｜展开在 LLVM 层（需要指令信息）"),
-        ("MLIR 解决什么问题", "D57~118 的 dialect 链＋七 pass（D117）",
+        ("MLIR 解决什么问题", "前端图优化（D57~84）＋转换五 pass（D114~117）＋LLVM 执行（D118）",
          "前端只写差异（mini 方言）——SSA/Pass/LLVM 复用"),
-        ("SSA 有什么价值", "D113 R3（块参数→phi）＋D151 展开 8.4×",
+        ("SSA 有什么价值", "D113 R3（块参数→phi）＋D117 O2 展开（fmul 1→18）",
          "fmul 1→18 的安全重排依赖 SSA 的显式数据流"),
     ]
     for i, (q, ev, note) in enumerate(qs):
@@ -69,7 +85,7 @@ def fig2():
         ("① 结论", "每层只面对一类问题——领域语义与执行细节分层处理", GREEN, "10 秒"),
         ("② 机制", "翻译类比（不直译甲骨文）＋技术对应（pass 只懂本层）", BLUE, "30 秒"),
         ("③ 项目例子", "minic 七层＋两个优化的分层（融合在图/展开在 LLVM）", ORANGE, "60 秒"),
-        ("④ 限制", "层多有转换开销（D119 信息守恒）——权衡不是越多越好", RED, "20 秒"),
+        ("④ 限制", "层多有代价（D119 信息只减不增＋转换开销）——权衡不是越多越好", RED, "20 秒"),
     ]
     for i, (name, body, color, time) in enumerate(segs):
         y = 60 + i * 100
@@ -96,11 +112,55 @@ def fig3():
         for j, line in enumerate(body.split("\n")):
             b.append(text(540, y + 56 + j*24, line, 10.5))
     b.append(hand_rect(60, 380, 960, 60, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 404, "两题各有正反例——「融合不总是更快」的反例是本仓库最硬的实测（0.3×/1.7×）", 11.5, bold=True))
+    b.append(text(W/2, 404, "两题各有正反例——优化失效的反例是本仓库最硬的实测（tile 负优化 0.4×·D151／O2 收益悬殊 2.5×~17.8×·D152）", 11.5, bold=True))
     b.append(text(W/2, 426, "面试官问「你的优化什么时候失效」时的标准弹药", 10.5))
-    save("03-tomorrow.svg", "".join(b), h=450)
+    save("04-tomorrow.svg", "".join(b), h=450)
+
+def fig4():
+    b = []
+    b.append(text(W/2, 34, "七层分工：融合在图、展开在 LLVM——优化放在信息所在的那层", 16, bold=True))
+    layers = [
+        ("① 图/算子层（mini 方言）", "算子语义“这是 MatMul”——融合在这层（D121）", ORANGE),
+        ("② scf 循环层", "循环序／tiling（D143 块循环）", BLUE),
+        ("③ cf 控制流层", "基本块＋cond_br（phi 前身）", BLUE),
+        ("④ LLVM Dialect", "MLIR 里的 llvm.* 形态", BLUE),
+        ("⑤ LLVM IR（.ll）", "指令级信息（D117：62 条 SSA 指令）", GREEN),
+        ("⑥ 优化后 IR", "opt -O2：fmul 1→18（D117）", GREEN),
+        ("⑦ 机器码", "寄存器分配＋指令选择", BLUE),
+    ]
+    for i, (name, note, color) in enumerate(layers):
+        y = 56 + i * 66.5
+        b.append(hand_rect(68, y, 392, 61, fill=color, opacity=0.3))
+        b.append(text(264, y + 26, name, 12.5, bold=True))
+        b.append(text(264, y + 47, note, 9.5, fill=MUTED))
+    b.append(hand_line(492, 76, 492, 490, sw=1.8))
+    b.append(arrow_head(492, 496, 0, 1, sw=1.8))
+    b.append(hand_rect(559, 57, 451, 122, fill=ORANGE, opacity=0.28))
+    b.append(text(785, 84, "融合决策（D121）", 13, bold=True))
+    b.append(text(785, 110, "需要算子语义：“这两个算子融合会更快吗？”", 10.5))
+    b.append(text(785, 134, "只有图/算子层答得出", 10.5))
+    b.append(text(785, 158, "→ 融合钉在 ① 层（11→5 节点）", 10.5, fill=MUTED))
+    b.append(hand_line(556, 100, 470, 95, sw=1.4))
+    b.append(arrow_head(466, 94, -1, 0, sw=1.4))
+    b.append(text(785, 236, "Lowering 一路向下：信息只减不增（D119）", 10.5, bold=True))
+    b.append(text(785, 260, "每层丢一些上层信息、转换有开销", 10.5, fill=MUTED))
+    b.append(text(785, 284, "——所以层不是越多越好（限制段素材）", 10.5, fill=MUTED))
+    b.append(hand_line(552, 258, 520, 258, sw=1.4))
+    b.append(arrow_head(514, 258, -1, 0, sw=1.4))
+    b.append(hand_rect(560, 328, 451, 122, fill=GREEN, opacity=0.28))
+    b.append(text(785, 356, "O2 展开（D151）", 13, bold=True))
+    b.append(text(785, 382, "需要指令级信息：展开空间、循环形态", 10.5))
+    b.append(text(785, 406, "只有 LLVM 层才知道（D117：fmul 1→18）", 10.5))
+    b.append(text(785, 430, "→ 展开钉在 ⑤⑥ 层（D151：O2 5.4×）", 10.5, fill=MUTED))
+    b.append(hand_line(556, 400, 470, 388, sw=1.4))
+    b.append(arrow_head(466, 386, -1, 0, sw=1.4))
+    b.append(hand_rect(70, 539, 940, 66, fill="#F5E9C8", opacity=0.85))
+    b.append(text(W/2, 568, "每个优化放在信息所在的那层——① 层有算子语义（融合·D121）｜⑤⑥ 层有指令信息（展开·D151）", 11.5, bold=True))
+    b.append(text(W/2, 592, "层的代价：转换开销＋每层丢一些上层信息（D119 信息对账）——层不是越多越好", 10.5))
+    save("03-layers.svg", "".join(b), h=640)
 
 if __name__ == "__main__":
     fig1()
     fig2()
     fig3()
+    fig4()

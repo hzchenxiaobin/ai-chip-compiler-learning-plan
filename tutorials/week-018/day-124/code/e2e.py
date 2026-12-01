@@ -4,7 +4,8 @@
 D122 的 S2 只写了循环壳（tile 层），点循环是注释；S6 是骨架。今天补全两块：
 
   1. gen_loop_ir_full：点循环真实展开（load/mulf/addf/store 逐点写全，
-     bias 融在 k=0 圈——D85~90 任务单的语义；无 tile 壳简化为朴素三重循环，
+     bias 融在 k=0 圈——iter_args 初值机制出自 D85~90 任务单（初值 0.0），
+     bias 进初值的融合语义来自 D121 的合同；无 tile 壳简化为朴素三重循环，
      tile 壳版本留给 D125 对照）
   2. verify_e2e：编译产物（.ll 经 llc/clang 或直接 JIT）在真实数据上执行，
      与 numpy golden 逐点 bitwise 对照——S6 的第一份真实现
@@ -203,7 +204,9 @@ def verify_e2e(ll_path: str, out_dir: str, llvm_bin: str = "") -> dict:
         return {"ok": False, "detail": ["E205 clang 未找到"]}
 
     golden = golden_numpy()
-    g_str = ", ".join(f"{v:.6f}f" for v in golden.flatten())
+    # %.9g（9 位有效数字）：f32 逐位往返所需的最少十进制位数——
+    # %.6f 不够（随机数据下部分点格式化→解析回 f32 会差 1 ULP）
+    g_str = ", ".join(f"{v:.9g}f" for v in golden.flatten())
     a_str = ", ".join(f"{v}f" for row in A_DATA for v in row)
     b_str = ", ".join(f"{v}f" for row in B_DATA for v in row)
     bias_str = ", ".join(f"{v}f" for v in BIAS_DATA)

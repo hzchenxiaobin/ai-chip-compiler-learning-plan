@@ -143,7 +143,7 @@ def fig1():
     # 底部：面试口径
     b.append(hand_rect(60, 712, W - 120, 74, fill="#F5E9C8", opacity=0.75))
     b.append(text(W/2, 734, "面试口径：为什么不能只看最终 LLVM IR 理解整个编译器？", 12.5, bold=True))
-    b.append(text(W/2, 754, "① 信息只减不增——Tile/融合/布局的'为什么'在上层被消费；② 新信息有出处——描述符/malloc/sret 是中间层的合同；", 10.5))
+    b.append(text(W/2, 754, "① 信息只减不增——Tile/融合/布局的'为什么'在上层被消费；② 新信息有出处——描述符/malloc/sret 式包装是中间层的合同；", 10.5))
     b.append(text(W/2, 772, "③ 优化抹平朴素形态——fmul 1→18 是优化器决定，反向读 IR 分不清作者决策与优化器决策", 10.5))
     save("01-lowering-map.svg", "".join(b), h=800)
 
@@ -157,14 +157,14 @@ def fig2():
 
     # 三条泳道
     cases = [
-        ("案例 A：'这是融合过的 MatMul+Bias'", 
-         ["图：bias 融进 MatMul（D78~D81 决策）", "循环：bias 加在 k=0 圈（任务单写死）",
-          "LLVM IR：k=0 的 add 看起来与任何 add 无异", "机器码：fmul/fadd 流里找不到'bias'概念"],
-         "✗ 最终 IR 只见三层 for＋一个 add；'为什么 bias 在这'永远消失了"),
-        ("案例 B：'Tile 32×64 是搜出来的'",
-         ["图：D106 候选空间→D111 调优冠军", "循环：边界常量 32/64 内联进 scf.for",
-          "LLVM IR：icmp slt i64 %38, 4（数字在、来历没了）", "机器码：subs/cmp 立即数"],
-         "✗ 数字活下来了，'搜索'这件事死了——反向读 IR 只能猜'32 是拍的还是算的'"),
+        ("案例 A：'这是融合过的 MatMul+Bias'",
+         ["图：bias 融进 MatMul（D53 融合，k=0 圈约定见 D102/D103/D105）", "循环：bias 加在 k=0 圈（任务单写死）",
+           "LLVM IR：k=0 的 add 看起来与任何 add 无异", "机器码：fmul/fadd 流里找不到'bias'概念"],
+          "✗ 最终 IR 只见三层 for＋一个 add；'为什么 bias 在这'永远消失了"),
+        ("案例 B：'Tile 32³ 是搜出来的'",
+          ["图：D106 候选空间\n→D111 冠军 32³ ikj U=1", "循环：tile 变 scf.for 边界常量",
+           "LLVM IR：边界常量变 icmp 立即数（来历没了）", "机器码：cmp 立即数（数字在、来历没了）"],
+          "✗ 数字活下来了，'搜索'这件事死了——反向读 IR 只能猜'32 是拍的还是算的'"),
         ("案例 C：'malloc 要有人 free'",
          ["图：计划式内存（D105）——没有 alloc 概念", "循环：memref.alloc() 出现",
           "方言：call @malloc＋declare（D117 M3）", "执行：malloc 债务显形（D118 挂账 D131）"],
@@ -221,10 +221,10 @@ def fig3():
     b.append(hand_rect(80, 196, 480, 150, fill="#F5E9C8", opacity=0.7))
     b.append(text(320, 220, "第 17 周总账", 13.5, bold=True))
     lines = [
-        "· 六天全部 PASS：8+7+8+9+22+12 = 66 项",
+        "· 六天全部 PASS：5+7+8+9+22+12 = 63 项",
         "· 可执行里程碑：教学仿真（D113~D116）→ 真工具（D117）→ 真执行（D118）",
         "· 双环境验证：aarch64 Linux/LLVM 18 ↔ macOS arm64/LLVM 23",
-        "   （跨版本 census：94↔97 op，胶水均 0，undef→poison 改名）",
+        "   （跨版本 census：94↔97 op，胶水均 0，undef→poison）",
         "· 跨天账本：残账 C1×4（D115 挂）→ D117 清；胶水 8→6→0 全程可追",
     ]
     for j, s in enumerate(lines):

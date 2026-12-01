@@ -2,8 +2,10 @@
 """第 115 天：转换函数与类型——函数级 Conversion 骨架（F1/R1/A1＋类型测试＋真机 ABI 验证）。
 
 真实工具链里，今天对应的是最终 Lowering 管道的第一段实现：
-  convert-func-to-llvm 中的"函数签名转换"（含 memref 参数 → 描述符结构体、
-  多结果打包、入口块参数换类型），以及 arith.constant → llvm.mlir.constant。
+  convert-func-to-llvm 中的"函数签名转换"（真实 MLIR 默认把 memref 参数展开成
+  描述符字段的标量序列、把多结果打包、把入口块参数换类型；本教学版把每个 memref
+  参数建模成单个描述符结构体——与真实 MLIR 返回侧的打包形式同族的教学简化），
+  以及 arith.constant → llvm.mlir.constant。
 本环境没有 mlir-opt（与 D57~D114 一致），所以用 Python 复刻 DialectConversion 的
 角色分工（TypeConverter / ConversionTarget / ConversionPattern / 驱动器），
 类型与 DataLayout 的每个数字都交给真 LLVM（llvmlite 内嵌 LLVM 22.1.0）核对，
@@ -15,7 +17,9 @@ C ABI 的证据链交给本机 gcc（9.4.0）产出的汇编核对。
   ② 类型测试：签名兑换表 10 组样例＋两道闸（tensor / 动态 memref 拒收）＋
      DataLayout 数字逐项与真机 TargetData 对账（56B / align 8 / 偏移 0,8,16,24,40）；
   ③ 真机：JIT 出 peek / mul2_out / echo，用 ctypes 按 C ABI 调用，逐点 bitwise 比对；
-     gcc 编译 getoff_c(按值) 与 getoff_p(指针)——汇编一字不差，是大聚合"间接传"的证据。
+     把 56B Desc 按值传给 ptr 形参时，echo 回传的是 libffi 副本地址（≠ 原对象地址）；
+     gcc 编译 getoff_c(按值) 与 getoff_p(指针)——汇编一字不差，是非 HFA 大聚合
+     "间接传"的证据。
 
 用法：
   python3 func_lowering.py                       # 主运行：TP1~TP9＋探针，写 outputs/
@@ -65,8 +69,10 @@ class TeachingDataLayout:
 
     真实 LLVM 的 data layout 字符串（如 aarch64 的
     e-m:e-...-i64:64-...）记录端序、指针宽度、各类型大小/对齐；
-    真实 MLIR 也有对应的 DataLayout 系统（ModuleOp 可携带 datalayout，
-    index 的位宽由目标指针宽度决定）。这里用一张小表＋顺序布局算法复刻。
+    真实 MLIR 也有对应的 DataLayout 系统（ModuleOp 可携带 datalayout 属性；
+    index 的位宽缺省固定 64 位，可用 dlti 条目覆盖，与指针宽度无关——本教学
+    模型把它绑在指针宽度上，64 位目标上结论恰好相同）。这里用一张小表＋
+    顺序布局算法复刻。
     """
 
     SCALAR = {  # 类型: (ABI 大小 B, ABI 对齐 B)
@@ -77,7 +83,7 @@ class TeachingDataLayout:
     def __init__(self, pointer_bits: int = 64):
         self.pointer_bits = pointer_bits
         self.SCALAR["ptr"] = (pointer_bits // 8, pointer_bits // 8)
-        # index 位宽随目标指针宽度（64 位目标 -> i64）——D114 类型表的同一条规则
+        # 教学简化：index 位宽随指针宽度（真实 MLIR 缺省固定 64 位，dlti 可覆盖）
         self.index_bits = pointer_bits
 
     def index_llvm(self) -> str:
@@ -178,7 +184,8 @@ def pack_results(result_types: list[str]) -> dict:
     """结果打包规则：0 个 -> void；1 个 -> 兑换类型；≥2 个 -> 打包成 LLVM 结构体。
 
     真实 MLIR 的 FuncToLLVM 对多结果函数同样把结果打包进一个字面结构体
-    （packFunctionResults 的行为）；返回大结构体在 C ABI 上走隐式结果指针（见 TP7）。
+    （packFunctionResults 的行为）；非 HFA 的返回大结构体在 C ABI 上走隐式
+    结果指针（见 TP7）。
     """
     convs = [conv_type(t) for t in result_types]
     if not convs:
@@ -350,17 +357,17 @@ def emit_partial_ir(src: str) -> tuple[str, int]:
                 old = a.split(":")[1].strip()
                 new = conv_type(old)["llvm"]
                 out.append(f"{indent}  %{n}_m = builtin.unrealized_conversion_cast %{n} : "
-                           f"{new} -> {old}   // 胶水：入口参数已换新类型，残留 op 还要旧值")
+                           f"{new} to {old}   // 胶水：入口参数已换新类型，残留 op 还要旧值")
                 rename[f"%{n}"] = f"%{n}_m"
                 casts += 1
             continue
         m = re.match(r"%(?P<res>\w+) = arith\.constant (?P<val>-?[\d.]+) : (?P<ty>\w+)", s)
         if m:
             new_ty = conv_type(m.group("ty"))["llvm"]
-            out.append(f"{indent}%{m.group('res')} = llvm.mlir.constant {m.group('val')} : {new_ty}")
+            out.append(f"{indent}%{m.group('res')} = llvm.mlir.constant({m.group('val')} : {new_ty}) : {new_ty}")
             if m.group("ty") != new_ty:  # index -> i64：旧使用者需要胶水
                 out.append(f"{indent}%{m.group('res')}_i = builtin.unrealized_conversion_cast "
-                           f"%{m.group('res')} : {new_ty} -> {m.group('ty')}   // 胶水：scf.for 还要 index")
+                           f"%{m.group('res')} : {new_ty} to {m.group('ty')}   // 胶水：scf.for 还要 index")
                 rename[f"%{m.group('res')}"] = f"%{m.group('res')}_i"
                 casts += 1
             continue
@@ -369,7 +376,7 @@ def emit_partial_ir(src: str) -> tuple[str, int]:
             val, old_ty = m2.group(1), m2.group(2).strip()
             new_ty = conv_type(old_ty)["llvm"]
             out.append(f"{indent}{val}_d = builtin.unrealized_conversion_cast {val} : "
-                       f"{old_ty} -> {new_ty}   // 胶水：llvm.return 要新类型")
+                       f"{old_ty} to {new_ty}   // 胶水：llvm.return 要新类型")
             out.append(f"{indent}llvm.return {val}_d : {new_ty}")
             casts += 1
             continue
@@ -436,8 +443,9 @@ def ll_type_of(llvm_ty: str):
 
 
 PEEK_LL = """; 第 115 天真机 ABI 验证（LLVM 22.1.0，aarch64）
-; 描述符经 ptr 传递：aarch64 C ABI 上 >16B 聚合按"间接"传（x0 = 调用方副本地址，
-; gcc 实测 getoff_c(按值) 与 getoff_p(指针) 汇编一字不差，见 abi-ground-truth.s）。
+; 描述符经 ptr 传递：aarch64 C ABI 上非 HFA 的 >16B 聚合按"间接"传（x0 = 调用方
+; 副本地址；≤4 成员的 HFA 走 FP 寄存器是例外，本结构含指针与整数、不是 HFA）。
+; gcc 实测 getoff_c(按值) 与 getoff_p(指针) 汇编一字不差，见 abi-ground-truth.s。
 target triple = "{triple}"
 %desc = type {{ ptr, ptr, i64, [2 x i64], [2 x i64] }}
 
@@ -593,7 +601,8 @@ def tp1_layout_vs_real(td) -> bool:
         good = (sz, al) == (int(rsz), int(ral))
         ok &= good
         log(f"      {ty:>4}: 教学 {sz}/{al} B  真机 {int(rsz)}/{int(ral)} B  {'OK' if good else 'MISMATCH'}")
-    log(f"      index -> {DL.index_llvm()}（位宽随目标指针宽度 {DL.pointer_bits} 位）")
+    log(f"      index -> {DL.index_llvm()}（教学模型随指针宽度 {DL.pointer_bits} 位；"
+        f"真实 MLIR 缺省固定 64 位，dlti 条目可覆盖）")
     ptr = lv_ir.PointerType(lv_ir.FloatType())
     log(f"      ptr  : 教学 {8}/{8} B  真机 {int(ptr.get_abi_size(td))}/{int(ptr.get_abi_alignment(td))} B")
     for rank, exp in [(1, 40), (2, 56), (3, 72)]:
@@ -705,15 +714,15 @@ def tp5_glue(src: str) -> bool:
     (OUT / name).write_text(ir, encoding="utf-8")
     desc2 = desc_type_text(2)
     c_ty = re.search(r"return %\w+ : (memref<.+>)", src).group(1)  # C 的类型随 --shape 变
-    expect = {"desc->memref": ir.count(f"{desc2} -> memref"),
-              "i64->index": ir.count(": i64 -> index"),
-              "memref->desc": ir.count(f"{c_ty} -> {desc2}")}
+    expect = {"desc->memref": ir.count(f"{desc2} to memref"),
+              "i64->index": ir.count(": i64 to index"),
+              "memref->desc": ir.count(f"{c_ty} to {desc2}")}
     total = sum(expect.values())
     log(f"[TP5] 胶水账：partial-ir.mlir 共 {casts} 条 unrealized_conversion_cast")
     for k, v in expect.items():
         log(f"      {k}: {v} 条")
     op_lines = [ln for ln in ir.splitlines()
-                if re.search(r"llvm\.func @| = llvm\.mlir\.constant |llvm\.return ",
+                if re.search(r"llvm\.func @| = llvm\.mlir\.constant\(|llvm\.return ",
                              ln.split("//")[0])]
     log(f"      产出中 llvm.* op：{len(op_lines)} 行（llvm.func 1 + llvm.mlir.constant 6 + llvm.return 1）")
     return total == casts == 8 and len(op_lines) == 8
@@ -753,8 +762,17 @@ def tp6_real_abi(triple: str) -> dict:
     addr = A.ctypes.data_as(ctypes.c_void_p).value
     echo_ok = echo(addr) == addr
     log(f"      echo：x0 直通指针（回传 {hex(echo(addr))} == 传入 {hex(addr)}）{'OK' if echo_ok else 'MISMATCH'}")
+
+    # 证据链②：把 56B Desc 按值传给 ptr 形参——libffi 按 C ABI 复制一份，x0 收到副本地址
+    echo_val = ctypes.CFUNCTYPE(ctypes.c_int64, Desc)(eng.get_function_address("echo"))
+    d56 = Desc(None, None, 42, (ctypes.c_int64 * 2)(1, 2), (ctypes.c_int64 * 2)(3, 4))
+    ret_addr = echo_val(d56)          # 按值传：56B 聚合 > 16B 且非 HFA -> 间接传
+    copy_ok = ret_addr != ctypes.addressof(d56)
+    log(f"      echo 按值传 56B Desc：回传 {hex(ret_addr)} ≠ 原对象 {hex(ctypes.addressof(d56))}"
+        f"——x0 收到 libffi 副本地址（'间接传'的 JIT 侧证据）{'OK' if copy_ok else 'MISMATCH'}")
     return {"peek_contig": n_ok, "peek_transposed": n_ok2, "mul2": mul_ok,
-            "echo": echo_ok, "ok": n_ok == 24 and n_ok2 == 12 and mul_ok and echo_ok}
+            "echo": echo_ok, "echo_byval_copy": copy_ok,
+            "ok": n_ok == 24 and n_ok2 == 12 and mul_ok and echo_ok and copy_ok}
 
 
 def tp7_gcc() -> bool:
@@ -765,7 +783,7 @@ def tp7_gcc() -> bool:
         return False
     log(f"      getoff_c（56B 按值）汇编体：{' ; '.join(gt['getoff_c'])}")
     log(f"      getoff_p（指针）与按值版{'一致' if gt['asm_equal'] else '不一致'}"
-        f"——>16B 聚合在 C ABI 上按'间接'传（x0=调用方副本地址）")
+        f"——非 HFA 的 >16B 聚合在 C ABI 上按'间接'传（x0=调用方副本地址）")
     log(f"      make_desc（返回 56B struct）：{' ; '.join(gt['make_desc'])}")
     log(f"      返回值经 x8 隐式结果指针（sret）：{'OK' if gt['x8_return'] else '未观察到'}")
     log(f"      sizeof(struct desc)：程序退出码 {gt['sizeof']}（期望 56）"
@@ -799,7 +817,7 @@ def tp8_probes(triple: str) -> dict:
                0, (ctypes.c_int64 * 2)(4, 6), (ctypes.c_int64 * 2)(1, 6))  # 反了！
     diffs = [abs(peek(ctypes.byref(dp1), i, j) - A[i, j]) for i in range(4) for j in range(6)]
     p1 = max(diffs)
-    n1 = sum(1 for d in diffs if d > 0)  # i==j 的 3 个对角点恰好读对，是巧合不是正确
+    n1 = sum(1 for d in diffs if d > 0)  # i==j 的 4 个对角点恰好读对，是巧合不是正确
     # P2：offset 填错（8 而不是 0）——整体错位 8 个元素
     dp2 = Desc(A_big.ctypes.data_as(ctypes.c_void_p).value,
                A_big.ctypes.data_as(ctypes.c_void_p).value,
@@ -808,7 +826,7 @@ def tp8_probes(triple: str) -> dict:
     p2 = max(diffs2)
     n2 = sum(1 for d in diffs2 if d > 0)
     log(f"      P1 strides 填反（[6,1]写成[1,6]）：{n1}/24 点错，max|diff| = {p1:g}"
-        f"（对角线 3 点碰巧读对——巧合不等于正确）")
+        f"（对角线 4 点碰巧读对——巧合不等于正确）")
     log(f"      P2 offset 错填 8：{n2}/24 点错，max|diff| = {p2:g}（确定性）")
     return {"ptr": v_ptr, "byval": v_byval, "agg": v_agg, "p1": p1, "p2": p2}
 

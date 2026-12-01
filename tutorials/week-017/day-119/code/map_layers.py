@@ -51,7 +51,7 @@ LAYERS = [
         "lost": ["算子语义——三层 for 不再'是'MatMul",
                  "融合边界——bias 加在 k=0 圈还是逐元素，图上才知道"],
         "gain": ["显式循环序（i/j/k 顺序＝性能决策的落点）"],
-        "numbers": "census：21 op（func 1、arith 10、scf 4、memref 4、return 1...）",
+        "numbers": "census：21 op（func 1、arith 11、scf 4、memref 4、return 1）",
     },
     {
         "name": "cf 层（控制流拍平）",
@@ -60,9 +60,12 @@ LAYERS = [
         "evidence": "gemm-1-scf-to-cf.mlir（D117 冻结）",
         "has": ["块参数（phi 前身）", "显式跳转目标", "循环不变量在块间显式流动"],
         "lost": ["scf.for 的结构语义——'这是循环'变成'这是一堆块＋回跳边'",
-                 "iter_args 的初值/步进配对——拆散进 init/header/latch 四块"],
+                 "iter_args 的初值/步进配对——拆散进 header 块参数与回跳边"
+                 "（实际输出里 body＋自增＋回跳合并在同一块，'init/latch 四块'"
+                 "只是 D117 图 2 的概念模型）"],
         "gain": ["入口/出口块显式化（LLVM 块模型的预演）"],
-        "numbers": "D117 实测：9 块、3 cond_br（四块×3 循环）",
+        "numbers": "D117 实测：9 块、3 cond_br（i:bb1/bb2/bb8、j:bb3/bb4/bb7、"
+                   "k:bb5/bb6——body 与 latch 合并——＋出口 bb9，前置块与上一循环共用）",
     },
     {
         "name": "LLVM Dialect（MLIR 内）",
@@ -74,7 +77,7 @@ LAYERS = [
         "lost": ["memref 类型——'张量视图'语义换成 5 字段裸结构体",
                  "index 类型——统一 i64（D114 兑换表）",
                  "strides 的'张量含义'——只剩整数乘加"],
-        "gain": ["C ABI 合同（sret＋按值聚合拆参数）",
+        "gain": ["C ABI 合同（sret 式写回＋按值聚合拆参数）",
                  "运行库符号依赖（declare malloc）"],
         "numbers": "D117 实测：94 op（reconcile 后）；胶水 6→0",
     },
@@ -84,11 +87,12 @@ LAYERS = [
         "form": "define/phi/getelementptr",
         "evidence": "gemm-3.ll（62 SSA、4 phi、21 insertvalue）",
         "has": ["SSA 值与槽位编号", "phi 节点", "类型系统（ptr/i64/f32）"],
-        "lost": ["MLIR 的名字——%c1a 变 %14、^merge 变 10:（D113 R1 重编号）",
-                 "常量的'来历'——llvm.mlir.constant 变成立即数内联（R2）",
+        "lost": ["MLIR 的名字——^bb5 变 45:、%44 变 %47（D113 R1 重编号；"
+                 "step 例的 ^merge 变 10: 是同一规则）",
+                 "常量的'来历'——llvm.mlir.constant 变成立即数内联（R2："
+                 "%18 的 3 变成 icmp slt i64 %42, 3 里的立即数，常量不占槽位）",
                  "块参数——变 phi（R3），传值信息从 br 挪进块首"],
-        "gain": ["寄存器级别的直线 SSA（优化器的输入形态）",
-                 "值域注记（range——LLVM 22 的 sccp 长出来的，D113 实测）"],
+        "gain": ["寄存器级别的直线 SSA（优化器的输入形态）"],
         "numbers": "gemm-3.ll：62 SSA / 4 phi / malloc×1 / insertvalue×21",
     },
     {
@@ -100,7 +104,8 @@ LAYERS = [
         "lost": ["结构——D113 实测 step 菱形折叠成 select（4 块→1 块）",
                  "朴素形态——D117 实测 O2 后 SSA 62→67 但 fmul/fadd 1→18（展开）",
                  "'作者意图'——优化器不知道哪些循环是你想保留的"],
-        "gain": ["常量折叠结果、死代码消除结果、值域/溢出注记（nuw）"],
+        "gain": ["常量折叠结果、死代码消除结果、值域/溢出注记"
+                 "（range/nuw——range 出自 sccp，D113 step 的 O2 产物实测）"],
         "numbers": "step：11→5 指令、7→4 SSA；gemm：fmul 1→18（循环展开）",
     },
     {
@@ -111,7 +116,8 @@ LAYERS = [
         "has": ["语义（bitwise 对账的唯一裁判）"],
         "lost": ["SSA——寄存器复用抹掉值的历史",
                  "块结构——基本块融合进指令流",
-                 "类型——机器码只有位宽没有 f32/i64 之分",
+                 "类型系统——s/x 寄存器类别与指令编码仍区分 f32/i64，"
+                 "但类型名与 Verifier 消失（错型不再被拒绝）",
                  "malloc 语义——call 变 bl，'谁负责 free'合同消失"],
         "gain": ["真实地址/寄存器/指令调度",
                  "可运行性（D118：12 PASS / 0 FAIL）"],
@@ -198,15 +204,16 @@ QUIZ = [
       "分配内存", "生成 C 包装"],
      0, "D117：实测胶水 6 条（i64→index×3＋struct→memref×3）→ 0"),
     ("D117：_mlir_ciface_gemm 是谁生成的？",
-     ["mlir-translate 由 llvm.emit_c_interface 属性驱动自动生成",
+     ["mlir-opt 的 --convert-func-to-llvm 由 llvm.emit_c_interface 属性驱动自动生成",
       "手写的 C 代码", "llc 生成的", "D116 的教学仿真"],
-     0, "D117：D116 手写包装的真工具版；D118 四条路线都按它调用"),
+     0, "D117：阶段 2 方言层产物已含该包装（gemm-2-llvm-dialect.mlir 第 86 行）；"
+        "mlir-translate 只把它翻成 .ll；D118 四条路线都按它调用"),
     ("D118：JIT 与 AOT 的唯一分歧点是？",
      ["编译动作发生的时刻（离线 vs 在线）", "优化级别",
       "目标指令集", "链接器选择"],
      0, "D118 §3.1：同一编译器同一 IR，分歧只在编译时机"),
     ("D118：@gemm 的结果数据在哪里？",
-     ["kernel 内部 malloc 的新缓冲区（描述符经 sret 写回）",
+     ["kernel 内部 malloc 的新缓冲区（描述符经 sret 式写回）",
       "调用方预备的 C 数组", "栈上的返回值", "全局区"],
      0, "D118 TP5：错误示范里 C 数组全 0——kernel 从未写它"),
     ("第 17 周主线：从 mini.matmul 到机器码经过了几层表示？",
@@ -272,11 +279,13 @@ def main():
 
   1) 信息只减不增（每层都在消费上层语义）：最终 IR 里没有"这是融合过的
      MatMul+Bias"——bias 加在 k=0 圈的决策在图层做出、在循环层消费；
-     没有"Tile 32×64 是搜索出来的"——Tile 决策在图层做出、在循环层
-     变成边界常量。看 IR 只见"三层 for"，不见"为什么恰好这三层"。
+     没有"tile 32³ 是搜索出来的"——Tile 决策在图层做出（D106 搜索
+     空间→D111 调优冠军）、在循环层变成边界常量。看 IR 只见"三层
+     for"，不见"为什么恰好这三层"。
   2) 新增信息有出处（每层都在长出新合同）：描述符 5 字段来自 D115 的
-     ABI 决策；malloc 依赖来自 D117 的 alloc 转换；sret 包装来自 C ABI
-     合同。不看中间层，这些"凭空出现"的结构无从解释也无法 debug。
+     ABI 决策；malloc 依赖来自 D117 的 alloc 转换；sret 式包装来自
+     C ABI 合同。不看中间层，这些"凭空出现"的结构无从解释也无法
+     debug。
   3) 优化会抹平朴素形态（LLVM 侧还有一层）：O2 把 fmul 1→18 条（循环
      展开）——展开是优化器的决定，不是作者的意图；反向从机器码推
      "编译器做了什么"会同时看到作者决策＋优化器决策，无法区分。

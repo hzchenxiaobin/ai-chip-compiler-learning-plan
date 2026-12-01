@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """第 114 天：设计最终 Lowering 路径——类型表、合法性清单与两种驱动（教学仿真）。
 
-真实工具链里，最终 Lowering 是一串 Pass（真实名称与顺序）：
-  mlir-opt --convert-scf-to-cf --convert-arith-to-llvm --convert-memref-to-llvm \
+真实工具链里，最终 Lowering 是一串 Pass（真实名称；顺序不唯一，
+上游测试常把 convert-func-to-llvm 排在 convert-cf-to-llvm 之前）：
+  mlir-opt --convert-scf-to-cf --convert-arith-to-llvm --finalize-memref-to-llvm \
            --convert-cf-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts
 本环境没有 mlir-opt（与 D57~D113 一致），所以用 Python 复刻 DialectConversion 的
 角色分工：TypeConverter（类型兑换表）、ConversionTarget（终态合法性）、
@@ -87,6 +88,8 @@ LOAD_RE = re.compile(
 STORE_RE = re.compile(
     r"^memref\.store\s+%(?P<val>\S+)\s*,\s*%(?P<mem>\S+)\[(?P<idx>[^\]]*)\]"
     r"\s*:\s*(?P<ty>memref<.+>)\s*$")
+DEALLOC_RE = re.compile(
+    r"^memref\.dealloc\s+%(?P<mem>\S+)\s*:\s*(?P<ty>memref<.+>)\s*$")
 BINOP_RE = re.compile(
     r"^%(?P<res>\S+)\s*=\s*arith\.(?P<op>mulf|addf|muli|addi)\s+"
     r"%(?P<a>\S+)\s*,\s*%(?P<b>\S+)\s*:\s*(?P<ty>\w+)\s*$")
@@ -109,7 +112,8 @@ class Op:
         """操作名（方言.操作），用于合法性判定与清单行。"""
         base = {"func": "func.func", "alloc": "memref.alloc", "const": "arith.constant",
                 "for": "scf.for", "yield": "scf.yield", "load": "memref.load",
-                "store": "memref.store", "return": "func.return"}
+                "store": "memref.store", "return": "func.return",
+                "dealloc": "memref.dealloc"}
         if self.kind in base:
             return base[self.kind]
         if self.kind == "binop":
@@ -128,6 +132,8 @@ class Op:
             return f"memref.load {self.mem}[{', '.join(self.idx)}]"
         if self.kind == "store":
             return f"memref.store {self.val}, {self.mem}[{', '.join(self.idx)}]"
+        if self.kind == "dealloc":
+            return f"memref.dealloc {self.mem}"
         if self.kind == "const":
             return f"arith.constant {self.val} : {self.ty}"
         if self.kind == "binop":
@@ -150,7 +156,7 @@ class Op:
             return [self.ty]
         if self.kind == "binop":
             return [self.ty]
-        if self.kind in ("load", "store"):
+        if self.kind in ("load", "store", "dealloc"):
             return [self.ty]
         if self.kind == "return":
             return [self.ty] if self.ty else []
@@ -250,6 +256,11 @@ def parse_source(text: str) -> Op:
                 idx = [x.strip() for x in m.group("idx").split(",")]
                 body.append(Op("store", val="%"+m.group("val"), mem="%"+m.group("mem"),
                                idx=idx, ty=m.group("ty")))
+                pos += 1
+                continue
+            m = DEALLOC_RE.match(ln)
+            if m:
+                body.append(Op("dealloc", mem="%"+m.group("mem"), ty=m.group("ty")))
                 pos += 1
                 continue
             m = BINOP_RE.match(ln)
@@ -406,7 +417,9 @@ def is_legal(opname: str) -> bool:
 
 PATTERNS = [
     {"id": "F1", "src": "func.func", "plan": "D115",
-     "doc": "签名经 TypeConverter 兑换（memref 参数 -> 描述符结构体按值），产出 llvm.func",
+     "doc": "签名经 TypeConverter 兑换（memref -> 描述符结构体；教学样板按值收发，"
+            "真实 MLIR 默认 ABI 把参数展开成 7 个非聚合标量、返回值按值传结构体），"
+            "产出 llvm.func",
      "seq": "llvm.func"},
     {"id": "R1", "src": "func.return", "plan": "D115",
      "doc": "返回值类型兑换后原样返回", "seq": "llvm.return"},
@@ -454,9 +467,15 @@ BINOP_PATTERN = {"muli": ("A2", "mul"), "addi": ("A2", "add"),
 # ---------------------------------------------------------------------------
 
 def drive(root: Op, patterns: set[str], conv: TypeConverter, mode: str) -> dict:
-    """对 op 树做转换记账。
+    """对 op 树做转换记账（教学仿真的驱动语义）。
     full：残留任何一个非法 op -> 整体失败（原子执法）。
-    partial：翻得动就翻，翻不动的逐项记账，整体成功（渐进施工的账本）。"""
+    partial：翻得动就翻，翻不动的逐项记账，整体成功（渐进施工的账本）。
+    注意这是"宽版"partial：真实 MLIR 的 partial 只容忍*未被显式标记为
+    非法*的 op——显式非法且翻不动的 op 会让 partial 同样失败
+    （DialectConversion.cpp：Partial conversions allow conversions to fail
+    iff the operation was not explicitly marked as illegal），且真实 MLIR
+    不产出残留报告（最多经 ConversionConfig::unlegalizedOps 收集）。
+    本仿真简化掉这层判定，为的是把"账本"做成可观察的实验（见 README §3.3）。"""
     converted, residuals = [], []
     all_ops = flat_ops(root)
     for op in all_ops:
@@ -791,7 +810,10 @@ def emit_llvm_text(tir: dict) -> str:
     R2 常量内联：llvm.mlir.constant 的结果直接写成字面量，不再产生名字；
     R3 块参数变 phi：头块的 (iv, iter_args) 变成 phi，cond_br 的出口传值也是 phi。
     教学真机 ABI：描述符按指针传（entry 聚合 load 进来），结果经 sret 指针写回
-    ——真实 MLIR 默认按值传描述符，字段运算完全一致，D115 对齐真实 ABI。"""
+    ——真实 MLIR 默认（struct 调用约定）把 memref 参数展开成 7 个非聚合标量、
+    返回值按值传描述符（TypeConverter.cpp：In signatures, Memref descriptors
+    are expanded into lists of non-aggregate values），字段运算完全一致，
+    D115 对齐真实 ABI。"""
     f = tir["func"]
     DS = "{ ptr, ptr, i64, [2 x i64], [2 x i64] }"
     consts = tir["consts"]
@@ -1413,8 +1435,9 @@ def make_checklist(kinds, tir, conv, M, K, N):
               "| `f32` | `f32` | 原样（LLVM 方言兼容类型） |",
               "| `i32` | `i32` | 原样 |",
               f"| `memref<{M}x{K}xf32, strided<[{K},1]>>` | `{conv.desc_ty(2)}` | "
-              "五字段描述符：allocated/aligned/offset/sizes/strides，按值传递，"
-              f"64 位目标上 {conv.desc_bytes(2)} 字节 |",
+              "五字段描述符：allocated/aligned/offset/sizes/strides，64 位目标上 "
+              f"{conv.desc_bytes(2)} 字节；真实 MLIR 默认 ABI：参数展开成 7 个非聚合"
+              "标量（2×ptr＋offset＋2×sizes＋2×strides），返回值按值传整个结构体 |",
               "| `tensor<...>` | 拒收 | 管道纪律：必须先 bufferize（D85~D105） |",
               "| `memref<?x?xf32>` | 拒收 | 动态 shape 暂不支持（'暂不支持'第 1 条） |"]
     lines += ["", "## 四、暂不支持清单（残留报告里它们的理由）", "",
@@ -1440,17 +1463,20 @@ def make_design_doc(ops, tir, conv, M, K, N, n_target):
              "信息显式化的代价在这里量化：每条 memref.load 展开 10 条目标 op，"
              "每个描述符要 7 次 insertvalue 填充。", "",
              "## 2. 角色分工（与 D85 同一套框架）", "",
-             "- **ConversionTarget（终态）**：只允许 `llvm.*`；mini/scf/memref/arith/func 全非法。"
-             "真实管道分 Pass：convert-scf-to-cf → convert-arith-to-llvm → "
-             "convert-memref-to-llvm → convert-cf-to-llvm → convert-func-to-llvm → "
-             "reconcile-unrealized-casts；每个 Pass 有自己的合法集，终态只有一份。",
+              "- **ConversionTarget（终态）**：只允许 `llvm.*`；mini/scf/memref/arith/func 全非法。"
+              "真实管道分 Pass：convert-scf-to-cf → convert-arith-to-llvm → "
+              "finalize-memref-to-llvm → convert-cf-to-llvm → convert-func-to-llvm → "
+              "reconcile-unrealized-casts（顺序不唯一）；每个 Pass 有自己的合法集，"
+              "终态只有一份。",
              "- **TypeConverter（兑换表）**：index→i64；f32/i32 原样；memref→五字段描述符"
              "（与真实 MLIR MemRefDescriptor 字段与顺序一致）；tensor／动态 memref 拒收。",
              "- **ConversionPattern（翻译手册）**：F1/R1/A1~A3/C1/M1~M3 共 9 条模式，"
              "外加 mini.*/vector.* 两行\"无模式\"的拒绝行，见 `legality-checklist.md` 第一节。",
-             "- **驱动器**：full＝残留即整体失败（D117 导出前的门）；partial＝残留记账"
-             "（D115~D116 渐进施工的账本）。两种模式共用同一份残留报告格式。", "",
-             "## 3. 关键设计决策", "",
+              "- **驱动器**：full＝残留即整体失败（D117 导出前的门）；partial＝残留记账"
+              "（D115~D116 渐进施工的账本）。两种模式共用同一份残留报告格式。"
+              "注意：partial 的'翻不动也成功'是教学仿真语义——真实 MLIR 的 partial 只"
+              "容忍未被显式标记为非法的 op（见 README §3.3 的边界对照）。", "",
+              "## 3. 关键设计决策", "",
              "1. **alloc → malloc 运行库调用**（模式 M3）：真实 MLIR 的 MemRefToLLVM 默认把 "
              "memref.alloc 降成对 malloc 的调用；描述符字段随后用 insertvalue 填满。",
              "2. **iter_args → 块参数 → phi**（模式 C1）：scf.yield 的值沿回边传回头块，"
@@ -1458,9 +1484,11 @@ def make_design_doc(ops, tir, conv, M, K, N, n_target):
              "3. **load/store 的地址公式**（M1/M2）：addr_elems = offset + Σ idx_d×stride_d，"
              "getelementptr 负责元素→字节。字段编号 [1]=aligned、[2]=offset、[4,d]=strides——"
              "这是 P1 探针盯防的位置。",
-             "4. **描述符按值传参**：默认 ABI 下每个 memref 参数是 "
-             f"{conv.desc_bytes(2)} 字节的聚合值；教学真机验证用'指针+聚合 load/sret'等价形式，"
-             "字段运算一致，D115 实现时对齐真实 ABI。",
+              "4. **描述符的传参 ABI**：真实 MLIR 默认（struct 调用约定）把 rank-2 "
+              f"memref 参数展开成 7 个非聚合标量（2 指针＋offset＋2×sizes＋2×strides，"
+              f"合计 {conv.desc_bytes(2)} 字节），返回值按值传整个结构体；教学样板"
+              "（llvm.func）按值收发结构体、真机验证用'指针+聚合 load/sret'等价形式，"
+              "字段运算一致，D115 实现时对齐真实 ABI。",
              "5. **常量内联发生在导出**：目标形态里常量是 op（llvm.mlir.constant）；"
              "LLVM IR 文本里按 D113 规则 R2 内联成字面量、不占槽位。", "",
              "## 4. 实现排期（本周）", "",

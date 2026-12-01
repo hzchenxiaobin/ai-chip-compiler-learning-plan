@@ -1,69 +1,104 @@
 {
   "标题": "minic 性能材料汇总",
+  "口径声明": {
+    "基线五要素": "shape 160³／朴素 O0／7×3 中位／arm64 Darwin（clang 23.1.5）／复现命令——缺一即轶事（D148）",
+    "统计": "中位数抗离群＋P90 尾部＋两层统计（D138 口径）",
+    "环境戳": "版本/平台＋计时口径随数字同行——跨环境/跨口径复用反例与复用优化同样危险（D153 教训）"
+  },
   "数据源": [
     {
       "name": "基线",
-      "path": "day-148/outputs/baseline.json",
+      "path": "tutorials/week-022/day-148/code/outputs/baseline.json",
       "keys": [
         "shape",
         "median_ms",
         "gflops",
         "kernel",
-        "rounds",
-        "inner_calls"
-      ]
+        "compile",
+        "rounds"
+      ],
+      "核心数字": "160³ 中位 21.95ms/0.373GF",
+      "口径": "llc -O0＋7×3 中位·arm64 Darwin（五要素与复现命令见源文件）"
     },
     {
       "name": "拆解",
-      "path": "day-149/outputs/breakdown.json",
+      "path": "tutorials/week-022/day-149/code/outputs/breakdown.json",
       "keys": [
         "t_compile_ms",
         "t_exec_ms",
         "t_overhead_ms",
         "exec_pct"
-      ]
+      ],
+      "核心数字": "首次 98.0% 编译（1021ms）／稳态 100% 执行（20.6ms）",
+      "口径": "首次（含编译）vs 稳态（摊销后）两视角——归因看稳态（D149）"
     },
     {
       "name": "Roofline",
-      "path": "day-150/outputs/roofline.json",
+      "path": "tutorials/week-022/day-150/code/outputs/roofline.json",
       "keys": [
         "flop_m",
         "ai_worst",
         "ai_cached",
         "knee",
         "measured_gflops",
-        "dist_to_compute"
-      ]
+        "measured_source"
+      ],
+      "核心数字": "AI 0.25/0.49（最坏/cache）｜离计算屋顶 134×／访存 33×",
+      "口径": "实测 0.3732GF（D148 冻结）·屋顶＝教学估算（隐含峰值≈50GF，拐点 1.0）"
     },
     {
       "name": "优化",
-      "path": "day-151/outputs/optimize.json",
+      "path": "tutorials/week-022/day-151/code/outputs/optimize.json",
       "keys": [
+        "meta",
         "baseline",
         "expA_O2",
         "expB_tile",
         "expC_combo"
-      ]
+      ],
+      "核心数字": "O2 5.4×（H1 ✓）／tile(64,64) 0.4×（H2 ✗）／组合 3.2×（当日基线 29.52ms）",
+      "口径": "分母＝当日基线 29.52ms（5×2 口径·与 D148 不同天不同轮）"
     },
     {
       "name": "分布",
-      "path": "day-152/outputs/cross-shape.json",
-      "keys": "list[7]"
+      "path": "tutorials/week-022/day-152/code/outputs/cross-shape.json",
+      "keys": "list[7]",
+      "核心数字": "7 shape 2.5~17.8×（中位 9.4×·最差 96x96x96 2.5×·最好 64x160x32 17.8×）",
+      "口径": "O0/O2 同日同 shape 对照·7 行全✓（allclose 正确性门）"
     },
     {
       "name": "反例",
-      "path": "day-153/outputs/counterexample.json",
+      "path": "tutorials/week-022/day-153/code/outputs/counterexample.json",
       "keys": [
         "ce1",
         "ce2_ref",
         "ce3_ref"
-      ]
+      ],
+      "核心数字": "ce1 复测 O2 全更快（0.18~0.65×）＋ce2/ce3 对账引用",
+      "口径": "ctypes 逐次调用计时（µs 级·FFI 开销主导）——反例区带环境＋口径戳（D153）"
     }
   ],
-  "结论": "160³ 朴素 kernel 基线 20.9ms/0.39GF（离峰值百倍）；稳态执行占 100%（嫌疑唯一）；Roofline 两屋顶都远（执行效率瓶颈）；O2 展开 8.4×（H1 成立）、tile 0.3×（H2 证伪）；跨 7 shape 分布 1.7~14.1×；反例是环境函数（LLVM 18 vs 23）。",
-  "口径声明": {
-    "基线五要素": "shape 160³/朴素 O0/7×3 中位/arm64 Darwin/复现命令",
-    "统计": "中位数抗离群＋P90 尾部（D138 口径）",
-    "环境戳": "所有结论带版本/平台声明（D153 教训）"
+  "图表引用": [
+    {
+      "name": "基线卡（D148 图 1）",
+      "path": "tutorials/week-022/day-148/images/01-baseline.svg",
+      "要点": "选型表＋基线卡：160³ 21.95ms/0.373GF＋五要素"
+    },
+    {
+      "name": "加速分布（D152 图 1）",
+      "path": "tutorials/week-022/day-152/images/01-distribution.svg",
+      "要点": "7 shape 加速表：2.5~17.8×＋中位 9.4×"
+    },
+    {
+      "name": "反例三候选（D153 图 1）",
+      "path": "tutorials/week-022/day-153/images/01-three-ces.svg",
+      "要点": "CE1 复测悬置／CE2 对账否决／CE3 tile 反例"
+    }
+  ],
+  "结论": "160³ 朴素 O0 基线 21.95ms/0.373GF（离计算屋顶 134×——屋顶≈50GF 为 D150 教学口径）；稳态执行占 100%（D149 拆解——嫌疑唯一）；Roofline 两屋顶都远（134×/33×——执行效率瓶颈）；O2 5.4×（H1 ✓）／tile(64,64) 0.4×（H2 ✗）——D151 当日基线 29.52ms；跨 7 shape 2.5~17.8×（中位 9.4×）；反例是「环境＋口径」的函数（本机复测 O2 更快——不复现先查口径）。",
+  "判定": {
+    "在位": "6/6",
+    "判定线": "≥5/6 在位 → PASS（允许一源缺失）",
+    "结果": "PASS"
   }
 }

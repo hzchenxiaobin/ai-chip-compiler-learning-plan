@@ -61,8 +61,8 @@ def fig1():
         ("mini 图 IR", ".graph 文本\n11 节点", GREEN),
         ("S1 图优化", "五道闸→5 节点\n（fused）", GREEN),
         ("S2 循环生成", "scf.for＋memref\n朴素/块循环", BLUE),
-        ("S4 LLVM Lower", "七 pass\n胶水 0", ORANGE),
-        ("S5 代码生成", "translate→.ll\nllc→.s→.so", RED),
+        ("S4 LLVM Lower", "八组 pass\n胶水 0", ORANGE),
+        ("S5 代码生成", "translate→.ll\nllc/clang→.so", RED),
         ("S6 验证", "AOT 执行\n12/12 bitwise", PURPLE),
     ]
     for i, (name, body, color) in enumerate(layers):
@@ -83,7 +83,7 @@ def fig1():
     b.append(text(W/2, 358, "每层一格写「这层做什么＋产出什么」；箭头是数据不是调用——读者顺着箭头能讲出数据的完整旅程", 10.5))
     save("01-arch.svg", "".join(b), h=400)
 
-def fig2():
+def fig_modules():
     b = []
     b.append(text(W/2, 34, "模块职责表（10 个模块×关键决策）", 16, bold=True))
     mods = [
@@ -93,7 +93,7 @@ def fig2():
         ("run_s45", "S4/S5 管道", "逐条 pass（指认到条）", "D122"),
         ("observability", "可观测层", "四级 dump＋改写记录", "D123"),
         ("minic.py", "CLI 入口", "四份合同", "D120"),
-        ("specialize", "特化分发", "(shape,tile) key 两层", "D129"),
+        ("specialize", "特化分发", "shape key 两层（D144~45 扩展）", "D129"),
         ("fallback", "回退链", "E301/302/303 降级", "D130"),
         ("allocator", "缓冲池", "档位＋99% 复用", "D131"),
         ("async_model", "异步仿真", "Stream/Event 映射", "D132"),
@@ -107,13 +107,13 @@ def fig2():
     b.append(hand_rect(60, 440, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 464, "职责表的读法：每个模块一行「它做什么＋它最重要的一个决策＋出处」", 11.5, bold=True))
     b.append(text(W/2, 484, "「关键决策」是模块存在的理由——删掉它系统少了什么，一行说清", 10.5))
-    save("02-modules.svg", "".join(b), h=510)
+    save("03-modules.svg", "".join(b), h=510)
 
-def fig3():
+def fig_contracts():
     b = []
     b.append(text(W/2, 34, "三份合同：架构的接口层", 16, bold=True))
     contracts = [
-        ("C 合同", "_mlir_ciface(out, a, b, bias)\n56B 描述符×N＋sret 语义\n（D115 定→D116 手写→D117 真工具）", GREEN),
+        ("C 合同", "_mlir_ciface sret ABI\nrank2 56B／rank1(bias) 40B\nD115~117 三验→D122 扩 bias 四参", GREEN),
         ("manifest 合同", "version/input/tile/stages/exit_code\n机器可读的编译回执\n（D120 定→D125 消费）", BLUE),
         ("诊断合同", "E1xx 用法/E2xx 编译/E3xx 运行时\n＋W1xx 警告——四层全覆盖\n（D120→D122→D130）", ORANGE),
     ]
@@ -128,9 +128,9 @@ def fig3():
     b.append(text(W/2, 286, "合同是架构的「宪法」——模块可以重写、合同不能轻易动", 12, bold=True))
     b.append(text(W/2, 310, "22 周里模块改了无数次（朴素→块循环/单层→分发/裸 malloc→池），三份合同从未破坏——", 10.5))
     b.append(text(W/2, 332, "这是「合同先行」（D120 第一课）的回报：接口稳定让内部演化无牵连", 10.5))
-    save("03-contracts.svg", "".join(b), h=360)
+    save("02-contracts.svg", "".join(b), h=360)
 
 if __name__ == "__main__":
     fig1()
-    fig2()
-    fig3()
+    fig_modules()
+    fig_contracts()

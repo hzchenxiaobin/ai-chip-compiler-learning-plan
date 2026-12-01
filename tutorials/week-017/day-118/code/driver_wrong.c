@@ -1,9 +1,10 @@
 /* 第 118 天 TP5 错误示范：把"外部预备 C 数组"当输出缓冲区——经典误区。
  * 误区：以为 kernel 会把结果写进调用方给的缓冲区（很多运行库的 out 参数确实如此）。
  * 事实：@gemm 的输出是 memref.alloc() 的**新**缓冲区，包装只是把描述符
- *       （含 malloc 指针）store 回 out。调用方若给一个 alloc=NULL/未初始化的
- *       desc_t 且从不读回 dc.alloc，就会访问空指针。
- * 本程序故意解引用 dc.alloc（未经 kernel 填充的原始值），预期崩溃。
+ *       （含 malloc 指针）store 回 out。调用方的 C 数组从头到尾没被写过。
+ * 实际行为（本程序只打印、不解引用 dc.alloc）：不崩溃、退出码 0——
+ *       C[0..2] 全 0（静态区 BSS），dc.alloc 被包装覆盖成 kernel malloc
+ *       的堆指针（与 C 数组地址无关）。这正是 README 错误 1 的现场。
  */
 #include <stdio.h>
 #include <stdint.h>

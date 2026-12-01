@@ -85,13 +85,13 @@ log "  非 llvm.* 残账（不含 module）：$RES"
 log ""
 
 log "[TP5] 导出 LLVM IR（组 3）：mlir-translate + 真 LLVM 三连验证"
-LI=$(grep -cE "^\s+%[0-9]+ =" "$OUT/gemm-3.ll")
+LI=$(grep -cE "^\s+%[A-Za-z0-9._]+ =" "$OUT/gemm-3.ll")
 LN=$(grep -cE "define " "$OUT/gemm-3.ll")
 LPHI=$(grep -c " phi " "$OUT/gemm-3.ll")
 LCIF=$(grep -c "_mlir_ciface_gemm" "$OUT/gemm-3.ll")
 log "  gemm-3.ll：SSA 指令 $LI 条、define $LN 个（@gemm + @_mlir_ciface_gemm；另有 declare @malloc）、phi $LPHI 条"
 [ "$LN" = "2" ] && [ "$LCIF" -ge 1 ] \
-  && pass "导出成功：@gemm ＋自动生成的 _mlir_ciface_gemm 包装" \
+  && pass "导出成功：@gemm ＋func 转换生成的 _mlir_ciface_gemm 包装" \
   || fail "导出形态异常：define=$LN ciface=$LCIF"
 [ "$LPHI" -ge 4 ] && pass "phi $LPHI 条——R3（块参数->phi）在真输出里兑现" \
   || fail "phi 数量异常：$LPHI"
@@ -136,7 +136,7 @@ log ""
 # ------------------------------------------- TP8 对照实验 B：opt -O2 之后
 log "[TP8] 对照 B：LLVM 级优化 opt -O2（LLVM 优化器的世界）"
 "$BIN"/opt -O2 -S "$OUT/gemm-3.ll" -o "$OUT/gemm-O2.ll"
-L2=$(grep -cE "^\s+%[0-9]+ =" "$OUT/gemm-O2.ll")
+L2=$(grep -cE "^\s+%[A-Za-z0-9._]+ =" "$OUT/gemm-O2.ll")
 FM1=$(grep -c "fmul float" "$OUT/gemm-3.ll")
 FM2=$(grep -c "fmul float" "$OUT/gemm-O2.ll")
 log "  SSA 指令 $LI -> $L2 条；fmul $FM1 -> $FM2（循环展开：指令变多、循环开销变少）"
@@ -182,7 +182,7 @@ grep -q "unrealized_conversion_cast" "$OUT/errors-3-glue.txt" \
   --convert-index-to-llvm --reconcile-unrealized-casts \
   -o /dev/null 2> "$OUT/errors-4-order.txt"
 grep -qE "failed to legalize" "$OUT/errors-4-order.txt" \
-  && pass "错误3复现：pass 顺序错（func 先于 scf/memref）-> 转换中途翻车" \
+  && pass "错误3复现：pass 顺序错（func 先于 scf/memref）-> 收尾 reconcile 报活跃胶水非法" \
   || fail "错误3未复现"
 log ""
 

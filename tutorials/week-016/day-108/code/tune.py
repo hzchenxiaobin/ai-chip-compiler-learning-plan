@@ -549,8 +549,9 @@ def exp_stability(outdir: str = "outputs") -> str:
                          f"冠军{same_champ}；筛选段成本省 {cost_pct:.0f}%")
         lines.append("")
     lines.append(" 读法：名次摆动出现在中游（中位数差距小于噪声的邻居互换）；")
-    lines.append(" top-3 和冠军稳定 → 两段式『筛选粗、决赛精』成立：省下的是 90+ 个")
-    lines.append(" 注定进不了决赛的候选的重复次数。D107 的『样本落盘』让本实验零成本。")
+    lines.append(" top-3 和冠军稳定 → 两段式『筛选粗、决赛精』成立：省下的是 86 个")
+    lines.append(" 注定进不了决赛的候选的重复次数（其中 2 个投毒死在门上，本就不计时）。")
+    lines.append(" D107 的『样本落盘』让本实验零成本。")
     return "\n".join(lines)
 
 

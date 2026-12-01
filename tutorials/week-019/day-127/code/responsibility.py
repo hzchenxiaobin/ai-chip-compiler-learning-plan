@@ -27,19 +27,19 @@ TABLE = [
      "TVM: 编译期全静态；PyTorch: 运行期动态 shape（每次推理现推）",
      "minic 是『纯静态派』——图 IR 里 shape 是属性不是输入"),
     ("Stride/布局确定", "COMPILE",
-     "S2 签名 strided<[K,1]> 写死行主序（gen_loop_ir_full）",
-     "TVM: layout 自由变换；cuDNN: 运行期选 NHWC/NCHW",
+     "S2 签名写死行主序：A strided<[K,1]>、B strided<[N,1]>、bias strided<[1]>（e2e.py 逐参数生成）",
+     "TVM: layout 编译期自由变换；cuDNN: 布局由调用方在张量描述符里指定、按给定布局选算法",
      "D57~D68 的布局课在 minic 里退化为固定行主序——教学取舍"),
     ("Tile 参数选择", "COMPILE",
-     "CLI --tile 传入，manifest.tile 记录（但 D125 证明教学版不消费）",
-     "TVM/Ansor: 搜索空间+代价模型；AutoTVM: 运行期 autotune",
+     "CLI --tile 传入、manifest.tile 记录（minic S2 消费成 scf.for 步长——D122 产物 %cTM=2；D124~126 e2e 复刻路径不消费——D125 对照）",
+     "TVM/Ansor: 搜索空间+代价模型；AutoTVM: 编译前离线调优（ApplyHistoryBest 应用最优配置）",
      "D106~D111 的调优管道是它的真身"),
     ("Kernel 选择（哪个实现）", "COMPILE",
      "S1 融合决策 + S2 单一展开路径（无备选）",
      "cuDNN: 运行期 heuristic 按 shape 选 kernel；Triton: JIT 缓存",
      "minic 无备选——D129/D130 的特化/回退将引入『两个实现』"),
     ("内存分配（输出缓冲区）", "RUNTIME",
-     "kernel 内 memref.alloc → malloc(48)，每次调用都分配（stage-5.ll: %20 = call @malloc）",
+     "kernel 内 memref.alloc → malloc(48)，每次调用都分配（stage-5.ll: %39 = call ptr @malloc(i64 48)）",
      "TVM: 运行时 TVMArray 从 allocators 拿；CUDA: cudaMalloc 或池",
      "D118 挂账的 malloc 债务——D131 结清（分配器/池）"),
     ("内存释放", "NONE",
@@ -55,17 +55,17 @@ TABLE = [
      "CUDA: stream+event；异步 Launch 后 host 侧 sync",
      "D132 的主题——CPU 的隐式同步在 GPU 上显式化"),
     ("验证（结果对不对）", "TEST",
-     "S6 golden bitwise（verify_e2e，12/12）",
-     "真实系统：UT 层面做，运行期不做逐次验证（太慢）",
-     "验证是『开发期职责』不是运行期——但 CI 里它守着每次提交"),
+      "S6 golden bitwise（verify_e2e，12/12）",
+      "UT 层面做，运行期不做逐次验证（太慢）",
+      "验证是『开发期职责』不是运行期——但 CI 里它守着每次提交"),
     ("Kernel 缓存（编译结果复用）", "NONE",
-     "每次 minic 调用都全管道重跑（无缓存）",
-     "Triton: @lru_cache 按 (shape,dtype) 缓存；TVM: 本地磁盘缓存",
-     "D129 特化将引入『按 shape 缓存』的雏形"),
+      "每次 minic 调用都全管道重跑（无缓存）",
+      "Triton: JIT 按特化键进程内缓存＋磁盘 cache dir；TVM: 磁盘 cache 按 key",
+      "D129 特化将引入『按 shape 缓存』的雏形"),
     ("错误诊断与恢复", "COMPILE",
-     "E1xx/E2xx 诊断体系（minic.py DIAG_CODES）",
-     "运行期错误（OOM/超时）由 Runtime 兜底重试或降级",
-     "编译期诊断已完备；运行期恢复（D130 回退）下周见"),
+      "E1xx/E2xx 诊断体系（minic.py DIAG_CODES）——诊断在编译期报出",
+      "运行期错误（OOM/超时）由 Runtime 兜底重试或降级",
+      "诊断＝COMPILE 已完备；运行期恢复缺位——D130 回退补上（变 RUNTIME）"),
 ]
 
 
@@ -83,7 +83,7 @@ def render_table() -> str:
     lines.append("=" * 78)
     lines.append("""
 归属统计与解读：
-  COMPILE ×4（Shape/Stride/Tile/Kernel选择）—— minic 是纯静态编译派
+  COMPILE ×5（Shape/Stride/Tile/Kernel选择/错误诊断）—— minic 是纯静态编译派
   RUNTIME ×1（输出内存分配）—— malloc 债务的唯一运行期职责
   CALLER ×1（输入搬运）—— driver 负责，天然零拷贝
   IMPLICIT ×1（同步）—— CPU 调用语义隐式保证
@@ -93,7 +93,7 @@ def render_table() -> str:
 核心结论（下周的地图）：
   ① D128 运行期参数——Shape 从"编译期属性"变"运行期输入"要动什么
   ② D129 特化——Kernel 选择从 COMPILE（单一）变 SPLIT（多版本+分发）
-  ③ D130 回退——错误恢复从 NONE 变 RUNTIME（分发器兜底）
+  ③ D130 回退——运行期错误恢复从缺位变 RUNTIME（诊断已完备；分发器兜底）
   ④ D131 内存——分配从 RUNTIME（裸 malloc）变 RUNTIME（池化）＋释放从 NONE 变 RUNTIME
   ⑤ D132 同步——从 IMPLICIT 变显式（stream/event 的教学映射）
 """)
@@ -116,7 +116,7 @@ def main():
         ("11 个决策点", len(TABLE) == 11),
         ("归属枚举合法", all(o in ("COMPILE", "RUNTIME", "SPLIT", "CALLER",
                               "IMPLICIT", "NONE", "TEST") for o in owners)),
-        ("COMPILE ≥ 4（静态派）", owners.count("COMPILE") >= 4),
+        ("COMPILE ×5（静态派）", owners.count("COMPILE") == 5),
         ("NONE 恰 2（释放+缓存）", owners.count("NONE") == 2),
         ("JSON 与表一致", len(rows) == 11),
     ]

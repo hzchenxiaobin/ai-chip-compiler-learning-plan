@@ -10,7 +10,7 @@
   环境：arm64 Darwin｜Homebrew clang version 23.1.5
 
 == B3 复现 ==
-  cd tutorials/day-148/code && python3 baseline.py
+  cd tutorials/week-022/day-148/code && python3 baseline.py
   基线落盘 baseline.json
 
 判定：选定成立（明显慢——第 22 周的归因对象）

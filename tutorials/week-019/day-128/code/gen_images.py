@@ -124,9 +124,9 @@ def fig1():
     # 底：代价表
     b.append(text(W/2, 410, "翻转的代价（TP4 实测）", 14, bold=True))
     costs = [
-        (".ll 行数", "95 → 104", "+9%——全是头部开销"),
-        ("extractvalue", "17 → 23", "+6：3 个 dim 各读 2 处"),
-        ("phi / fmul", "4 / 1 → 4 / 1", "不变！核心循环体零差异"),
+        (".ll 行数", "95 → 104", "+9%——头部 +6 行、循环体 +3 行"),
+        ("extractvalue", "17 → 23", "+6：3 dim＋3 stride 读回"),
+        ("phi / fmul", "4 / 1 → 4 / 1", "计数不变！乘加链不动"),
         ("执行灵活性", "1 shape", "任意 shape（E3 三组验证）"),
     ]
     y = 432
@@ -138,7 +138,7 @@ def fig1():
         b.append(text(700, y + 24, note, 9.5, anchor="start", fill=MUTED))
         y += 42
     b.append(hand_rect(80, y + 8, 920, 44, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, y + 28, "结论：动态化的代价是一次性的头部开销（+9%），核心循环零差异——", 11.5, bold=True))
+    b.append(text(W/2, y + 28, "结论：+9% 的代价＝头部读回与分配（+6 行）＋循环体 stride 读回（+3 行），乘加链不动——", 11.5, bold=True))
     b.append(text(W/2, y + 46, "「为什么动态 Shape 不只是把常量改成变量」：还有描述符读回、动态 alloc、验证语义三件事", 10.5))
     save("01-overview.svg", "".join(b), h=y + 70)
 
@@ -207,7 +207,7 @@ def fig3():
     # 六件事清单
     items = [
         ("① 签名形态", "memref<4x6, strided<[6,1]>> → memref<?x?x>", "类型里的 shape 消失、描述符扛起语义", GREEN),
-        ("② shape 读回", "arith.constant 4 → memref.dim + extractvalue", "每个用 shape 的地方都要从描述符读（+6 处）", BLUE),
+        ("② shape 读回", "arith.constant 4 → memref.dim + extractvalue", "3 dim 读回（头部）＋3 stride 读回（循环体）——共 +6 处", BLUE),
         ("③ 输出分配", "memref.alloc() : memref<4x3> → memref.alloc(%M, %N)", "输出 shape 也是运行期的——alloc 带 shape 参数", ORANGE),
         ("④ 循环边界", "icmp slt %38, 4 → icmp slt %44, %29", "比较的操作数从立即数变 SSA 值", BLUE),
         ("⑤ 验证语义", "一个 golden → 按 shape 参数化验证", "golden 生成器要吃 shape（E3 的三组）", PURPLE),
@@ -224,7 +224,7 @@ def fig3():
     # 底：权衡
     b.append(hand_rect(60, y + 10, 960, 90, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, y + 34, "静态 vs 动态的权衡（今天有了实测数字）", 12.5, bold=True))
-    b.append(text(W/2, y + 58, "静态：每 shape 编一次（编译成本×N）＋优化空间大（-O2 敢展开）｜动态：一份 .ll 走天下（+9% 头部）＋优化保守", 10.5))
+    b.append(text(W/2, y + 58, "静态：每 shape 编一次（编译成本×N）＋优化空间大（-O2 敢展开）｜动态：一份 .ll 走天下（+9% 代价）＋优化保守", 10.5))
     b.append(text(W/2, y + 80, "两全其美的路：动态签名兜底＋按热点 shape 特化（D129）＋缓存特化产物——PyTorch 2.x 的三件套明天开始搭", 10.5, fill="#4a7c59"))
     save("03-example.svg", "".join(b), h=y + 120)
 

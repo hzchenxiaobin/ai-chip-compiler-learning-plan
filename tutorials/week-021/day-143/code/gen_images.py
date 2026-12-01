@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 143 天 3 张 SVG。种子 143。"""
+"""第 143 天 SVG：01/02/03 由本脚本生成（04 为手工绘制，无生成脚本）。种子 143。"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -58,7 +58,7 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "最小正向路径：生成器→七 pass→差异可 grep（三证到手）", 16, bold=True))
     steps = [
-        ("① 生成", "gen_block_ir(g, tile=(2,2,3))\n55 行块循环 IR\ntile 壳三层＋点循环", GREEN),
+        ("① 生成", "gen_block_ir(g, tile=(2,2,3))\n46 行块循环 IR\ntile 壳三层＋点循环三层", GREEN),
         ("② 管道", "七 pass 全通 ✓\n胶水 0\n蓝图形态合法（D142 已验）", GREEN),
         ("③ 差异", "phi 计数：tile 版 7\nvs 朴素版 4（差 3=\ntile 壳循环变量）", ORANGE),
         ("④ 参数", "%cTM = arith.constant 2\n在 IR 里 ✓\ntile 参数真实生效", RED),
@@ -72,12 +72,12 @@ def fig1():
     b.append(hand_rect(60, 250, 960, 90, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 276, "「tile 参数真实生效」的两个证据今天齐了：", 12.5, bold=True))
     b.append(text(W/2, 300, "①产物差异可 grep（phi 7 vs 4——tile 壳的多余循环变量是指纹）②tile 常量进 IR（%cTM=2 可直接看到）", 10.5))
-    b.append(text(W/2, 322, "正确性（bitwise）留 D144/D146 的 S6 接入——今天的形态验证：迭代覆盖与朴素版一一对应（幂等写）", 10.5, MUTED))
+    b.append(text(W/2, 322, "正确性（bitwise）留 D146 验收——今天的形态验证：数值未裁决（六层与朴素版三层同过管道）", 10.5, MUTED))
     save("01-forward.svg", "".join(b), h=350)
 
 def fig2():
     b = []
-    b.append(text(W/2, 34, "生成器解剖：块循环的四层嵌套", 16, bold=True))
+    b.append(text(W/2, 34, "生成器解剖：块循环的六层嵌套", 16, bold=True))
     b.append(hand_rect(60, 60, 560, 420, fill=BG, opacity=0.95, sw=1.8))
     code = [
         ("scf.for %i0 = %c0 to %cM step %cTM {", "外层 tile 壳 M", GREEN),
@@ -101,12 +101,12 @@ def fig2():
         y += 32
     # 右侧解读
     b.append(hand_rect(660, 60, 360, 420, fill=PURPLE, opacity=0.28))
-    b.append(text(840, 86, "四层的语义", 13, bold=True))
+    b.append(text(840, 86, "六层的语义", 13, bold=True))
     notes = [
         "外三层（壳）：以 tile 为步长扫过\nM/N/K——决定「块边界」",
         "内三层（点）：块内起点出发、\n全局边界结束——算每个点",
         "教学简化：点循环用全局边界\n（而非 min(i0+TM,M)）——",
-        "正确性保证：每点恰好算一次\n（重复块写同值＝幂等）",
+        "正确性状态：数值未裁决\n（重复写不保证同值）——bitwise 留 D146",
         "效率取舍：完整版应块内边界\n（少算重复点）——D146 对照",
     ]
     y = 112
@@ -116,8 +116,8 @@ def fig2():
             y += 18
         y += 8
     b.append(hand_rect(60, 500, 960, 60, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 524, "教学取舍的诚实声明：块内边界（min 钳制）是完整版——今天先全局边界保正确，", 11.5, bold=True))
-    b.append(text(W/2, 546, "幂等写让任何 tile 组合都算对（重复计算写同值）；效率差异留 D146 的性能对照诚实呈现", 10.5))
+    b.append(text(W/2, 524, "教学取舍的诚实声明：块内边界（min 钳制）是完整版——今天全局边界先保形态（管道过），", 11.5, bold=True))
+    b.append(text(W/2, 546, "数值正确性未验证（重复写不保证同值——bitwise 留 D146）；效率差异留性能对照诚实呈现", 10.5))
     save("02-anatomy.svg", "".join(b), h=580)
 
 def fig3():
@@ -125,12 +125,12 @@ def fig3():
     b.append(text(W/2, 34, "从蓝图到生成器：今天的增量与明天的路", 16, bold=True))
     # 今天增量
     b.append(hand_rect(60, 60, 460, 240, fill=GREEN, opacity=0.3))
-    b.append(text(290, 88, "今天的增量（~120 行）", 13, bold=True))
+    b.append(text(290, 88, "今天的增量（~90 行）", 13, bold=True))
     incs = [
         "gen_block_ir(g, tile) 生成器",
-        "  · shape 推断复用（_shape_of）",
+        "  · shape 推断复用（shape_of）",
         "  · tile 常量三连（%cTM/TN/TK）",
-        "  · 四层嵌套的字符串模板",
+        "  · 六层嵌套的字符串模板",
         "  · bias/relu 语义与朴素版一致",
         "蓝图（D142 手写样例）→ 生成器",
         "  （任意 shape×tile 组合）",

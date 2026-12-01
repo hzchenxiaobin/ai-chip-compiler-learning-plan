@@ -36,7 +36,7 @@ llvm.func @add(%a: !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
   %b00_a1 = llvm.add %b00_a0, %b00_m1 : i64
   %b00_p = llvm.getelementptr %b00_al[%b00_a1] : (!llvm.ptr, i64) -> !llvm.ptr, f32
   %b00 = llvm.load %b00_p : !llvm.ptr -> f32
-  %s00 = llvm.addf %a00, %b00 : f32
+  %s00 = llvm.fadd %a00, %b00 : f32
   %s00_dst_al = llvm.extractvalue %c[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> ptr
   %s00_dst_off = llvm.extractvalue %c[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
   %s00_dst_s0 = llvm.extractvalue %c[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
@@ -67,7 +67,7 @@ llvm.func @add(%a: !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
   %b01_a1 = llvm.add %b01_a0, %b01_m1 : i64
   %b01_p = llvm.getelementptr %b01_al[%b01_a1] : (!llvm.ptr, i64) -> !llvm.ptr, f32
   %b01 = llvm.load %b01_p : !llvm.ptr -> f32
-  %s01 = llvm.addf %a01, %b01 : f32
+  %s01 = llvm.fadd %a01, %b01 : f32
   %s01_dst_al = llvm.extractvalue %c[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> ptr
   %s01_dst_off = llvm.extractvalue %c[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
   %s01_dst_s0 = llvm.extractvalue %c[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
@@ -98,7 +98,7 @@ llvm.func @add(%a: !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
   %b10_a1 = llvm.add %b10_a0, %b10_m1 : i64
   %b10_p = llvm.getelementptr %b10_al[%b10_a1] : (!llvm.ptr, i64) -> !llvm.ptr, f32
   %b10 = llvm.load %b10_p : !llvm.ptr -> f32
-  %s10 = llvm.addf %a10, %b10 : f32
+  %s10 = llvm.fadd %a10, %b10 : f32
   %s10_dst_al = llvm.extractvalue %c[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> ptr
   %s10_dst_off = llvm.extractvalue %c[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
   %s10_dst_s0 = llvm.extractvalue %c[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
@@ -129,7 +129,7 @@ llvm.func @add(%a: !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>
   %b11_a1 = llvm.add %b11_a0, %b11_m1 : i64
   %b11_p = llvm.getelementptr %b11_al[%b11_a1] : (!llvm.ptr, i64) -> !llvm.ptr, f32
   %b11 = llvm.load %b11_p : !llvm.ptr -> f32
-  %s11 = llvm.addf %a11, %b11 : f32
+  %s11 = llvm.fadd %a11, %b11 : f32
   %s11_dst_al = llvm.extractvalue %c[1] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> ptr
   %s11_dst_off = llvm.extractvalue %c[2] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64
   %s11_dst_s0 = llvm.extractvalue %c[4, 0] : !llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)> -> i64

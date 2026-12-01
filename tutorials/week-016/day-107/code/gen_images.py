@@ -249,7 +249,7 @@ def fig2():
     # 底部
     b.append(hand_rect(56, 466, 914, 60, "#F5EFE0", 1.0, BORDER, 1.4))
     b.append(text(490, 490, "gc 口径（同进程背靠背）：gc=off 62.30 vs gc=on 63.32，差 +1.64%——读数就是读数，写进 protocol.gc", 10.5, INK))
-    b.append(text(490, 512, "但跨进程漂移更大：同配置主表 57.36 / 长跑 57.91 / 口径实验 62.30（8.6%）→ 配置间排名必须同进程测", 10.5, RED, "middle", True))
+    b.append(text(490, 512, "但跨进程漂移更大：同协议（gc=off×21）主表 57.36 vs 口径实验 62.30 差 8.6%（长跑 57.91 是 gc=on×201 口径）→ 排名必须同进程测", 10.5, RED, "middle", True))
 
     save("02-mechanism.svg", b)
 
@@ -291,7 +291,7 @@ def fig3():
     # ---- 底部左：翻车现场 1：展开 ----
     b.append(hand_rect(56, 400, 440, 132, RED, 0.22, INK, 1.8))
     b.append(text(276, 422, "翻车现场 ①：U=8 在 CPython 里反而慢", 11.5, INK, "middle", True))
-    b.append(text(276, 442, "D96 的 C++ 账：展开省循环开销（U=8 机器码 3.2×）", 10, MUTED))
+    b.append(text(276, 442, "D96 的 C++ 账：展开省循环开销（代价：U=8 机器码体积 3.2×）", 10, MUTED))
     b.append(text(276, 460, "CPython 的账：Ci[v3 + u] 每条多一次加法＋下标，", 10, INK))
     b.append(text(276, 478, "比省下的 FOR_ITER 更贵 → 57.36 → 70.93（+23.6%）", 10, INK))
     b.append(text(276, 500, "『看起来该快的变换』必须实测——这就是工具存在的理由", 10.5, RED, "middle", True))

@@ -179,7 +179,8 @@ def main():
         buf = pool2.acquire(s)
         pool2.release(buf)
     print(f"  混合 shape 5 次：hit={pool2.stats['acquire_hit']} miss={pool2.stats['acquire_miss']}")
-    print(f"  → 同 shape 第二次起命中；不同 shape 各自首次 miss")
+    print("  → 命中由「档位容纳」决定：256B 的 (8,8) 越过 192 档落进 1024 档、")
+    print("    与 1024B 的 (16,16) 共用——第 3 步 (16,16) 首次出现即命中（跨 shape 同桶）")
 
     # ── E3 生命周期：谁分配/谁归还/何时释放 ──
     print("\n== E3 生命周期：三层职责 ==")

@@ -78,7 +78,7 @@ def fig1():
         "",
         "真实服务换算：",
         "  100 万次/秒 × 48B = 48 MB/s",
-        "  一小时 = 165 GB —— 服务必死",
+        "  一小时 = 172.8 GB —— 服务必死",
     ]
     y = 112
     for line in lines:
@@ -121,11 +121,11 @@ def fig2():
     b.append(text(W/2, 34, "BufferPool 的机制：档位分桶＋空闲链表＋视图复用", 16, bold=True))
     # 池结构
     b.append(hand_rect(60, 60, 420, 340, fill=BLUE, opacity=0.3))
-    b.append(text(270, 86, "池结构（bucket_bytes=(48,192,1024))", 12.5, bold=True))
+    b.append(text(270, 86, "池结构（E2＝(48,192,1024)；pool2 另加 4096 档）", 12.5, bold=True))
     buckets = [
         ("48B 档", "[buf48_1, buf48_2, ...]", "(4,3) 输出用"),
-        ("192B 档", "[buf192_1]", "(8,8) 输出用"),
-        ("1024B 档", "[buf1024_1]", "(16,16) 输出用"),
+        ("192B 档", "[ ]（空置）", "无 49~192B 请求落入"),
+        ("1024B 档", "[buf1024_1]", "(8,8)/(16,16) 共用"),
     ]
     y = 112
     for name, content, note in buckets:
@@ -137,6 +137,7 @@ def fig2():
     # 流程
     b.append(text(270, y + 12, "acquire(4,3)：查 48B 档→命中弹出一个", 10.5))
     b.append(text(270, y + 32, "release(buf)：放回对应档（不 free）", 10.5))
+    b.append(text(270, y + 52, "(8,8) 的 256B 越过 192 档落 1024 档", 10.5, fill=MUTED))
     # 右：流程图
     b.append(hand_rect(520, 60, 480, 340, fill=BG, opacity=0.9, sw=1.8))
     b.append(text(760, 86, "acquire/release 时序（100 次实测）", 12.5, bold=True))
@@ -157,7 +158,7 @@ def fig2():
         y += 42
     # 底部
     b.append(hand_rect(60, 420, 940, 60, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, 444, "复用的关键：档位让「同尺寸的需求」命中同一批缓冲区——", 11.5, bold=True))
+    b.append(text(W/2, 444, "复用的关键：档位让「能被同一档容纳的需求」共享缓冲区（跨 shape 也命中）——", 11.5, bold=True))
     b.append(text(W/2, 466, "100 次调用只碰 1 次 numpy 分配器（malloc 调用次数与推理次数解耦）——D100 片外工作区的运行时版", 10.5))
     save("02-mechanism.svg", "".join(b), h=500)
 
@@ -179,8 +180,8 @@ def fig3():
     # 真实系统
     b.append(text(W/2, 200, "真实系统的分配器对照", 13.5, bold=True))
     systems = [
-        ("TVM", "TVMArray 从调用方来\n（WorkspacePool 已在图编译期规划）", "D100 的片外工作区就是它"),
-        ("PyTorch", "CUDACachingAllocator\n块缓存＋按尺寸分桶＋溢出释放", "与今天 BufferPool 同构！"),
+        ("TVM", "TVMArray 从调用方来\nWorkspacePool＝运行期工作区池\n（4KB 取整＋按尺寸排序 free-list）", "与 BufferPool 同类（编译期另有 storage planning）"),
+        ("PyTorch", "CUDACachingAllocator\n块缓存＋按尺寸组织＋溢出释放", "与今天 BufferPool 同类！"),
         ("CUDA", "cudaMallocAsync\n流序分配（D132 同步的前置）", "pool=stream 语义"),
         ("minic", "BufferPool 教学版\n档位＋空闲链表＋视图复用", "99% hit / 100 倍分配量差"),
     ]
@@ -194,7 +195,7 @@ def fig3():
     # 底部
     b.append(hand_rect(50, 392, 980, 70, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, 416, "分配器设计的两难（今天的取舍）：池越大复用率越高、但常驻内存越大——", 11.5, bold=True))
-    b.append(text(W/2, 438, "档位分桶是折中（按需增长、按桶复用）；真实系统再加 LRU 淘汰与水位线（PyTorch 的 empty_cache）", 10.5))
+    b.append(text(W/2, 438, "档位分桶是折中（按需增长、按桶复用）；真实系统再加淘汰与按阈值回收（garbage_collection_threshold；empty_cache 是手动全量释放）", 10.5))
     save("03-example.svg", "".join(b), h=480)
 
 if __name__ == "__main__":

@@ -245,15 +245,18 @@ def fig2():
     # 底部时间账条
     b.append(hand_rect(36, 494, 912, 118, BG, 1.0, INK, 1.4))
     b.append(text(492, 516, "时间账（真实运行，µs）：块 C[0,0]", 13, INK, "middle", True))
-    # 双缓冲块条：填充 | 8×1 双忙 | 写回
+    # 双缓冲块条：填充 | 7×1 双忙 | 末圈 1 只算 | 写回
     x0, w_total = 96, 700
     b.append(hand_rect(x0, 528, int(w_total * 1.0078 / 9.5078), 26, ORANGE, 0.8, INK, 1.2))
     b.append(hand_rect(x0 + int(w_total * 1.0078 / 9.5078), 528,
-                       int(w_total * 8.0 / 9.5078), 26, GREEN, 0.7, INK, 1.2))
+                       int(w_total * 7.0 / 9.5078), 26, GREEN, 0.7, INK, 1.2))
+    b.append(hand_rect(x0 + int(w_total * 8.0078 / 9.5078), 528,
+                       int(w_total * 1.0 / 9.5078), 26, GREEN, 0.35, INK, 1.2))
     b.append(hand_rect(x0 + int(w_total * 9.0078 / 9.5078), 528,
                        int(w_total * 0.5 / 9.5078), 26, BLUE, 0.9, INK, 1.2))
     b.append(text(x0 + 18, 545, "填充 1.0078", 9.5, INK, "start", True))
-    b.append(text(x0 + 350, 545, "稳态 8×1.0 双忙（算 k 圈 ‖ 搬 k+1 圈）", 10, INK, "middle", True))
+    b.append(text(x0 + 330, 545, "稳态 7×1.0 双忙（算 c[k] ‖ 搬 k+1 圈）", 10, INK, "middle", True))
+    b.append(text(x0 + 625, 545, "末圈 1 只算", 9, INK, "middle", True))
     b.append(text(x0 + w_total, 545, "写回 0.5", 9.5, INK, "end", True))
     b.append(text(x0, 572, "单缓冲同块 16.5078（轮流值班）；内核总账 1056.5 / 608.5 / 545.5 µs → 1.74× / 1.94×，距理想下界 544.5 仅 1 µs", 10.5, MUTED, "start"))
     b.append(text(x0, 592, "空间账：82,176 B 全程不变——住得下就一直住着；闸门在第二幕就判完，运行期不再变", 10.5, MUTED, "start"))
@@ -308,7 +311,7 @@ def fig3():
     b.append(badge(150 + 0.5 * u2 - 9, 306, "②")[0])
     b.append(text(150 + 0.5 * u2 + 6, 311, "填充 1.0078", 9.5, MUTED, "start"))
     b.append(badge(150 + 5 * u2 - 9, 306, "③")[0])
-    b.append(text(150 + 5 * u2 + 6, 311, "稳态 8×1 双忙（乒乓槽 k%2）", 9.5, MUTED, "start"))
+    b.append(text(150 + 5 * u2 + 6, 311, "稳态 7×1 双忙（乒乓槽 k%2）＋末圈 1 只算（DMA 闲）", 9.5, MUTED, "start"))
     b.append(badge(150 + 9.25 * u2 - 9, 306, "④")[0])
     b.append(text(150 + 9.25 * u2 + 6, 311, "写回 0.5 → S4 让位", 9.5, MUTED, "start"))
     # ---- 下：内核总账三根条 ----

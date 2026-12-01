@@ -58,8 +58,8 @@
   <text x="627" y="220" text-anchor="middle" class="det">Tile · Dtype · 双缓冲</text>
 
   <path class="box" d="M 760,180 Q 856,176 952,180 Q 955,205 952,230 Q 855,234 762,230 Q 757,205 760,180 Z" fill="#F5F0E4"/>
-  <text x="856" y="202" text-anchor="middle" class="bt">D102~103 搬运与固化</text>
-  <text x="856" y="220" text-anchor="middle" class="det">DMA · 权重布局</text>
+  <text x="856" y="202" text-anchor="middle" class="bt">D102~103 搬运与流水线</text>
+  <text x="856" y="220" text-anchor="middle" class="det">DMA · 双缓冲</text>
 
   <path class="arr" d="M 252,205 L 270,205"/><path class="arr" d="M 270,205 l -8,-4 M 270,205 l -8,5"/>
   <path class="arr" d="M 496,205 L 514,205"/><path class="arr" d="M 514,205 l -8,-4 M 514,205 l -8,5"/>

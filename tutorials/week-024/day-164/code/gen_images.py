@@ -65,7 +65,9 @@ def fig2():
         ("① 签名 ?占位", "D128", "memref<4x6>→<?x?x>——shape 从类型搬进描述符", GREEN),
         ("② 读回 extractvalue", "D128", "dim+extractvalue——+6 处描述符读回", BLUE),
         ("③ 动态 alloc", "D128", "memref.alloc(%M,%N)——输出 shape 运行期", ORANGE),
-        ("④ 循环边界", "D128", "icmp 常量4→SSA%29——两种归属的全部差别", RED),
+        ("④ 循环边界", "D128", "icmp 常量4→SSA%29——同一条指令换操作数源（乘加链不动）", RED),
+        ("⑤ 验证参数化", "D128 E3", "golden 按 shape 生成——24.5/6.0/58.0 三组全对", PURPLE),
+        ("⑥ 性能语义收缩", "D129 E1", "fmul 18→2——优化器失去确定性；特化补回 2→18", RED),
     ]
     for i, (name, day, note, color) in enumerate(cases):
         y = 60 + i * 100
@@ -73,10 +75,10 @@ def fig2():
         b.append(text(200, y + 26, name, 12.5, bold=True))
         b.append(text(200, y + 54, day, 10, fill=MUTED))
         b.append(text(620, y + 40, note, 11))
-    b.append(hand_rect(60, 470, 960, 56, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 494, "六件事是 D128 一天的完整涟漪——改一个类型标注、六处联动", 11.5, bold=True))
-    b.append(text(W/2, 516, "「不只是把常量改成变量」——完整成本是整个 Runtime 层", 10.5))
-    save("02-cases.svg", "".join(b), h=540)
+    b.append(hand_rect(60, 664, 960, 56, fill="#F5E9C8", opacity=0.85))
+    b.append(text(W/2, 688, "六件事是 D128 一天的完整涟漪——改一个类型标注、六处联动", 11.5, bold=True))
+    b.append(text(W/2, 710, "「不只是把常量改成变量」——完整成本是整个 Runtime 层", 10.5))
+    save("02-cases.svg", "".join(b), h=736)
 
 def fig3():
     b = []

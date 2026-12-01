@@ -68,12 +68,14 @@ def fig1():
         ("Shape 确定", "COMPILE", "RUNTIME", "D128", "一份 .ll 三 shape", GREEN),
         ("Kernel 选择", "COMPILE", "SPLIT", "D129", "两层分发 fmul 2→18", GREEN),
         ("内存释放", "NONE", "RUNTIME", "D131", "BufferPool.destroy", GREEN),
-        ("Kernel 缓存", "NONE", "雏形", "D129", "幂等 register", ORANGE),
+        ("Kernel 缓存", "NONE", "雏形", "D129", "幂等 register", GREEN),
         ("错误恢复", "COMPILE", "＋RUNTIME", "D130", "四级降级链", GREEN),
         ("同步", "IMPLICIT", "显式化路径", "D132", "Stream/Event 仿真", ORANGE),
         ("Stride", "COMPILE", "COMPILE", "—", "教学取舍保持", MUTED),
-        ("Tile", "COMPILE", "COMPILE", "—", "第三周空变量", MUTED),
+        ("Tile", "COMPILE", "COMPILE", "—", "D125 空变量（第 18 周）", MUTED),
         ("搬运", "CALLER", "CALLER", "—", "未动", MUTED),
+        ("内存分配", "RUNTIME", "RUNTIME", "—", "语义不变＋池化（D131）", PURPLE),
+        ("验证", "TEST", "TEST", "—", "未动", PURPLE),
     ]
     y = 60
     b.append(text(150, y, "决策点", 10.5, bold=True)); b.append(text(330, y, "周一", 10.5, bold=True))
@@ -92,7 +94,7 @@ def fig1():
             b.append(arrow(415, y + 20, 455, y + 20, sw=1.4))
         y += 46
     b.append(hand_rect(80, y + 8, 920, 56, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, y + 30, "翻转统计：5 格实质翻转＋1 格补全＋1 格路径清晰＋3 格保持（教学取舍的诚实记录）", 11.5, bold=True))
+    b.append(text(W/2, y + 30, "翻转统计：5 格实质翻转＋1 格路径清晰＋3 格保持＋2 格不变＝11 决策点", 11.5, bold=True))
     b.append(text(W/2, y + 52, "保持的三格不是遗漏——是教学刻度的显式选择（Stride/Tile/搬运：下周起的候选）", 10.5))
     save("01-migration.svg", "".join(b), h=y + 80)
 
@@ -104,7 +106,7 @@ def fig2():
     b.append(text(290, 86, "一串涟漪（D128 六件事）", 13, bold=True))
     ripples = ["① 签名 memref<4x6>→<?x?x>", "② 读回 dim+extractvalue",
                "③ 分配 alloc(%M,%N)", "④ 边界 icmp 常量→SSA",
-               "⑤ 验证参数化", "⑥ 性能语义收缩（fmul 18→2）"]
+               "⑤ 验证参数化", "⑥ 性能语义收缩（D129 E1 实测 fmul 18→2）"]
     y = 112
     for r in ripples:
         b.append(text(100, y, r, 10.5, anchor="start", mono=True))

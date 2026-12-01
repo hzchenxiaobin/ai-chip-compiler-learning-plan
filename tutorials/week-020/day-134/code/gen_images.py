@@ -52,7 +52,7 @@ def fig1():
     layers = [
         ("L3 端到端", "输入图→执行→golden", "1 例（D124 12/12）", "慢（秒）·总闸", RED, 300),
         ("L2 IR 文本", "输入 IR→期望 IR（file-check）", "雏形（D123 改写记录）", "中速·锁 Pass 行为", ORANGE, 500),
-        ("L1 单元", "一个 Pattern 一个 case", "16 例（今天整理）", "快（µs）·定位准", GREEN, 700),
+        ("L1 单元", "一个 Pattern 一个 case", "16 例规格集（今天整理）", "快（µs）·定位准", GREEN, 700),
     ]
     for i, (name, what, count, prop, color, width) in enumerate(layers):
         y = 60 + i * 130
@@ -64,16 +64,16 @@ def fig1():
         b.append(text(W/2, y + 94, prop, 9.5, fill=MUTED))
     # 配比
     b.append(hand_rect(60, 460, 960, 60, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, 484, "健康配比 L1:L2:L3 ≈ 10:3:1——大量快测试打底、少量慢总闸封顶", 11.5, bold=True))
-    b.append(text(W/2, 506, "当前项目：L1 16 例（今天）｜L2 雏形｜L3 1 例——底部厚顶部薄，符合教学阶段", 10.5))
+    b.append(text(W/2, 484, "配比 L1:L2:L3 ≈ 10:3:1（本项目经验值）——大量快测试打底、少量慢总闸封顶", 11.5, bold=True))
+    b.append(text(W/2, 506, "业界共识只有形状：底层多、上层少（无标准数字）；当前 L1 16 例为规格集——底部厚顶部薄", 10.5))
     save("01-pyramid.svg", "".join(b), h=540)
 
 def fig2():
     b = []
     b.append(text(W/2, 34, "五类组件 × 正反例：16 例测试集的组织", 16, bold=True))
     cats = [
-        ("Verifier", 3, 1, "合法性闸的守门测试", GREEN),
-        ("Shape", 5, 1, "三来源推断＋两个拒收", BLUE),
+        ("Verifier", 1, 2, "合法性闸的守门测试", GREEN),
+        ("Shape", 3, 2, "三来源推断＋两个拒收", BLUE),
         ("融合", 1, 2, "结构+收益双门的边界", ORANGE),
         ("Layout", 1, 1, "常量折叠的能与不能", PURPLE),
         ("Lowering", 1, 2, "管道通过＋两类拒收", RED),
@@ -86,17 +86,20 @@ def fig2():
         b.append(text(x + 90, 132, f"反例 {neg}", 11, fill=RED, bold=True))
         b.append(text(x + 90, 160, note, 9))
     b.append(hand_rect(60, 230, 960, 80, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, 254, "反例的价值：它们是免疫系统的记忆——每个 ✗ 都对应一次真实的踩坑", 12, bold=True))
-    b.append(text(W/2, 276, "（V-neg-内维不匹配←D83 T01 的真实报错；L-neg-vector 残账←D122 TP5 的注入实验；出处列就是坑史）", 10.5))
+    b.append(text(W/2, 254, "反例的价值：它们是免疫系统的记忆——七个 ✗ 对应真实踩坑、两个按闸条件预置（疫苗）", 12, bold=True))
+    b.append(text(W/2, 276, "（V-neg-内维不匹配←D83 T01 的真实报错；L-neg-vector 残账←D122 TP5 的注入实验；出处列＝坑史＋疫苗档案）", 10.5))
     # 反例详情
-    b.append(text(W/2, 340, "六个反例的「拒收理由」清单", 13.5, bold=True))
+    b.append(text(W/2, 340, "九个反例的「拒收理由」清单", 13.5, bold=True))
     negs = [
         ("内维不匹配", "matmul(4x6, 2x3)", "闸0：K=6≠2"),
         ("非法排列", "perm=[0,0,1]", "闸0：不是排列"),
         ("不可推断", "未知算子输出", "E202：无 shape 来源"),
         ("元素数不符", "(2,3)→(7,)", "闸0：6≠7"),
         ("多使用者", "matmul 双下游", "融合边界：破坏语义"),
+        ("bias 非 const", "add 输入动态", "融合拒绝：非常量"),
+        ("转置动态", "transpose(输入)", "保留：不可折叠"),
         ("vector 残账", "vector.reduce", "E204：pass 拒收"),
+        ("胶水残留", "缺 reconcile", "导出报错（D117）"),
     ]
     y = 360
     for i, (name, inp, why) in enumerate(negs):
@@ -106,7 +109,7 @@ def fig2():
         b.append(text(x + 150, yy + 20, name, 10.5, bold=True))
         b.append(text(x + 150, yy + 38, inp, 9.5, mono=True))
         b.append(text(x + 150, yy + 56, why, 9, fill=RED))
-    save("02-cases.svg", "".join(b), h=530)
+    save("02-cases.svg", "".join(b), h=610)
 
 def fig3():
     b = []
@@ -114,8 +117,8 @@ def fig3():
     elems = [
         ("① 输入", "构造最小触发条件", "「matmul(4x6, 2x3)」——不是「错误的图」"),
         ("② 期望行为", "通过什么/拒绝什么——精确到诊断码", "「闸0 拒绝：内维不匹配」不是「失败」"),
-        ("③ 出处", "这个 case 从哪次真实踩坑来", "「D83 T01」——坑史可追溯"),
-        ("④ 反例的边界", "拒收的理由要写成断言", "「K=6≠2」可 grep——不是「感觉不对」"),
+        ("③ 断言", "拒收理由写成可 grep 的断言", "「K=6≠2」可检查——不是「感觉不对」"),
+        ("④ 出处", "哪次踩坑/哪条闸条件", "「D83 T01」——坑史与疫苗档案可追溯"),
     ]
     y = 60
     for title, body, example in elems:

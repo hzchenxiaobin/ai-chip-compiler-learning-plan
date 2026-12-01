@@ -44,13 +44,13 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "跨 Shape 验证：O2 加速的分布（7 shape）", 16, bold=True))
     rows = [
-        ("32×32×32", "0.13", "0.01", "9.8×", GREEN),
-        ("64×64×64", "1.19", "0.13", "9.2×", GREEN),
-        ("96×96×96", "9.49", "1.01", "9.4×", GREEN),
-        ("128×128×128", "15.34", "1.27", "12.0×", GREEN),
-        ("160×160×160", "33.81", "4.84", "7.0×", ORANGE),
-        ("64×160×32", "2.30", "1.37", "1.7×", RED),
-        ("32×32×160", "1.01", "0.07", "14.1×", GREEN),
+        ("32×32×32", "0.17", "0.01", "12.0×", GREEN),
+        ("64×64×64", "1.20", "0.13", "9.4×", GREEN),
+        ("96×96×96", "5.35", "2.13", "2.5×", RED),
+        ("128×128×128", "12.09", "2.96", "4.1×", GREEN),
+        ("160×160×160", "34.88", "5.48", "6.4×", GREEN),
+        ("64×160×32", "3.67", "0.21", "17.8×", BLUE),
+        ("32×32×160", "0.68", "0.07", "10.4×", GREEN),
     ]
     y = 60
     b.append(text(200, y, "shape", 11, bold=True))
@@ -69,30 +69,31 @@ def fig1():
         y += 42
     # 分布
     b.append(hand_rect(60, y + 8, 960, 70, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, y + 34, "加速分布：最小 1.7×｜中位 9.4×｜最大 14.1×——三个数都要报", 12.5, bold=True))
-    b.append(text(W/2, y + 58, "最差的 64×160×32（1.7×）：K=32 太小展开收益递减＋N=160 的 j 循环长——D125 反例的放大版", 10.5))
+    b.append(text(W/2, y + 34, "加速分布：最小 2.5×｜中位 9.4×｜最大 17.8×——三个数都要报", 12.5, bold=True))
+    b.append(text(W/2, y + 58, "最差 96×96×96（2.5×）：O2 绝对性能 0.831 GF 全表垫底——机制归因要证据（D153 的作业）", 10.5))
     save("01-distribution.svg", "".join(b), h=y + 90)
 
 def fig2():
     b = []
-    b.append(text(W/2, 34, "最差用例解剖：64×160×32 为什么只有 1.7×？", 16, bold=True))
+    b.append(text(W/2, 34, "最差用例解剖：96×96×96 为什么只有 2.5×？", 16, bold=True))
     b.append(hand_rect(60, 60, 960, 220, fill=RED, opacity=0.2))
-    b.append(text(W/2, 88, "三个因素的叠加", 13, bold=True))
+    b.append(text(W/2, 88, "三个层面的核查", 13, bold=True))
     factors = [
-        ("K=32 太小", "k 循环只有 32 圈——展开省的循环控制少\n（160³ 的 K=160 有 160 圈可省）", RED),
-        ("N=160 的 j 循环长", "外层 j 循环 160 次每次进 k——O2 对外层\n的优化空间受 i/j 循环形态限制", ORANGE),
-        ("M=64 中等", "整体计算量 0.65 MFLOP 小——固定开销占比高", BLUE),
+        ("现象（表内可证）", "加速 2.5× 全表最低——O2 绝对性能 0.831 GF\n也全表垫底（收益差＋绝对性能差双低）", RED),
+        ("机制（本日证据不足）", "产物只留了不分优化级别的 stage-5.s——\n「为什么恰好是 96³」没有汇编层证据", ORANGE),
+        ("复核实测（Linux/LLVM 18）", "O2 收益＝k 循环每圈 26→8 条指令（96³ 实测：\n寄存器分配/LICM）——fmul/fadd 各 1 条不变：没展开、无 FMA", BLUE),
     ]
-    y = 110
+    y = 106
     for name, body, color in factors:
-        b.append(hand_rect(90, y, 900, 50, fill=color, opacity=0.3))
-        b.append(text(180, y + 20, name, 11, bold=True))
-        b.append(text(180, y + 38, body.split("\n")[0], 9.5))
-        y += 56
+        b.append(hand_rect(90, y, 900, 54, fill=color, opacity=0.3))
+        b.append(text(110, y + 17, name, 11, bold=True, anchor="start"))
+        for j, line in enumerate(body.split("\n")):
+            b.append(text(110, y + 33 + j * 13, line, 9.5, anchor="start"))
+        y += 62
     b.append(hand_rect(60, 300, 960, 70, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 326, "教训：优化的收益不是常数——它依赖 shape 的结构（K 的大小决定展开空间）", 12, bold=True))
-    b.append(text(W/2, 350, "「平均 9.4×」掩盖了 1.7×~14.1× 的 8 倍离散——适用范围的申报（D153）因此必要", 10.5))
-    save("02-worst.svg", "".join(b), h=390)
+    b.append(text(W/2, 326, "教训：优化的收益不是常数——它是 shape（与工具链）的函数；机制归因要有反汇编证据", 12, bold=True))
+    b.append(text(W/2, 350, "「均值 8.9×」掩盖了 2.5×~17.8× 的 7.1 倍离散——适用范围的申报（D153）因此必要", 10.5))
+    save("03-worst.svg", "".join(b), h=390)
 
 def fig3():
     b = []
@@ -100,8 +101,8 @@ def fig3():
     # 已有的反例素材
     b.append(text(W/2, 60, "本周已积累的两个反例素材", 13.5, bold=True))
     cases = [
-        ("tile 反例（D151）", "教学 tile 0.3×——重复计算（×6.25~100）\n吃掉复用收益\n方向对、实现不完整→更慢", RED),
-        ("O2 的 shape 反例（今天）", "64×160×32 只 1.7×——K=32 太小\n展开收益递减\n同优化不同 shape→失效", ORANGE),
+        ("tile 反例（D151）", "教学 tile 0.4×——重复计算\n（总计算量 ×3.24~30.25）吃掉复用收益\n方向对、实现不完整→更慢", RED),
+        ("O2 的 shape 反例（今天）", "96×96×96 只 2.5×——收益全表最低\n机制归因缺汇编证据——待 D153 解剖\n同优化不同 shape→收益悬殊", ORANGE),
     ]
     for i, (name, body, color) in enumerate(cases):
         x = 60 + i * 480
@@ -114,7 +115,7 @@ def fig3():
     b.append(text(W/2, 266, "D153 的任务：反例的正式化", 12.5, bold=True))
     lines = [
         "① 选一个反例做完整解剖（现象→机制→适用条件）",
-        "② D125 的 -O2 小 kernel 反例（4³ 慢 60%）也是候选——伏笔兑现",
+        "② D125 的 -O2 小 kernel 反例（4×6×3 慢 ~60%）也是候选——伏笔兑现",
         "③ 产出：性能反例＋适用条件说明——「什么时候不该用这个优化」的边界文档",
     ]
     for j, line in enumerate(lines):
@@ -122,7 +123,7 @@ def fig3():
     b.append(hand_rect(60, 380, 960, 60, fill=PURPLE, opacity=0.25))
     b.append(text(W/2, 404, "反例的价值：它划清了优化的领土——没有反例的优化报告是广告，有反例的才是工程", 11.5, bold=True))
     b.append(text(W/2, 424, "（面试金句：「你做过的优化里，什么时候会失效？」——答得出反例才是真懂）", 10.5, MUTED))
-    save("03-tomorrow.svg", "".join(b), h=450)
+    save("02-tomorrow.svg", "".join(b), h=450)
 
 if __name__ == "__main__":
     fig1()

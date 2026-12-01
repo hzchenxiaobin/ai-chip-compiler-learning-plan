@@ -3,27 +3,31 @@
 
 D122 落盘了 11 个 stage 文件，但"有文件"≠"可观测"。今天补三件事：
 
-  1. dump 粒度控制：--dump-ir=full|passes|stages|off
-       off    零文件（CI 常规跑：只留 manifest）
-       stages 每阶段末尾一份（D122 行为：11 个文件）
-       passes 每条 pass 一份（D122 的 stage-4-NN 已是；再加 S1 审计）
-       full   passes + pass 前后 diff 统计 + 时间线
-  2. pass 改写记录：每条 pass 跑完对比前后 IR——op 数、增删行数、
-     census 口径的 op 分布差（"这条 pass 到底改了什么"一句话可答）
-  3. 时间线：每阶段/每条 pass 的耗时进 manifest——「哪个阶段最贵」
-     查表可得（真实编译器 mlir-opt --mlir-timing 的教学版）
+  1. dump 粒度控制：Observability.LEVELS 四级（--dump-ir 的 CLI 接线
+     是 minic 后续版本的工作，今天以 Python 参数 obs_level 提供）
+       off    零文件（CI 常规跑：只看退出码）
+       stages 只回写阶段末文件（stage-5.ll/.s，共 2 个）
+       passes 每条 pass 一份（11 个文件）＋8 条改写记录
+       full   今天与 passes 行为完全相同（diff 统计是预留位，见练习 6）
+  2. pass 改写记录：每条 pass 跑完对比前后 IR——op 行计数＋
+     方言名文本计数口径的分布差（"这条 pass 到底改了什么"一句话可答）
+  3. 时间线：每阶段/每条 pass 的耗时记录为 Observation——
+      run_all.sh TP3 用 timeline() 导出 outputs/timeline.txt
+      （「哪个阶段最贵」查表可得；manifest_section() 预留了
+      manifest 形态的导出接口，今天未接线）
 
 设计立场（README 3.x 展开）：
   · 可观测性不是"多打日志"，是"给问题定位提供最短路径"——
-    每个观测点都要对应一个真实调试场景；
-  · 粒度分层是因为代价不同：stages 免费、passes 便宜、full 的
-    diff 统计要读两份文件——默认给 stages，按需升级；
+     每个观测点都要对应一个真实调试场景；
+  · 粒度分层是因为代价不同：stages 免费、passes 便宜——默认给
+     stages，按需升级；
   · 时间线的第一用户是 D125（对照实验要报各阶段开销）。
 """
 from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -50,7 +54,8 @@ def count_ops(ir_text: str) -> int:
 
 
 def op_distribution(ir_text: str) -> dict:
-    """op 名 → 出现次数（方言级：memref.load → memref.* 细分到 op）。"""
+    """方言名 → 文本出现次数（无锚正则：op 名、类型串、注释一律计入——
+    与 D117 census 的行锚定 op 计数不是同一口径，读 delta 时要记住这点）。"""
     dist = {}
     for m in re.finditer(r"\b((?:memref|arith|scf|func|cf|llvm|index)\.[\w.]+)\b", ir_text):
         name = m.group(1)
@@ -164,11 +169,10 @@ def run_s45_observed(loop_ir: str, out_dir: str, llvm_bin: str = "",
     if not mlir_opt:
         return {"ok": False, "error": "E205 mlir-opt 未找到", "stages": stages, "obs": obs}
 
-    # 清旧（off 模式额外全清——不留任何 stage 文件）
+    # 清旧（与 D122 陈旧清理同源：只清 stage-* 与 pipeline-error.txt，
+    # 保证"失败现场只属于本次"——off 级本来就不会写回任何 stage 文件）
     for f in os.listdir(out_dir):
-        if f.startswith("stage-") or f == "pipeline-error.txt" or obs_level == "off":
-            if obs_level == "off" and not f.startswith("stage-") and f != "pipeline-error.txt":
-                continue
+        if f.startswith("stage-") or f == "pipeline-error.txt":
             try:
                 os.remove(os.path.join(out_dir, f))
             except OSError:
@@ -180,54 +184,61 @@ def run_s45_observed(loop_ir: str, out_dir: str, llvm_bin: str = "",
     keep_files = obs_level in ("passes", "full")
     tmpdir = tempfile.mkdtemp(prefix="minic-obs-") if not keep_files else ""
     workdir = out_dir if keep_files else tmpdir
-    cur_path = os.path.join(workdir, "stage-2-loop.mlir")
-    open(cur_path, "w").write(loop_ir + "\n")
-    obs.dump("S2", "stage-2-loop.mlir", loop_ir)
-    obs.timing("S2", "S2 循环生成", time.perf_counter() - t0)
-    stages.append(("S2", "循环 IR 落盘"))
-    cur_text = loop_ir
+    try:
+        cur_path = os.path.join(workdir, "stage-2-loop.mlir")
+        open(cur_path, "w").write(loop_ir + "\n")
+        obs.dump("S2", "stage-2-loop.mlir", loop_ir)
+        obs.timing("S2", "S2 循环生成", time.perf_counter() - t0)
+        stages.append(("S2", "循环 IR 落盘"))
+        cur_text = loop_ir
 
-    pass_idx = 3
-    for name, flags in PASSES:
-        nxt = os.path.join(workdir, f"stage-4-{pass_idx:02d}-{name}.mlir")
-        t1 = time.perf_counter()
-        r = subprocess.run([mlir_opt, cur_path] + flags + ["-o", nxt],
+        pass_idx = 3
+        for name, flags in PASSES:
+            nxt = os.path.join(workdir, f"stage-4-{pass_idx:02d}-{name}.mlir")
+            t1 = time.perf_counter()
+            r = subprocess.run([mlir_opt, cur_path] + flags + ["-o", nxt],
+                               capture_output=True, text=True)
+            dt = time.perf_counter() - t1
+            if r.returncode != 0:
+                open(os.path.join(out_dir, "pipeline-error.txt"), "w").write(
+                    f"失败的 pass：{name}\n\n{r.stderr}")
+                return {"ok": False, "error": f"E204 pass {name} 失败", "stages": stages, "obs": obs}
+            new_text = open(nxt).read()
+            obs.rewrite("S4", name, cur_text, new_text)
+            obs.timing("S4", f"pass {name}", dt)
+            if obs_level in ("passes", "full"):
+                obs.dump("S4", os.path.basename(nxt), new_text)
+            cur_path, cur_text = nxt, new_text
+            stages.append(("S4", f"pass {name} ✓"))
+            pass_idx += 1
+
+        # S5
+        mlir_tr = find_tool("mlir-translate", llvm_bin)
+        ll_path = os.path.join(workdir, "stage-5.ll")
+        t2 = time.perf_counter()
+        r = subprocess.run([mlir_tr, cur_path, "--mlir-to-llvmir", "-o", ll_path],
                            capture_output=True, text=True)
-        dt = time.perf_counter() - t1
         if r.returncode != 0:
-            open(os.path.join(out_dir, "pipeline-error.txt"), "w").write(
-                f"失败的 pass：{name}\n\n{r.stderr}")
-            return {"ok": False, "error": f"E204 pass {name} 失败", "stages": stages, "obs": obs}
-        new_text = open(nxt).read()
-        obs.rewrite("S4", name, cur_text, new_text)
-        obs.timing("S4", f"pass {name}", dt)
-        if obs_level in ("passes", "full"):
-            obs.dump("S4", os.path.basename(nxt), new_text)
-        cur_path, cur_text = nxt, new_text
-        stages.append(("S4", f"pass {name} ✓"))
-        pass_idx += 1
+            return {"ok": False, "error": "E205 translate 失败", "stages": stages, "obs": obs}
+        obs.timing("S5", "mlir-translate", time.perf_counter() - t2)
+        obs.dump("S5", "stage-5.ll", open(ll_path).read())
 
-    # S5
-    mlir_tr = find_tool("mlir-translate", llvm_bin)
-    ll_path = os.path.join(workdir, "stage-5.ll")
-    t2 = time.perf_counter()
-    r = subprocess.run([mlir_tr, cur_path, "--mlir-to-llvmir", "-o", ll_path],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        return {"ok": False, "error": "E205 translate 失败", "stages": stages, "obs": obs}
-    obs.timing("S5", "mlir-translate", time.perf_counter() - t2)
-    obs.dump("S5", "stage-5.ll", open(ll_path).read())
+        llc = find_tool("llc", llvm_bin)
+        if llc:
+            s_path = os.path.join(workdir, "stage-5.s")
+            t3 = time.perf_counter()
+            r = subprocess.run([llc, ll_path, "-o", s_path], capture_output=True, text=True)
+            if r.returncode == 0:
+                obs.timing("S5", "llc", time.perf_counter() - t3)
+                obs.dump("S5", "stage-5.s", open(s_path).read())
+                stages.append(("S5", "llc ✓"))
 
-    llc = find_tool("llc", llvm_bin)
-    if llc:
-        s_path = os.path.join(workdir, "stage-5.s")
-        t3 = time.perf_counter()
-        r = subprocess.run([llc, ll_path, "-o", s_path], capture_output=True, text=True)
-        if r.returncode == 0:
-            obs.timing("S5", "llc", time.perf_counter() - t3)
-            obs.dump("S5", "stage-5.s", open(s_path).read())
-            stages.append(("S5", "llc ✓"))
-
-    glue = cur_text.count("unrealized_conversion_cast")
-    stages.append(("S4", f"胶水 {glue} 条"))
-    return {"ok": True, "stages": stages, "obs": obs, "ll": ll_path}
+        glue = cur_text.count("unrealized_conversion_cast")
+        stages.append(("S4", f"胶水 {glue} 条"))
+        return {"ok": True, "stages": stages, "obs": obs, "ll": ll_path}
+    finally:
+        # 跑完即焚：off/stages 的临时目录无论成败都清掉（mkdtemp 创建的
+        # 目录要调用者负责删除——不清就是往 /tmp 泄垃圾，见 README 错误 1；
+        # 失败诊断靠 out_dir 里的 pipeline-error.txt，要中间现场就升 passes 级）
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)

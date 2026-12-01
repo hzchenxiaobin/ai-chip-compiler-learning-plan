@@ -41,7 +41,7 @@
 | `index` | `i64` | 位宽随目标指针宽度（64 位目标），LLVM 方言没有 index |
 | `f32` | `f32` | 原样（LLVM 方言兼容类型） |
 | `i32` | `i32` | 原样 |
-| `memref<4x6xf32, strided<[6,1]>>` | `!llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>` | 五字段描述符：allocated/aligned/offset/sizes/strides，按值传递，64 位目标上 56 字节 |
+| `memref<4x6xf32, strided<[6,1]>>` | `!llvm.struct<(ptr, ptr, i64, array<2 x i64>, array<2 x i64>)>` | 五字段描述符：allocated/aligned/offset/sizes/strides，64 位目标上 56 字节；真实 MLIR 默认 ABI：参数展开成 7 个非聚合标量（2×ptr＋offset＋2×sizes＋2×strides），返回值按值传整个结构体 |
 | `tensor<...>` | 拒收 | 管道纪律：必须先 bufferize（D85~D105） |
 | `memref<?x?xf32>` | 拒收 | 动态 shape 暂不支持（'暂不支持'第 1 条） |
 

@@ -6,7 +6,8 @@
   M2  memref.store  -> 同一条地址公式，最后换成 llvm.store
   M3  memref.alloc  -> llvm.call @malloc + 7 次 insertvalue 填描述符
   A2  arith.addi/muli（index）-> llvm.add/mul（i64）
-  A3  arith.addf/mulf        -> llvm.addf/fmul
+  A3  arith.addf/mulf        -> llvm.fadd/fmul（LLVM 方言与 IR 指令同名——真实
+      MLIR 的命名规则：LLVM 方言 op 助记符＝LLVM IR 指令名加 llvm. 前缀）
   A4  arith.cmpf/select      -> llvm.fcmp/select（今天新增的清单第 10 行）
 C1（scf.for 一族）留给 D117——所以今天的可执行主角是**不含循环**的
 elementwise 算子：@add（2×2）与 @relu（2×2），外加标量 @step 单测 A2。
@@ -192,7 +193,8 @@ def conv_type(ty: str) -> str:
     """成功返回 LLVM 类型文本，拒收抛异常（与 D115 conv_type 同一套规则）。"""
     ty = ty.strip()
     if ty == "index":
-        return "i64"                       # 位宽随目标指针宽度（64 位目标）
+        return "i64"   # 64 位目标取 64 位（真实 MLIR 的 index 位宽由 DataLayout
+                       # 推导，与指针宽度是两个独立来源；本机无 MLIR，教学兑换表取 i64）
     if ty in ("f32", "f64", "f16", "i1", "i8", "i16", "i32", "i64"):
         return ty
     if TENSOR_RE.match(ty):
@@ -217,7 +219,7 @@ PATTERNS = [
     {"id": "A2", "src": "arith.addi/muli",  "plan": "D116", "done": True,
      "doc": "index 整数乘加 -> i64 的 llvm.add/llvm.mul"},
     {"id": "A3", "src": "arith.addf/mulf", "plan": "D116", "done": True,
-     "doc": "f32 乘加 -> llvm.addf/llvm.mulf"},
+     "doc": "f32 乘加 -> llvm.fadd/llvm.fmul（与 LLVM IR 指令同名）"},
     {"id": "A4", "src": "arith.cmpf/select", "plan": "D116", "done": True,
      "doc": "今天新增的清单第 10 行：cmpf -> llvm.fcmp，select -> llvm.select"},
     {"id": "C1", "src": "scf.for/scf.yield", "plan": "D117", "done": False,
@@ -458,6 +460,7 @@ class Emitter:
 # ---------------------------------------------------------------------------
 
 F32_ZERO_LL = "0.000000e+00"
+FBIN_LLVM = {"addf": "fadd", "mulf": "fmul"}   # arith 方言名 -> LLVM 方言/IR 指令名
 
 
 def to_dialect_text(em: Emitter) -> str:
@@ -483,7 +486,9 @@ def to_dialect_text(em: Emitter) -> str:
         elif k == "ibin":
             lines.append(f"  {o['res']} = llvm.{o['opc']} {o['a']}, {o['b']} : i64")
         elif k == "fbin":
-            lines.append(f"  {o['res']} = llvm.{o['opc']} {o['a']}, {o['b']} : f32")
+            # LLVM 方言 op 名与 LLVM IR 指令同名（llvm.fadd / fadd），
+            # 名字差异发生在 arith.addf -> llvm.fadd 这一步
+            lines.append(f"  {o['res']} = llvm.{FBIN_LLVM[o['opc']]} {o['a']}, {o['b']} : f32")
         elif k == "fcmp":
             lines.append(f"  {o['res']} = llvm.fcmp \"{o['pred']}\" {o['a']}, {o['b']} : f32")
         elif k == "select":
@@ -510,10 +515,15 @@ def to_llvm_text(em: Emitter, triple: str) -> str:
     R2 常量内联；R3 块参数/phi 今天无用武之地——没有控制流）。
 
     布局两件事与真实 MLIR 对齐：
-      * 函数本体保持 llvm.func 的按值描述符签名（LLVM 内部合同，两侧都由
-        同一个 LLVM 编译，自洽——实测：入参走栈副本、返回拆 x0..x6）；
-      * 对 JIT/C 边界另发 _mlir_ciface 包装：只说指针与标量
-        （真实 MLIR 在 llvm.emit_c_interface 时同样生成 _mlir_ciface_*）。
+      * 函数本体保持 llvm.func 的按值描述符签名（LLVM 内部合同——安全的前提
+        是调用双方用同一套 IR 级签名/聚合拆分规则，今天调用方与被调方出自
+        同一模块，自然满足；实测：入参 8 块进 x0..x7＋48B 栈副本、返回拆
+        x0..x6）；
+      * 对 JIT/C 边界另发 _mlir_ciface 包装：只说指针——ctypes/libffi 能按值
+        传聚合，但 libffi 实现的 C ABI 聚合规则与 LLVM 的字面结构体拆分读的
+        地方不同（D115 TP8 实测 byval/直接聚合都读错），指针签名是两份合同
+        唯一的无歧义交集（真实 MLIR 在 llvm.emit_c_interface 时同样生成
+        _mlir_ciface_*）。
     """
     f = em.func
     ranks = [len(parse_memref_from_desc(t)) for t in list(f["arg_types"]) + ([f["ret_ty"]] if f["ret_is_desc"] else []) if t.startswith("!")]
@@ -554,7 +564,7 @@ def to_llvm_text(em: Emitter, triple: str) -> str:
             pos = ", ".join(str(p) for p in o["pos"])
             src = "undef" if o["src"] in undefs else o["src"]
             # 注意：LLVM 里命名结构体（%desc）与字面结构体（{ ... }）是两个
-            # 不同类型——识别到这一点本身就是一次真实踩坑（见常见错误 4）
+            # 不同类型——识别到这一点本身就是一次真实踩坑（见常见错误 3）
             lines.append(f"  {o['res']} = insertvalue %desc {src}, "
                          f"{o['vty']} {lit(o['val'])}, {pos}")
         elif k == "extract":
@@ -563,7 +573,7 @@ def to_llvm_text(em: Emitter, triple: str) -> str:
         elif k == "ibin":
             lines.append(f"  {o['res']} = {o['opc']} i64 {lit(o['a'])}, {lit(o['b'])}")
         elif k == "fbin":
-            opc = {"addf": "fadd", "mulf": "fmul"}[o["opc"]]   # 方言名 -> IR 指令名
+            opc = FBIN_LLVM[o["opc"]]   # arith 方言名 -> IR 指令名（见常见错误 4）
             lines.append(f"  {o['res']} = {opc} float {lit(o['a'])}, {lit(o['b'])}")
         elif k == "fcmp":
             lines.append(f"  {o['res']} = fcmp {o['pred']} float {lit(o['a'])}, {lit(o['b'])}")
@@ -615,7 +625,7 @@ DIALECT_OP_RES = [
     (re.compile(r"^\s*%\w+ = llvm\.insertvalue "), "insert"),
     (re.compile(r"^\s*%\w+ = llvm\.extractvalue "), "extract"),
     (re.compile(r"^\s*%\w+ = llvm\.(add|mul) "), "ibin"),
-    (re.compile(r"^\s*%\w+ = llvm\.(addf|mulf) "), "fbin"),
+    (re.compile(r"^\s*%\w+ = llvm\.(fadd|fmul) "), "fbin"),
     (re.compile(r"^\s*%\w+ = llvm\.fcmp \""), "fcmp"),
     (re.compile(r"^\s*%\w+ = llvm\.select "), "select"),
     (re.compile(r"^\s*%\w+ = llvm\.getelementptr "), "gep"),
@@ -918,15 +928,25 @@ def disasm_evidence(mod, name: str) -> bool:
         log("      汇编证据：未见 bl（调用边界被内联），跳过形态分析")
         return False
     clean = lambda t: t.replace("\t", " ")
-    before = [t for t in body[:bl_i] if t.startswith(("stp", "str"))]
+    # 序言 stp x30, x19 保存返回地址 LR 与被调用者保存寄存器 x19——不算入参复制
+    n_prologue = sum(1 for t in body[:bl_i]
+                     if re.match(r"stp\s+x30,\s*x19,", t))
+    before = [t for t in body[:bl_i]
+              if t.startswith(("stp", "str"))
+              and not re.match(r"stp\s+x30,\s*x19,", t)]
     after = [t for t in body[bl_i + 1:] if re.match(r"(stp|str)\s+x\d", t)]
-    log(f"      汇编证据（真机 aarch64，{len(body)} 条指令）：`{clean(body[bl_i])}` 前用 "
-        f"{len(before)} 条 stp/str 把按值入参复制上栈/寄存器（2×56B＝14 个 8 字节，"
-        "8 个可用寄存器装不下）")
+    n_real = sum(1 for t in body if not t.startswith("."))
+    log(f"      汇编证据（真机 aarch64，{n_real} 条指令；另有 {len(body) - n_real} 行 "
+        f".cfi unwind 伪指令不计入）：`{clean(body[bl_i])}` 前用 {len(before)} 条 stp "
+        f"把按值入参复制上栈——b 的 6 个 8 字节块共 48B（{clean(before[0])} … "
+        f"{clean(before[-1])}）；2×56B＝14 块，x0..x7 只装得下 8 块"
+        f"（a 的 7 字段＋b 的 allocated），其余 6 块才上栈；另 {n_prologue} 条 "
+        "stp x30, x19 是函数序言（保存 LR/x19，与入参无关）")
     log(f"        调用后 {len(after)} 条把 56B 结果写进 outp：{clean(after[0])} … "
         f"{clean(after[-1])}——聚合返回拆在 x0..x6，不是 gcc C ABI 的 x8")
     log("        ——合同分层：C 合同（gcc，>16B 走间接/x8，D115 证据）与 LLVM 内部"
-        "合同（两侧同编译，自洽）不是同一份；边界只说指针，所以必须包装")
+        "合同（调用双方用同一套 IR 级签名/聚合拆分规则，自洽）不是同一份；"
+        "边界只说指针，所以必须包装")
     return bool(before) and len(after) >= 4
 
 
@@ -934,6 +954,7 @@ def tp5_relu(ll: str, R: int, C: int) -> bool:
     _A, _B, X, E = _example_inputs(R, C)
     eng, _tm, _mod = jit_module(ll)
     ok = True
+    log("[TP5] 真机执行 @relu——cmpf ogt + select 对 where 参考（主输入＋边界输入：-0.0/NaN 语义）")
     for tag, Xin in (("主输入", X), ("边界输入", E)):
         out = run_ciface(eng, "relu", [mk_desc(Xin)])
         bad = check_contract(out, (R, C), (C, 1))
@@ -968,7 +989,8 @@ def tp6_step(ll: str) -> bool:
         ok &= got == exp
         log(f"      step({i}, {k}) = {got}（期望 {exp}）{'OK' if got == exp else 'MISMATCH'}")
     log("      标量签名 (index, index) -> index 兑换成 (i64, i64) -> i64——"
-        "index 位宽就是目标指针宽度（D115 兑换表）")
+        "64 位目标上 index 取 64 位（真实 MLIR 由 DataLayout 推导位宽，"
+        "与指针宽度相互独立；教学兑换表按 64 位目标直接取 i64）")
     return ok
 
 

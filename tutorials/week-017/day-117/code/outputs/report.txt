@@ -1,4 +1,4 @@
-第 117 天导出 LLVM IR：真机报告 2026-11-13 16:36
+第 117 天导出 LLVM IR：真机报告 2026-11-30 20:32
 工具链：Ubuntu LLVM version 18.1.8
 
 [TP0] 工具链盘点（教训：PATH 里没有，不等于机器上没有）
@@ -65,7 +65,7 @@ outputs/gemm-0-optimized.mlir: total 18 op（胶水 0 条，llvm.* 0，非 llvm 
 
 [TP5] 导出 LLVM IR（组 3）：mlir-translate + 真 LLVM 三连验证
   gemm-3.ll：SSA 指令 62 条、define 2 个（@gemm + @_mlir_ciface_gemm；另有 declare @malloc）、phi 4 条
-  [PASS] 导出成功：@gemm ＋自动生成的 _mlir_ciface_gemm 包装
+  [PASS] 导出成功：@gemm ＋func 转换生成的 _mlir_ciface_gemm 包装
   [PASS] phi 4 条——R3（块参数->phi）在真输出里兑现
   [PASS] malloc 调用在 .ll 里（M3 的真身）
   [PASS] insertvalue 填描述符（M3/D115 的 56B 结构体真身）
@@ -79,7 +79,7 @@ outputs/gemm-0-optimized.mlir: total 18 op（胶水 0 条，llvm.* 0，非 llvm 
   [PASS] 收敛：先优化/不优化两条路的 .ll 完全一致（转换 pass 自带常量折叠）
 
 [TP8] 对照 B：LLVM 级优化 opt -O2（LLVM 优化器的世界）
-  SSA 指令 62 -> 67 条；fmul 1 -> 18（循环展开：指令变多、循环开销变少）
+  SSA 指令 62 -> 119 条；fmul 1 -> 18（循环展开：指令变多、循环开销变少）
   [PASS] O2 展开循环：fmul 1->18
 
 [TP9] D116 账本清零回归：tight 版（18 op，残账 C1×4）过同一条管道
@@ -91,7 +91,7 @@ outputs/tight-2-llvm-dialect.mlir: total 74 op（胶水 0 条，llvm.* 74，非 
   [PASS] 错误1复现：strided alloc 多 pass 管道 -> failed to legalize cast
   [PASS] 错误1变体复现：one-shot 静默漏掉 memref.alloc，translate 才报错
   [PASS] 错误2复现：忘了 reconcile -> LLVM Translation failed for unrealized_conversion_cast
-  [PASS] 错误3复现：pass 顺序错（func 先于 scf/memref）-> 转换中途翻车
+  [PASS] 错误3复现：pass 顺序错（func 先于 scf/memref）-> 收尾 reconcile 报活跃胶水非法
 
 汇总：22 PASS / 0 FAIL
 全部通过：三组文件已冻结（优化前后 MLIR / LLVM Dialect / LLVM IR）

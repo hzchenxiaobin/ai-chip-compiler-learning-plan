@@ -118,7 +118,7 @@ def fig1():
     # 上排：编译链路
     b.append(text(48, 68, "编译链路：mini 编译器已经走到哪一站？", 12.5, INK, "start", True))
     chain = [
-        ("图 IR", "mini 方言", GREEN, "D12~D84 建成＋优化 ✓"),
+        ("图 IR", "mini 方言", GREEN, "D12~D84 图优化 ✓"),
         ("循环＋内存 IR", "scf / memref / arith", BLUE, "D85~D105 第一次 Lowering ✓"),
         ("最终 Lowering", "设计日（今天）", ORANGE, "D114 ↓ 画施工图"),
         ("LLVM 方言", "llvm.* 一族", GREEN, "D113 读过样本 ✓"),
@@ -181,7 +181,7 @@ def fig1():
     b.append(text(48, 558, "今天的产出（全部真实运行、outputs/ 里可查）", 12.5, INK, "start", True))
     card(b, 48, 570, 294, 122, "产出 1：合法性清单（主产出）",
          ["legality-checklist.md（机器生成）",
-          "10 条模式 F1/R1/A1~A3/C1/M1~M3",
+          "9 条模式 F1/R1/A1~A3/C1/M1~M3",
           "每行：终态判定＋目标序列＋排期",
           "＋暂不支持清单 7 条＋类型表 6 行"],
          BLUE, 11, 9.4, 0.45, anchor_left=True)
@@ -193,7 +193,7 @@ def fig1():
          GREEN, 11, 9.4, 0.45, anchor_left=True)
     card(b, 680, 570, 292, 122, "产出 3：真机验证",
          ["gemm.ll（真 LLVM IR）",
-          "llvmlite 22.1.0：parse+verify+MCJIT",
+          "llvmlite 0.50.0（LLVM 22.1.0）：parse+verify+MCJIT",
           "执行结果与逐项参考 bitwise 一致",
           "解释器 211 步同样逐位一致"],
          ORANGE, 11, 9.4, 0.45, anchor_left=True)
@@ -313,8 +313,8 @@ def fig3():
          GREEN, 11.5, 10.2, 0.4, anchor_left=True)
     b.append(hand_rect(360, 88, 310, 240, BG, 1.0, INK, 1.6))
     b.append(text(515, 108, "② 两条执行路径都逐位一致", 11.5, INK, "middle", True))
-    b.append(text(515, 132, "解释器（numpy 逐 op 仿真）", 10.2, INK, "middle"))
-    b.append(text(515, 150, "执行 211 步 → 与逐项参考 bitwise 相等：True", 10, INK, "middle"))
+    b.append(text(515, 132, "解释器（numpy 逐基本块仿真）", 10.2, INK, "middle"))
+    b.append(text(515, 150, "执行 211 步（基本块步）→ 与逐项参考 bitwise 相等：True", 10, INK, "middle"))
     b.append(text(515, 172, "真机（llvmlite MCJIT）", 10.2, INK, "middle"))
     b.append(text(515, 190, "LLVM IR parse + verify 通过", 10, INK, "middle"))
     b.append(text(515, 208, "编译 → ctypes 调用 malloc/访存", 10, INK, "middle"))

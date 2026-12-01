@@ -4,7 +4,7 @@
 风格与 D110~D115 一致：白板涂鸦感——带抖动的贝塞尔手绘路径、马克笔笔触、
 3～4 种柔和强调色（蓝/橙/绿/红）＋米白背景、简单几何形状、手写感字体。
 所有数字来自 outputs/ 的真实冻结运行（op-report.txt / op-report-s23.txt，
-2026-11-13，Python 3.11.4 aarch64，numpy 1.26.4，llvmlite 0.50.0 内嵌
+2026-11-30，Python 3.11.4 aarch64，numpy 1.26.4，llvmlite 0.50.0 内嵌
 LLVM 22.1.0）。固定随机种子 116，图可复现。
 """
 
@@ -141,7 +141,7 @@ def fig1():
                   10.5, MUTED, "middle"))
 
     # 中排：模式清单施工进度
-    b.append(text(48, 208, "模式清单施工进度：D114 写下 10 行，今天再点亮 5 行并新增 A4", 12.5, INK, "start", True))
+    b.append(text(48, 208, "模式清单施工进度：D114 写下 9 行，今天再点亮 5 行并新增 A4（第 10 行）", 12.5, INK, "start", True))
     rows = [("F1 函数", "D115", True), ("R1 返回", "D115", True), ("A1 常量", "D115", True),
             ("M1 load", "D116 ★", False), ("M2 store", "D116 ★", False),
             ("M3 alloc", "D116 ★", False), ("A2 整数乘加", "D116 ★", False),
@@ -242,22 +242,22 @@ def fig2():
     b.append(text(50, 212, "M3 负责把 7 个字段全部填进去", 9.8, INK, "start"))
 
     # 中层左：M3 填表
-    card(b, 55, 246, 430, 170, "M3 填表：输出描述符是怎么造出来的（共 15 条 op）",
-         ["%b_c = llvm.mlir.constant(16 : i64)    ← 2×2×4B",
+    card(b, 55, 246, 430, 170, "M3 填表：描述符怎么造（15 op＝6 常量＋malloc＋undef＋7 insert）",
+         ["%b_c = llvm.mlir.constant(16 : i64)  ← 2×2×4B（6 常量之一）",
           "%mem_c = llvm.call @malloc(%b_c) : (i64) -> !llvm.ptr",
           "%u_c = llvm.mlir.undef : !llvm.struct<(...)>",
+          "常量共 6 条：字节数 16、offset 0、sizes 2/2、strides 2/1；",
           "7 次 insertvalue 依次填：",
           "  [0] allocated ← %mem_c    [1] aligned ← %mem_c",
           "  [2] offset ← 0    [3,0] size0←2  [3,1] size1←2",
           "  [4,0] stride0←2   [4,1] stride1←1   → %c 就是描述符值",
-          "P1 探针埋在 [4,0]/[4,1] 的填充顺序——填反后写读",
-          "共用同一个错坐标系，数值层照样全对（见左下）"],
+          "P1 探针埋在 [4,0]/[4,1] 填充顺序——错坐标系下数值层照样全对（见左下）"],
          GREEN, 11.5, 10.2, 0.42, True)
 
     # 中层右：词汇映射 + A4
     card(b, 510, 246, 465, 170, "词汇映射三行＋清单第 10 行的来历",
-         ["A2  arith.addi/muli : index → add/mul i64（index 位宽＝指针宽度）",
-          "A3  arith.addf/mulf : f32  → llvm.addf/mulf（IR 指令名是 fadd/fmul！）",
+         ["A2  arith.addi/muli : index → add/mul i64（位宽由 DataLayout 定，非指针宽度）",
+          "A3  arith.addf/mulf : f32  → llvm.fadd/fmul（与 IR 指令 fadd 同名）",
           "A4  arith.cmpf ogt → llvm.fcmp \"ogt\"（结果 i1）",
           "    arith.select → llvm.select : i1, f32",
           "A4 的来历：D114 写清单时输入里没有 cmpf/select；",
@@ -287,14 +287,14 @@ def fig2():
     # 下层右：两份合同
     card(b, 510, 462, 465, 178, "边界包装：_mlir_ciface 存在的原因（两份合同）",
          ["内部合同（LLVM↔LLVM）：call %desc @add(%desc %a, %desc %b)",
-          "  实测汇编（aarch64，noinline 保边界）：bl add 前用 3 条",
-          "  stp/str 把 2×56B 入参复制上栈（14 个 8 字节 ＞ 8 个寄存器）；",
-          "  调用后 4 条 stp x0,x1,[x19] … str x6,[x19,#48] 把 56B",
-          "  返回值从 x0..x6 写回 outp——拆寄存器，不是 gcc 的 x8",
+          "  实测汇编（aarch64，noinline 保边界）：bl add 前用 2 条 stp",
+          "  把 48B 入参复制上栈（14 块＞8 寄存器，8 块进 x0..x7；另 1 条",
+          "  stp x30,x19 是序言）；调用后 4 条把 56B 返回从 x0..x6 写回 outp",
           "边界合同（JIT↔ctypes/libffi）：define _mlir_ciface_add(ptr,ptr,ptr)",
-          "  三个指针＋store 回写——C 边界只信指针和标量",
+          "  三个指针＋store 回写——两份合同唯一的无歧义交集：ctypes 能按",
+          "  值传聚合，但 C ABI 规则与 LLVM 拆分读的地方不同（D115 TP8）",
           "D115 补完：gcc 实测 56B 聚合返回走 x8（sret）；byval/直接",
-          "聚合配 ctypes 全部读错地方——边界必须降到指针合同"],
+          "  聚合配 ctypes 全部读错地方——边界必须降到指针合同"],
          RED, 11.5, 10.2, 0.42, True)
 
     b.append(hand_line(55, 662, 965, 663, BORDER, 2))
@@ -361,14 +361,14 @@ def fig3():
     # 面板④：汇编证据
     b.append(text(50, 344, "汇编证据与探针判读：两层检查各抓各的", 12.5, INK, "start", True))
     card(b, 45, 360, 460, 200, "④ 边界包装的真实汇编（ciface-disasm.s，aarch64）",
-         ["_mlir_ciface_add 共 27 条指令（noinline 保留调用边界）：",
-          "  bl add 之前：3 条 stp/str 把按值入参复制上栈",
-          "    ——2×56B＝14 个 8 字节，8 个可用寄存器装不下",
+         ["_mlir_ciface_add：23 条真实指令（另有 4 行 .cfi 伪指令不计）",
+          "  bl add 之前：2 条 stp 把 48B 入参复制上栈——b 的 6 个",
+          "    8 字节块；2×56B＝14 块，8 块进 x0..x7（a 的 7 字段＋",
+          "    b 的 allocated），另 1 条 stp x30,x19 是序言保存 LR/x19",
           "  bl add 之后：4 条写回 outp",
           "    stp x0, x1, [x19] … str x6, [x19, #48]",
           "    ——56B 聚合返回拆在 x0..x6（LLVM 内部合同）",
           "对照 D115 gcc 证据：C 合同的 56B 返回走 x8（sret）",
-          "同是'56 字节按值'，两份合同机器形态不同——",
           "跨边界时哪份都不算数，必须降到指针（三 ptr 签名）"],
          GREEN, 11.5, 10.2, 0.42, True)
 
@@ -394,7 +394,7 @@ def fig3():
         col = i % 2
         row = i // 2
         b.append(text(285 + col * 460, 638 + row * 21, f"✓ {c}", 11, GREEN, "middle"))
-    b.append(text(510, 724, "环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ aarch64 Linux · 2026-11-13 冻结运行",
+    b.append(text(510, 724, "环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ aarch64 Linux · 2026-11-30 冻结运行",
                   10, MUTED, "middle"))
     save("03-example.svg", b)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 156 天 3 张 SVG。种子 156。"""
+"""第 156 天 SVG：01/02/03（04-pipeline-position.svg 为手工绘制）。种子 156。"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -47,7 +47,7 @@ def fig1():
         ("Shape 推导", "三来源各管一段\nconst/arg/reshape\n推断不出→E202", GREEN),
         ("融合", "结构＋收益双门\n单链 7→5 节点\nfused_matmul_bias_relu", ORANGE),
         ("布局简化", "transpose(const)\n编译期转置\n运行时零搬运", BLUE),
-        ("Tiling", "tile 参数化块循环\n产物差异可 grep\n性能 0.3×（反例记录）", RED),
+        ("Tiling", "tile 参数化块循环\n产物差异可 grep\n性能 0.4×（反例记录）", RED),
     ]
     for i, (name, body, color) in enumerate(passes):
         x = 60 + i * 245
@@ -67,17 +67,17 @@ def fig1():
     # 底部
     b.append(hand_rect(60, 356, 960, 60, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 380, "五要素缺一的后果：缺输入→读者猜；缺合法性→误用；缺收益→不知道为何存在；", 11, bold=True))
-    b.append(text(W/2, 400, "缺限制→在不该用的地方用了——Tiling 的 0.3× 反例正是「限制」栏的价值（诚实记录负优化）", 10.5))
+    b.append(text(W/2, 400, "缺限制→在不该用的地方用了——Tiling 的 0.4× 反例正是「限制」栏的价值（诚实记录负优化）", 10.5))
     save("01-five-elems.svg", "".join(b), h=420)
 
 def fig2():
     b = []
     b.append(text(W/2, 34, "前后 IR 示例：文档的「证据」", 16, bold=True))
     examples = [
-        ("融合", "%7=matmul %6,%12\n%9=add %7,%8\n%10=relu %9", 
-         "%10=fused_matmul_bias_relu\n  %6,%12,%8", GREEN),
-        ("Tiling", "scf.for %i = 0 to 160 step 1",
-         "scf.for %i0 = 0 to 160 step 64 {\n  scf.for %i = %i0 to 160 ...", RED),
+        ("融合", "%7 = matmul %6, %1\n%9 = add %7, %8\n%10 = relu %9",
+         "%10 = fused_matmul_bias_relu\n  %6, %1, %8", GREEN),
+        ("Tiling", "scf.for %i = %c0 to %cM step %c1",
+         "scf.for %i0 = %c0 to %cM step %cTM {\n  scf.for %i = %i0 to %cM step %c1 ...", RED),
     ]
     for i, (name, before, after, color) in enumerate(examples):
         y = 60 + i * 200
@@ -89,10 +89,11 @@ def fig2():
         b.append(text(790, y + 24, f"{name}：后", 11.5, bold=True))
         for j, line in enumerate(after.split("\n")):
             b.append(text(590, y + 50 + j*20, line, 9.5, mono=True, anchor="start"))
-    b.append(hand_rect(60, 470, 960, 56, fill="#F5E9C8", opacity=0.85))
+    b.append(hand_rect(60, 470, 960, 76, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 494, "前后 IR 是 Pass 文档的核心证据——比流程图更硬（可 grep 可 diff）", 11.5, bold=True))
-    b.append(text(W/2, 514, "「文档的每个说法都有 IR 片段背书」——这是 Pass 文档区别于讲义的地方", 10.5))
-    save("02-examples.svg", "".join(b), h=530)
+    b.append(text(W/2, 514, "融合片段逐字引自 D121 冻结产物（sw-no-fuse → sw-all-on）", 10.5))
+    b.append(text(W/2, 534, "Tiling 片段为冻结行节选：%j0/%j 两层对称省略（D151 e0-naive-O0／eB-tile64x64）", 10.5))
+    save("03-examples.svg", "".join(b), h=560)
 
 def fig3():
     b = []
@@ -114,9 +115,9 @@ def fig3():
     b.append(text(790, 86, "限制栏的反例", 13, bold=True))
     lines2 = [
         "融合：多使用者不融（D83 T10）",
-        "Tiling：教学版 0.3× 负优化！",
-        "  （重复计算 ×6.25 抵消复用——",
-        "   D151 实测、文档如实记录）",
+        "Tiling：教学版 0.4× 负优化！",
+        "  （总计算量 ×3.24 抵消复用——",
+        "   每点 1~9 块·D151 冻结记录）",
         "Shape：动态 ? 走另一条路（D128）",
     ]
     y = 112
@@ -125,8 +126,8 @@ def fig3():
         y += 22
     b.append(hand_rect(60, 340, 960, 66, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 366, "Pass 文档的诚实原则：收益写数字、限制写反例——", 12, bold=True))
-    b.append(text(W/2, 388, "Tiling 的 0.3× 写进限制栏不是丢脸——它阻止下一个用户在教学实现上期待收益（D153 的教训文档化）", 10.5))
-    save("03-honest.svg", "".join(b), h=420)
+    b.append(text(W/2, 388, "Tiling 的 0.4× 写进限制栏不是丢脸——它阻止下一个用户在教学实现上期待收益（D153 的教训文档化）", 10.5))
+    save("02-honest.svg", "".join(b), h=420)
 
 if __name__ == "__main__":
     fig1()

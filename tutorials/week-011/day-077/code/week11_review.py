@@ -8,7 +8,8 @@
       用一个具体 Shape —— MatMul(2048,64)@B(64,2048) → +D → relu，tile=64
       （D75/D76 案例库的 R4ctl）—— 完整讲解融合前后的计算量（D71）、
       流量（D72）和资源（D73）变化，并与本周各天的锚点数字逐位核对。
-  §2  数值正确性实弹（本周 D73–D76 一直标注「D50/52 已证」而没跑数）：
+  §2  数值正确性实弹（D73–D76 没跑过一个数，唯一凭据是 D76 注释里那句
+      「数值语义 D50/52 已证」）：
       独立执行 vs 融合执行逐位对拍（P3 小链 2×3×2，值可手算）；
       keep 形式 / recompute 形式 / MM→MM 模式的数值验证；
       「关掉 L4」的 A5 数值事故现场 —— 非法融合真的算错。
@@ -77,9 +78,11 @@ flops_mm = 2 * M * N * K
 flops_add = MN
 flops_relu = MN
 flops_total = flops_mm + flops_add + flops_relu
+flops_p3 = MN * (2 * K + 2)          # P3 口径独立推导：每输出元素 K 条 MAC＋bias 1＋relu 1
 print(f"  账一 · 计算量（融合前 = 融合后，融合不发明也不消灭计算）：")
 print(f"    MatMul 2·M·N·K = {flops_mm:,}；Add {flops_add:,}；Relu {flops_relu:,}")
-print(f"    合计 FLOPs：P0（不融合）= {flops_total:,} → P3（全融合）= {flops_total:,}（不变）")
+print(f"    合计 FLOPs：P0（不融合，逐算子合计）= {flops_total:,} → "
+      f"P3（全融合，MN·(2K+2) 逐元素推导）= {flops_p3:,}（不变）")
 
 # ---- 账二：流量（D72 口径：总流量 = 任务流量 + 中间落盘）----
 task_bytes = (MK + KN) * ITEM + MN * ITEM + MN * ITEM      # 读 A+B+D，写 F
@@ -126,13 +129,16 @@ print(f"  账三 · 资源（D73：活集只随 tile 变）：")
 print(f"    P0 峰值活集 = max(累加器 {acc:,}，add 在飞 {LANES*(2+1)*ITEM:,}，"
       f"relu 在飞 {LANES*(1+1)*ITEM:,}) = {live_p0:,} B → reg，并发 {conc_p0}")
 print(f"    P3 活集 = 累加器 {acc:,} + bias 在飞 {bias_fly:,} = {live_p3:,} B → reg，"
-      f"并发 {conc_p3}（epilogue 增量 = 2/K = {2/K:.3%}，{bias_fly}/{live_p3} = {epi:.3%}）")
+      f"并发 {conc_p3}（资源轴：{bias_fly}/{live_p3} = {epi:.3%}；"
+      f"指令复杂度轴另账：epilogue 2/K = {2/K:.3%}（D73））")
 print(f"    并发 {conc_p0} → {conc_p3}（−25%，D75 的软代价：更快维里也有代价项）")
 
 check("1e 活集数字与 D73 锚点一致（16,640 B / 并发 3）",
       live_p3 == 16_640 and conc_p3 == 3, f"活集 {live_p3:,} B，并发 {conc_p3}")
-check("1f 三账结论各自独立：FLOPs 不变、流量 −64 MiB、资源 +256 B",
-      flops_total == flops_total and delta_b == 67_108_864 and live_p3 - live_p0 == 256)
+check("1f 三账结论各自独立：FLOPs 不变（P0 逐算子合计 == P3 逐元素推导，两份独立重算）、"
+      "流量 −64 MiB、资源 +256 B",
+      flops_total == flops_p3 and delta_b == 67_108_864 and live_p3 - live_p0 == 256,
+      f"P0 {flops_total:,} == P3 {flops_p3:,}")
 
 # ---- 用 D76 报价机复核同一 Shape（第三只眼）----
 ctl = cm.cand_full(M, K, N, tile=(64, 64), name="R4ctl P3 tile64")
@@ -147,7 +153,7 @@ check("1g D76 报价机复核：R4ctl 评分 = ΔB、活集、并发三处逐位
 # §2 数值正确性实弹：本周欠的那笔数，今天补上
 # ================================================================
 
-print("\n== 2. 数值正确性实弹：独立执行 vs 融合执行（本周 D73–D76 标注「D50/52 已证」，今天跑出来） ==")
+print("\n== 2. 数值正确性实弹：独立执行 vs 融合执行（D73–D76 没跑过一个数，唯一凭据是 D76 注释里那句「数值语义 D50/52 已证」，今天跑出来） ==")
 
 
 def matmul(A, B):
@@ -314,7 +320,7 @@ print(f"    tile=64 ：合法 {leg128.ok}｜数值 对拍✓（2a/2f）｜更快
 print(f"    tile=128：合法 {leg128.ok}｜数值 对拍✓（重跑 2f 的 12 组）｜更快 {rep128.action}"
       f"（评分 {fs128.score:,} B，并发 {fs128.reg_tiles}）")
 _ = run_fused(A0, B0, D0)                    # 数值重跑：数值执行器根本看不见 tile
-check("4a tile 只动「更快」列：评分不变（ΔB 与 tile 无关）、并发 4→1、"
+check("4a tile 只动「更快」列：评分不变（ΔB 与 tile 无关）、并发 3→1、"
       "auto fuse→refuse；合法列与数值列纹丝不动",
       fs128.score == fs_ctl.score and fs128.reg_tiles == 1
       and rep128.action == "refuse" and rep_ctl.action == "fuse"

@@ -21,13 +21,14 @@ LEDGER = """第 23 周账本（每周模板）
 最重要的一个技术问题：项目怎么从「能跑」变成「他人能理解、
           能验证」？
 
-问题根因：22 周的产出散在 50 个 outputs/ 里——没有文档层的
-          「地图」，新人面对的是考古现场。
+问题根因：22 周的产出散在 101 个 outputs/ 里（口径：find
+          tutorials/week-{001..022} -type d -name outputs | wc -l）——
+          没有文档层的「地图」，新人面对的是考古现场。
 
 如何验证修复：干净复现走查 8/8——新人按图索骥能跑通（文档
           可用性的终极测试）。
 
-一个对照：整理前＝50 个目录的产出（作者视角）；整理后＝五份
+一个对照：整理前＝101 个目录的产出（作者视角）；整理后＝五份
           文档＋三层保障（新人视角）——「整理不是美化是第二次创造」。
 
 能脱稿回答的问题：架构三合同；Pass 五要素；Lowering 六阶段主线；
@@ -56,14 +57,21 @@ NEWCOMER = """新人视角自查（计划条目："删除只对自己有意义�
 """
 
 
+LEDGER_KEYS = ("本周目标", "本周可运行产出", "新增测试数量", "最重要的一个技术问题",
+               "问题根因", "如何验证修复", "一个对照", "能脱稿回答的问题",
+               "仍然讲不清楚的问题", "下周唯一核心目标")
+DOC_NAMES = ("architecture.txt", "pass-*.md×4", "lowering-doc.md",
+             "test-doc.md", "perf-summary.json")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     open(os.path.join(OUT, "week-ledger.txt"), "w").write(LEDGER)
     open(os.path.join(OUT, "newcomer-check.txt"), "w").write(NEWCOMER)
     checks = [
-        ("账本 10 问", LEDGER.count("：") >= 10),
-        ("新人五问", NEWCOMER.count("②") >= 1 and NEWCOMER.count("⑤") >= 1),
-        ("五份文档在账", "architecture" in LEDGER),
+        ("账本 10 问", all(k + "：" in LEDGER for k in LEDGER_KEYS)),
+        ("新人五问", all(m in NEWCOMER for m in "①②③④⑤")),
+        ("五份文档在账", all(d in LEDGER for d in DOC_NAMES)),
     ]
     for n, okk in checks:
         print(f"  [{'PASS' if okk else 'FAIL'}] {n}")

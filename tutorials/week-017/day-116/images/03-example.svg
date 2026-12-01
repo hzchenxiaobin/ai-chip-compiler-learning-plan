@@ -45,14 +45,14 @@
 <text x="50" y="344" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="12.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">汇编证据与探针判读：两层检查各抓各的</text>
 <path d="M 43.8,358.7 Q 274.7,359.0 503.9,359.8 Q 503.5,458.9 504.7,558.9 Q 273.4,558.8 45.9,560.9 Q 45.0,458.6 43.8,358.7  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#9CBF8E" fill-opacity="0.42"/>
 <text x="57" y="379" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">④ 边界包装的真实汇编（ciface-disasm.s，aarch64）</text>
-<text x="57" y="396" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">_mlir_ciface_add 共 27 条指令（noinline 保留调用边界）：</text>
-<text x="57" y="412" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  bl add 之前：3 条 stp/str 把按值入参复制上栈</text>
-<text x="57" y="428" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    ——2×56B＝14 个 8 字节，8 个可用寄存器装不下</text>
-<text x="57" y="444" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  bl add 之后：4 条写回 outp</text>
-<text x="57" y="460" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    stp x0, x1, [x19] … str x6, [x19, #48]</text>
-<text x="57" y="476" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    ——56B 聚合返回拆在 x0..x6（LLVM 内部合同）</text>
-<text x="57" y="492" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">对照 D115 gcc 证据：C 合同的 56B 返回走 x8（sret）</text>
-<text x="57" y="508" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">同是'56 字节按值'，两份合同机器形态不同——</text>
+<text x="57" y="396" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">_mlir_ciface_add：23 条真实指令（另有 4 行 .cfi 伪指令不计）</text>
+<text x="57" y="412" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  bl add 之前：2 条 stp 把 48B 入参复制上栈——b 的 6 个</text>
+<text x="57" y="428" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    8 字节块；2×56B＝14 块，8 块进 x0..x7（a 的 7 字段＋</text>
+<text x="57" y="444" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    b 的 allocated），另 1 条 stp x30,x19 是序言保存 LR/x19</text>
+<text x="57" y="460" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">  bl add 之后：4 条写回 outp</text>
+<text x="57" y="476" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    stp x0, x1, [x19] … str x6, [x19, #48]</text>
+<text x="57" y="492" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">    ——56B 聚合返回拆在 x0..x6（LLVM 内部合同）</text>
+<text x="57" y="508" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">对照 D115 gcc 证据：C 合同的 56B 返回走 x8（sret）</text>
 <text x="57" y="524" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10.2" fill="#3B3B3B" text-anchor="start">跨边界时哪份都不算数，必须降到指针（三 ptr 签名）</text>
 <path d="M 529.5,360.1 Q 758.0,358.3 989.1,360.8 Q 988.0,459.5 990.1,559.0 Q 761.8,559.2 531.4,560.3 Q 528.8,458.3 529.5,360.1  Z" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#C97B7B" fill-opacity="0.42"/>
 <text x="542" y="379" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11.5" fill="#3B3B3B" text-anchor="start" font-weight="bold">⑤ 探针三连：故意埋错，看哪一层咬得住</text>
@@ -77,5 +77,5 @@
 <text x="745" y="701" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ TP8 探针三连</text>
 <text x="285" y="722" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ DISASM 汇编证据</text>
 <text x="745" y="722" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="11" fill="#9CBF8E" text-anchor="middle">✓ TP9 形状对照（s23）</text>
-<text x="510" y="724" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#6b6257" text-anchor="middle">环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ aarch64 Linux · 2026-11-13 冻结运行</text>
+<text x="510" y="724" font-family="'Comic Sans MS','Kaiti SC','KaiTi','STKaiti',cursive" font-size="10" fill="#6b6257" text-anchor="middle">环境：Python 3.11.4 / numpy 1.26.4 / llvmlite 0.50.0（LLVM 22.1.0）/ aarch64 Linux · 2026-11-30 冻结运行</text>
 </svg>

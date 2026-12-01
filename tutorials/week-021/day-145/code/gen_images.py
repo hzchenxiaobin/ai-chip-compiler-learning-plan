@@ -44,10 +44,10 @@ def fig1():
     b = []
     b.append(text(W/2, 34, "四个集成点全通＋一个真 bug 的发现与修复", 16, bold=True))
     cards = [
-        ("I1 tile 端到端", "CLI→生成器→IR\n三种 tile 全过", GREEN),
-        ("I2 分发 key 扩展", "(shape,tile) 二元组\n3 特化全对", GREEN),
+        ("I1 tile 端到端", "tile 元组→生成器→IR→执行\n三种 tile 全过", GREEN),
+        ("I2 分发 key 扩展", "tile key（shape 固定）\n3 特化全对", GREEN),
         ("I3 fuzz 扩容", "30 组随机×轮换 tile\n30/30 全对", GREEN),
-        ("I4 全管道数值", "IR→pass→执行→golden\nallclose 全过", GREEN),
+        ("I4 全管道数值", "IR→八 pass→执行→golden\nallclose 全过", GREEN),
     ]
     for i, (name, body, color) in enumerate(cards):
         x = 60 + i * 245
@@ -59,7 +59,7 @@ def fig1():
     b.append(hand_rect(60, 220, 960, 180, fill=RED, opacity=0.25))
     b.append(text(W/2, 248, "集成测试抓到的真 bug：k0 块的部分和覆盖", 13.5, bold=True, fill=RED))
     lines = [
-        "现象：数值全错（out[0][0]=11.6 vs golden 22.1——差值恰好是部分和）",
+        "现象：数值全错（D124 手算数据复现：out[0][0]=11.6 vs golden 22.1——差值恰好是部分和）",
         "根因：内层 k 循环从 %k0 出发（块内起点）——每个 k0 块只算 k≥k0 的尾巴，",
         "      多个 k0 块重复写同一点、最后写的块只含部分 k → 部分和覆盖完整和！",
         "修复：内层 k 从 %c0（完整 K 累加）——每点独立完整算，重复块写同值（幂等成立）",
@@ -71,7 +71,7 @@ def fig1():
                       fill=RED if "根因" in line or "覆盖" in line else INK))
         y += 22
     b.append(hand_rect(60, 420, 960, 56, fill="#F5E9C8", opacity=0.85))
-    b.append(text(W/2, 444, "「集成不改旧」红线检查：tile=None 朴素路径零变化（D124 测试不受影响）", 11.5, bold=True))
+    b.append(text(W/2, 444, "「集成不改旧」红线：朴素 IR 与 D124 冻结产物逐字节一致＋执行 12/12 全对（进当日 report）", 11.5, bold=True))
     b.append(text(W/2, 464, "组合测试的价值：单独测生成器全对、接进全管道立刻抓到 k0 bug——组合是新的失败面", 10.5))
     save("01-integrate.svg", "".join(b), h=490)
 

@@ -289,9 +289,16 @@ def record_from(res: BenchResult, env: dict) -> dict:
     }
 
 
-def write_jsonl(path: str, records: list) -> None:
-    """一行一条记录追加式落盘——D108 的 auto-tuning 边测边写就用它。"""
-    with open(path, "w", encoding="utf-8") as fh:
+def write_jsonl(path: str, records: list, append: bool = False) -> None:
+    """一行一条记录落盘（JSONL）。
+
+    append=False（默认）：整批覆写——文件里只有本轮记录，一键复现拿到
+    干净输出（今天的每个文件都是整批写一次）。
+    append=True：逐条追加——不抹掉已有记录，D108 的 auto-tuning
+    边测边写（测完一条写一条、断点续跑不丢数据）用它。
+    """
+    mode = "a" if append else "w"
+    with open(path, mode, encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
@@ -358,7 +365,8 @@ def exp_table(outdir: str | None = None, warmup: int = 3, repeats: int = 21) -> 
     lines.append(render_table(records))
     lines.append("")
     lines.append(" 读法：median=典型一次；mean=被离群值拖动后的一次；trimmed=去两端后的均值；")
-    lines.append(" outl=MAD 离群样本数；mean−med%>0 说明慢尾在拉均值（性能样本天然左偏）。")
+    lines.append(" outl=MAD 离群样本数；mean−med%>0 说明慢尾在拉均值（耗时样本天然右偏："
+                 "偶发大值把长尾拖在数轴右侧）。")
     if outdir:
         write_jsonl(os.path.join(outdir, "results.jsonl"), records)
         with open(os.path.join(outdir, "samples.csv"), "w", encoding="utf-8") as fh:
@@ -427,7 +435,10 @@ def exp_outliers(outdir: str | None = None) -> str:
         lines.append(f"   {len(idxs)}/{len(xs)} 个离群也只把均值拖了 {s['mean_minus_median_pct']:+.2f}%："
                      f"最大离群 {maxdev:+.1f}% 被 {len(xs)} 个样本稀释。")
         lines.append(f"   均值的脆弱度 ∝ 离群幅度 ÷ 样本数——repeats=3 时同一个 {maxdev:+.1f}% 的离群")
-        lines.append(f"   能把均值拖走约 +{maxdev / 3:.1f}%；中位数对哪种样本量都免疫。样本少，更要中位数。")
+        lines.append(f"   能把均值拖走约 +{maxdev / 3:.1f}%；而单个离群拉不动中位数——它最多把中位数"
+                     "推到相邻次序统计量上，")
+        lines.append("   要真正拖动中位数得过半样本一起变慢（崩溃点 50%，与样本数无关）。"
+                     "样本少，更要中位数。")
     else:
         lines.append("   本轮 0 离群、机器安静：mean≈median 不是『均值很稳』的证据，")
         lines.append("   只是离群还没来——均值脆弱性是概率性的，忙日子会咬人。")
@@ -448,11 +459,12 @@ def exp_outliers(outdir: str | None = None) -> str:
     lines.append(f"   本轮读数：k≤7 的口径最坏摆 {worst_early:.2f}%，k≥21 后最坏 {worst_late:.2f}%。")
     if abs(drifts[1]) >= 1.0:
         lines.append(f"   k=1 偏了 {drifts[1]:+.2f}%——单样本口径的翻车现场"
-                     "（D97 的 4/6 排名翻车是忙时段版）。")
+                     "（D97 的 4/6 排名翻车正是这个口径）。")
     else:
         lines.append(f"   k=1 只偏 {drifts[1]:+.2f}% 是运气——本轮 spread {s['spread_pct']:.1f}%、"
                      f"离群 {len(idxs)} 个，")
-        lines.append("   单样本落在离群段就是另一副长相（D97 的 4/6 排名翻车是忙时段证据）。")
+        lines.append("   单样本落在离群段就是另一副长相（D97 的 4/6 翻车同样是单样本口径："
+                     "即使预热过，计分首样本仍系统性偏慢）。")
     lines.append("   repeats=21 买的是对忙时段的保险；收敛之后的样本只花时间，不再买保险。")
     if outdir:
         with open(os.path.join(outdir, "outliers-samples.json"), "w", encoding="utf-8") as fh:
@@ -494,8 +506,8 @@ def exp_gate(outdir: str | None = None) -> str:
     env = capture_env()
     proto = Protocol()
     lines = [BAR, " 实验四：正确性门——先于一切计时", BAR,
-             " 门是逐位相等（==，不是阈值）：所有排列/tile/展开下每个 C[i][j] 都按 k 升序",
-             " 做同一串 IEEE 双精度加法——累加序列逐位相同（D97 的 -ffp-contract=off 论据）。", ""]
+             " 门是精确相等（==，不是阈值）：所有排列/tile/展开下每个 C[i][j] 都按 k 升序",
+             " 做同一串 IEEE 双精度加法——运算序列相同、位模式一致（D97 的 -ffp-contract=off 论据）。", ""]
     shapes = [(5, 7, 3), (13, 17, 19), (31, 29, 23)]
     records = []
     n_pass = 0
@@ -696,13 +708,18 @@ def main() -> int:
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--repeats", type=int, default=21)
     ap.add_argument("--gc-on", action="store_true", help="计时窗口包含 gc（包含口径）")
+    ap.add_argument("--policy", default="bitwise", choices=("bitwise", "tolerance"),
+                    help="bench 模式的门策略：bitwise（精确相等）/ tolerance（误差阈值）")
+    ap.add_argument("--tol", type=float, default=1e-9,
+                    help="tolerance 策略的误差上限（默认 1e-9）")
     ap.add_argument("--shape", default="96,96,96", help="bench 模式的 M,N,K")
     args = ap.parse_args()
 
     if args.exp == "bench":
         tm, tn, tk, order, unroll = args.config.split(",")
         M, N, K = (int(v) for v in args.shape.split(","))
-        proto = Protocol(warmup=args.warmup, repeats=args.repeats, gc_enabled=args.gc_on)
+        proto = Protocol(warmup=args.warmup, repeats=args.repeats, gc_enabled=args.gc_on,
+                         policy=args.policy, tol=args.tol)
         rec = bench_one(KernelConfig(int(tm), int(tn), int(tk), order, int(unroll)),
                         BenchSpec(M=M, N=N, K=K), proto)
         print(json.dumps(rec, ensure_ascii=False, indent=2))

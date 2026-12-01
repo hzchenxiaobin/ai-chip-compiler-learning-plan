@@ -53,7 +53,7 @@ def fig1():
     ]
     # 时间轴
     b.append(hand_rect(60, 60, 960, 20, fill=BG, opacity=0.9))
-    widths = [(0, 120), (120, 420), (420, 720), (720, 1020), (1020, 960)]
+    widths = [(0, 96), (96, 336), (336, 576), (576, 816), (816, 960)]
     colors = [GREEN, GREEN, ORANGE, BLUE, RED]
     for (x1, x2), color in zip(widths, colors):
         w = x2 - x1
@@ -66,7 +66,7 @@ def fig1():
         b.append(text(560, y + 54, f"时长 {name.split(' ')[1]}", 10, fill=MUTED))
     b.append(hand_rect(60, 660, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 684, "讲解的纪律：每一幕至少一个数字锚点——听者记住的是数字不是形容词", 11.5, bold=True))
-    b.append(text(W/2, 706, "（12/12｜8.4×｜1.7~14.1×｜250 项——四个数字讲完全项目）", 10.5))
+    b.append(text(W/2, 706, "（12/12｜5.4×｜2.5~17.8×｜250 项——四个数字讲完全项目）", 10.5))
     save("01-timeline.svg", "".join(b), h=730)
 
 def fig2():

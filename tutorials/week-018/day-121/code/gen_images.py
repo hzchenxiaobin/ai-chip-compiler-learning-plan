@@ -99,11 +99,11 @@ def fig1():
 
     # 五道闸
     gates = [
-        ("闸0", "合法性 Verifier", "matmul 内维 / reshape\n元素数 / perm 合法", "不可关", RED),
+        ("闸0", "合法性 Verifier", "matmul 内维 / reshape\n元素数（仅 const 输入）\n＋perm 合法", "不可关", RED),
         ("闸1", "QDQ 清理", "R04: DQ(Q(const))\n→量化格点常量", "--no-qdq-clean", BLUE),
         ("闸2", "布局简化", "transpose(const)\n→编译期折叠", "--no-layout-simp", BLUE),
         ("闸3", "Reshape 合并", "reshape(reshape)\n→reshape", "--no-reshape-merge", BLUE),
-        ("闸4", "融合＋CostModel", "matmul+bias+relu\n→fused（收益门）", "--no-fuse", ORANGE),
+        ("闸4", "融合（结构门）", "matmul+bias+relu\n→fused（结构门）", "--no-fuse", ORANGE),
     ]
     gw, gh, ggap = 150, 120, 18
     gx0 = 290
@@ -133,7 +133,7 @@ def fig1():
     b.append(text(160, 276, "终图 5 节点", 13, bold=True))
     b.append(text(160, 296, "arg + reshape + const×2", 10))
     b.append(text(160, 312, "+ fused_matmul_bias_relu", 10))
-    b.append(text(160, 336, "（与 D83 集成验收一致）", 9.5, MUTED))
+    b.append(text(160, 336, "（算子序列与 D83 一致）", 9.5, MUTED))
     b.append(arrow(160, 172, 160, 246, sw=1.8, label="S1 输出"))
 
     # 下：开关矩阵（真实数据）
@@ -163,13 +163,13 @@ def fig1():
 # ── 图 2：稳定顺序与不动点 ──
 def fig2():
     b = []
-    b.append(text(W/2, 34, "为什么闸1→2→3→4 的顺序不能乱：机会是上一轮创造出来的", 16, bold=True))
+    b.append(text(W/2, 34, "闸1→2→3→4 的顺序合同：真因果、实测反例与设计规则", 16, bold=True))
 
-    # 场景1：QDQ 折叠创造转置折叠机会
+    # 场景1：QDQ 折叠创造转置折叠机会（真因果）
     b.append(hand_rect(60, 60, 460, 190, fill=BLUE, opacity=0.3))
-    b.append(text(290, 84, "场景 A：闸1 创造闸2 的机会", 13, bold=True))
+    b.append(text(290, 84, "场景 A（真因果）：闸1 创造闸2 的机会", 13, bold=True))
     steps_a = [
-        ("初始", "transpose( DQ( Q(const) ) )", "闸2 想折叠 transpose(const)——但里面不是 const！"),
+        ("初始", "transpose( DQ( Q(const) ) )", "里面不是 const——闸2 折不动"),
         ("闸1 后", "transpose( const' )", "R04 折叠露出 const'（量化格点值）"),
         ("闸2 后", "const''", "转置折叠进编译期——运行时零搬运"),
     ]
@@ -181,14 +181,15 @@ def fig2():
         y += 46
     b.append(arrow(150, y - 34, 150, y - 12, sw=1.4))
     b.append(arrow(150, y + 12 - 46, 150, y - 34 + 12, sw=1.4))
+    b.append(text(290, 238, "对照证据：--no-qdq-clean 终图里转置 %4 留在图上", 9.5, fill=MUTED))
 
-    # 场景2：reshape 合并创造融合机会
+    # 场景2：闸3 不创造闸4 的机会（实测反例）
     b.append(hand_rect(560, 60, 460, 190, fill=ORANGE, opacity=0.3))
-    b.append(text(790, 84, "场景 B：闸3 创造闸4 的机会", 13, bold=True))
+    b.append(text(790, 84, "场景 B（实测反例）：闸3 不创造闸4 机会", 13, bold=True))
     steps_b = [
-        ("初始", "matmul(reshape(reshape(x)), W)", "融合看 matmul——输入隔两层"),
-        ("闸3 后", "matmul(reshape(x), W)", "链合并后输入更干净"),
-        ("闸4 后", "fused(reshape(x), W, b)", "结构门看得清：单使用者 ✓"),
+        ("全开", "fused(reshape(x), W, b)", "链合并后融合（5 节点）"),
+        ("关闸3", "fused(reshape(reshape(x)), W, b)", "照样融合（6 节点）"),
+        ("结论", "结构门只查 add(matmul, const)", "不看 matmul 输入"),
     ]
     y = 106
     for stage, ir, why in steps_b:
@@ -196,13 +197,14 @@ def fig2():
         b.append(text(680, y + 12, ir, 9.5, mono=True, anchor="start"))
         b.append(text(930, y + 12, why, 9, fill=MUTED, anchor="start"))
         y += 46
+    b.append(text(790, 238, "对照证据：outputs/sw-no-reshape 终图 fused 在场", 9.5, fill=MUTED))
 
-    # 中：顺序错的后果
+    # 中：顺序实验（实测：闸4 提前）
     b.append(hand_rect(60, 270, 960, 108, fill=RED, opacity=0.3))
-    b.append(text(W/2, 294, "顺序错的后果（思想实验：闸4 提前）", 13, bold=True))
-    b.append(text(W/2, 316, "matmul+bias+relu 先融成 fused——但此时 QDQ 还没清、reshape 链还隔着两层", 10.5))
-    b.append(text(W/2, 334, "结果：要么融合匹配失败（白跑），要么融合后 fused 挡住闸1~3 的匹配窗口（清理永远做不了）", 10.5))
-    b.append(text(W/2, 356, "破坏性最强的 Pass 必须最后做——这是一条普适的管道设计规则", 10.5, fill=RED, bold=True))
+    b.append(text(W/2, 294, "顺序实验（实测）：闸4 提前到清理循环之前会怎样？", 13, bold=True))
+    b.append(text(W/2, 316, "把 gate4_fuse 挪到闸1~3 之前跑——终图与正常顺序完全相同（仍是 5 节点）：fused 的输入就是原 matmul 的输入", 10.5))
+    b.append(text(W/2, 334, "QDQ/转置/reshape 链原样留在图上，闸1~3 的 Pattern 照样匹配——「融合挡住清理」在本实现里构造不出来", 10.5))
+    b.append(text(W/2, 356, "「挡住」只在 Pass 要跨融合边界看模式时才成立——闸4 垫底是设计规则（保险），不是本实现的必然因果", 10.5, fill=RED, bold=True))
 
     # 下：不动点
     b.append(text(W/2, 404, "不动点循环：让「清理创造机会」自动收敛", 14, bold=True))
@@ -218,11 +220,11 @@ def fig2():
         b.append(text(330, y, detail, 10, anchor="start"))
         b.append(text(820, y, result, 10.5, anchor="start", fill="#4a7c59"))
         y += 30
-    b.append(text(W/2, 570, "实测：本图 2 轮收敛（audit 日志可查）；--fixpoint-max 是保险丝——防 Pattern 互相触发抖动", 10.5, MUTED))
+    b.append(text(W/2, 570, "实测：本图 2 轮收敛（audit 日志可查）；闸1~3 全是删减式改写（节点数只降不升）——--fixpoint-max 防的是将来引入非单调（换形）Pass 后不终止", 10.5, MUTED))
 
     b.append(hand_rect(80, 600, 920, 52, fill=GREEN, opacity=0.35))
     b.append(text(W/2, 622, "面试口径：Pass 管道的两个经典问题——", 12, bold=True))
-    b.append(text(W/2, 642, "①顺序怎么定？破坏性从弱到强（等价改写→局部清理→结构融合）；②要不要循环？要——机会是上一轮创造的；但要加轮数保险丝", 10.5))
+    b.append(text(W/2, 642, "①顺序怎么定？破坏性从弱到强（清理类改写→结构融合）；②要不要循环？要——机会是上一轮创造的；但要加轮数保险丝（防非单调 Pass 不终止）", 10.5))
     save("02-mechanism.svg", "".join(b), h=680)
 
 
@@ -256,10 +258,10 @@ def fig3():
     b.append(hand_rect(550, 264, 470, 190, fill=GREEN, opacity=0.4))
     b.append(text(785, 288, "修复后（对）", 12.5, bold=True, fill="#4a7c59"))
     b.append(text(785, 312, "折叠值 = DQ(Q(v))——量化格点上的等价", 10.5))
-    b.append(text(785, 336, "values = [clip(round(v/s)+zp,", 10, mono=True))
+    b.append(text(785, 336, "values = [(clip(round(v/s)+zp,", 10, mono=True))
     b.append(text(785, 354, "  -128,127)-zp)*s for v in values]", 10, mono=True))
     b.append(text(785, 378, "0.3 → 0.296875（格点值）", 10.5, mono=True))
-    b.append(text(785, 402, "与 D83 终图的 const 完全一致", 10.5, fill="#4a7c59", bold=True))
+    b.append(text(785, 402, "首值 0.296875 与 D83 终图一致", 10.5, fill="#4a7c59", bold=True))
     b.append(text(785, 424, "（D82 规则表 R04 的语义本来如此）", 10, fill=MUTED))
 
     # 下：教训
@@ -267,7 +269,7 @@ def fig3():
     b.append(text(W/2, 502, "三条教训（都写进了教程 6.1/6.2）", 13, bold=True))
     b.append(text(W/2, 526, "① 「位等价」不是口号是测试——3×10000 随机输入第一个就抓住了折叠语义错；", 10.5))
     b.append(text(W/2, 546, "② 量化图的优化必须带着量化语义做——「值逐位不变」的承诺是格点意义上的（D82 的教训在 minic 里再犯一次）；", 10.5))
-    b.append(text(W/2, 566, "③ 对照 D83 冻结产物是对账的第一手段——const 值 0.296875 出现在 D83 report.txt 里，diff 一下就知道折叠语义该是什么", 10.5))
+    b.append(text(W/2, 566, "③ 对照 D83 冻结产物是对账的第一手段——首值 0.296875 出现在 D83 report.txt 的冻结 IR 里（两图权重不同，恰可对账的就是这一格），一看就知道折叠语义该是什么", 10.5))
     save("03-example.svg", "".join(b), h=620)
 
 

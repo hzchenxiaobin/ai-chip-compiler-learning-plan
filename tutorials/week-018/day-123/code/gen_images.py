@@ -92,10 +92,10 @@ def fig1():
 
     # 四级阶梯
     levels = [
-        ("off", "零文件", "0 个 stage 文件\n只留 manifest\n（CI 常规跑）", RED),
+        ("off", "零文件", "0 个 stage 文件\n（CI 常规跑：\n只看退出码）", RED),
         ("stages", "阶段级", "2 个文件\nstage-5.ll/.s\n（默认：够回答\n「结果对不对」）", ORANGE),
         ("passes", "pass 级", "11 个文件\n每条 pass 落盘\n（D122 行为）\n+8 条改写记录", BLUE),
-        ("full", "全量", "11 文件+记录\n+diff 统计\n+时间线\n（「为什么长这样」）", GREEN),
+        ("full", "预留级", "今天与 passes\n行为完全相同\n（diff 统计未实现\n——练习 6 的方向）", GREEN),
     ]
     lw, lh, lgap = 240, 170, 20
     lx0 = (W - (lw*4 + lgap*3)) / 2
@@ -115,8 +115,8 @@ def fig1():
     qa = [
         ("「结果对不对？」", "stages 级就够\nstage-5.ll 拿去 diff/执行\nD118 的四条路线直接可用", GREEN),
         ("「哪一步出的问题？」", "需要 passes 级\n逐条 pass 的 IR 链\nD136 Pass 二分定位的地基", BLUE),
-        ("「为什么长这样？」", "需要 full 级\n改写记录：每条 pass\n改了什么（op 增删）", ORANGE),
-        ("「哪一步最贵？」", "时间线（全级别）\n11 个计时点\nD125 对照实验要报各阶段开销", RED),
+        ("「为什么长这样？」", "也是 passes 级\n改写记录：每条 pass\n改了什么（文本计数增删）", ORANGE),
+        ("「哪一步最贵？」", "时间线（off 之外都记）\n11 个计时点\nD125 要报各阶段开销", RED),
     ]
     qw, qh, qgap = 240, 130, 20
     qx0 = (W - (qw*4 + qgap*3)) / 2
@@ -129,9 +129,9 @@ def fig1():
 
     # 底部：文件数与记录数实测
     b.append(hand_rect(120, 486, 840, 84, fill="#F5E9C8", opacity=0.8))
-    b.append(text(W/2, 510, "实测（level-matrix.json）：off=0 文件｜stages=2 文件｜passes=11 文件＋8 条改写｜full 同＋时间线", 11.5, bold=True))
+    b.append(text(W/2, 510, "实测（level-matrix.json）：off=0 文件｜stages=2 文件｜passes=11 文件＋8 条改写｜full 与 passes 完全相同", 11.5, bold=True))
     b.append(text(W/2, 532, "文件数不是越多越好——每个文件都要有人读；粒度选择的本质是「为最常问的问题备好答案」", 10.5, MUTED))
-    b.append(text(W/2, 554, "时间线实测：S2 生成 3.7ms｜八条 pass 各 ~40ms（进程启动为主）｜translate 42ms｜llc 30ms｜总 ≈394ms", 10.5, MUTED))
+    b.append(text(W/2, 554, "时间线实测（timeline.txt）：S2 4.6ms｜八条 pass 37.7~45.7ms（进程启动为主）｜translate 39.7ms｜llc 22.5ms｜总 ≈390ms", 10.5, MUTED))
     save("01-overview.svg", "".join(b), h=600)
 
 
@@ -144,7 +144,7 @@ def fig2():
     b.append(hand_rect(60, 60, 960, 130, fill=BLUE, opacity=0.3))
     b.append(text(W/2, 84, "记录机制（observability.py 的 rewrite()）", 13.5, bold=True))
     steps = [
-        ("① pass 前 IR", "op_distribution()\n方言级 op 计数"),
+        ("① pass 前 IR", "op_distribution()\n方言名文本计数"),
         ("② pass 后 IR", "同一函数\n再数一遍"),
         ("③ 分布 diff", "diff_dist()\n[(op, ±Δ), ...]\n按绝对值降序"),
         ("④ 一句话", "\"canonicalize: 16→3 op\n（arith.constant -9,\nscf.for -4, ...）\""),
@@ -162,12 +162,12 @@ def fig2():
     b.append(text(W/2, 226, "八条 pass 的真实改写记录（TP2 实测，main.graph 全管道）", 14, bold=True))
     records = [
         ("canonicalize+csi", "16 → 3 op", "arith.constant -9, scf.for -4, func.return -1", RED),
-        ("convert-scf-to-cf", "3 → 3 op", "结构无变化（教学版点循环是注释）", MUTED),
+        ("convert-scf-to-cf", "3 → 3 op", "结构无变化（空 scf.for 已被 canonicalize 删光）", MUTED),
         ("finalize-memref-to-llvm", "3 → 21 op", "llvm.struct +9, insertvalue +7, ptr +6, constant +5", ORANGE),
         ("convert-func-to-llvm", "21 → 48 op", "struct +26, ptr +20, extractvalue +19, load +3", ORANGE),
         ("convert-cf-to-llvm", "48 → 48 op", "结构无变化（cf 已无残留）", MUTED),
-        ("convert-arith-to-llvm", "48 → 48 op", "结构无变化（arith 已被前面吸收）", MUTED),
-        ("convert-index-to-llvm", "48 → 48 op", "结构无变化（index 已被 memref 转换带走）", MUTED),
+        ("convert-arith-to-llvm", "48 → 48 op", "结构无变化（arith 常量已被 canonicalize 折叠）", MUTED),
+        ("convert-index-to-llvm", "48 → 48 op", "结构无变化（index 常量已被 canonicalize 删光）", MUTED),
         ("reconcile-unrealized-casts", "48 → 47 op", "llvm.struct -1（胶水清零的最后一步）", GREEN),
     ]
     y = 248
@@ -179,11 +179,12 @@ def fig2():
         y += 46
 
     # 底部解读
-    b.append(hand_rect(80, y + 6, 920, 56, fill="#F5E9C8", opacity=0.8))
+    b.append(hand_rect(80, y + 6, 920, 84, fill="#F5E9C8", opacity=0.8))
     b.append(text(W/2, y + 28, "读记录的三个收获：", 11.5, bold=True))
-    b.append(text(W/2, y + 48, "① canonicalize 一条就砍 13 op（教学版循环壳的常量全折叠）；② memref→LLVM 膨胀 3→21（描述符展开——D115 的 5 字段×多次 insertvalue）；③ 五条 convert 里三条「无变化」——", 10))
-    b.append(text(W/2, y + 64, "它们是按需转换（本图没有对应残留），「无变化」也是信息：说明前面的 pass 已把工作做完", 10, MUTED))
-    save("02-mechanism.svg", "".join(b), h=y + 90)
+    b.append(text(W/2, y + 48, "① canonicalize 一条实际砍 12 op（8 个 index 常量＋1 个 f32＋3 个空循环——记录里的 -13 含 1 个计数伪影：scf.for 在注释里多算了 1 次）；", 10))
+    b.append(text(W/2, y + 64, "② memref→LLVM 膨胀 3→21（描述符展开——D115 的 5 字段×多次 insertvalue）；③ 八条里四条「无变化」（含 scf→cf）——", 10))
+    b.append(text(W/2, y + 80, "它们是按需转换（本图没有对应残留），「无变化」也是信息：说明前面的 pass 已把工作做完", 10, MUTED))
+    save("02-mechanism.svg", "".join(b), h=y + 106)
 
 
 # ── 图 3：时间线与「无变化也是信息」 ──
@@ -195,19 +196,19 @@ def fig3():
     b.append(hand_rect(50, 60, 500, 420, fill=GREEN, opacity=0.3))
     b.append(text(300, 84, "管道时间线（timeline.txt，实测一次）", 13, bold=True))
     bars = [
-        ("S2 循环生成", 3.7, GREEN),
-        ("pass canonicalize", 42.7, BLUE),
-        ("pass scf→cf", 38.8, BLUE),
-        ("pass finalize-memref", 43.9, BLUE),
-        ("pass func→llvm", 44.4, ORANGE),
-        ("pass cf→llvm", 41.2, BLUE),
-        ("pass arith→llvm", 42.6, BLUE),
-        ("pass index→llvm", 44.3, BLUE),
-        ("pass reconcile", 40.1, BLUE),
-        ("mlir-translate", 42.0, RED),
-        ("llc", 30.2, RED),
+        ("S2 循环生成", 4.6, GREEN),
+        ("pass canonicalize", 45.7, ORANGE),
+        ("pass scf→cf", 39.7, BLUE),
+        ("pass finalize-memref", 37.9, BLUE),
+        ("pass func→llvm", 43.7, BLUE),
+        ("pass cf→llvm", 39.9, BLUE),
+        ("pass arith→llvm", 39.7, BLUE),
+        ("pass index→llvm", 38.4, BLUE),
+        ("pass reconcile", 37.7, BLUE),
+        ("mlir-translate", 39.7, RED),
+        ("llc", 22.5, RED),
     ]
-    max_ms = 46
+    max_ms = 48
     y = 100
     for name, ms, color in bars:
         bw = (ms / max_ms) * 260
@@ -215,19 +216,20 @@ def fig3():
         b.append(text(190, y + 14, name, 9.5, anchor="end"))
         b.append(text(200 + bw + 6, y + 14, f"{ms:.1f}ms", 9))
         y += 30
-    b.append(text(300, y + 16, "总 ≈394ms｜量级说明：每条 pass 的 ~40ms 主要是", 10, MUTED))
+    b.append(text(300, y + 16, "总 ≈390ms｜量级说明：每条 pass 的 ~40ms 主要是", 10, MUTED))
     b.append(text(300, y + 32, "进程启动成本（八次 fork+exec）；in-process PassManager", 10, MUTED))
-    b.append(text(300, y + 48, "（真实 MLIR）会把它压到 µs 级——教学取舍见 3.3", 10, MUTED))
+    b.append(text(300, y + 48, "（真实 MLIR，对本图规模）通常压到 µs~亚 ms 级——教学取舍见 3.4", 10, MUTED))
 
     # 右上：无变化也是信息
     b.append(hand_rect(580, 60, 450, 200, fill=ORANGE, opacity=0.35))
     b.append(text(805, 84, "「结构无变化」也是信息", 13, bold=True))
-    b.append(text(805, 108, "八条 pass 里三条记录「无变化」：", 10.5))
-    b.append(text(805, 128, "cf→llvm / arith→llvm / index→llvm", 10.5, mono=True, fill=MUTED))
+    b.append(text(805, 108, "八条 pass 里四条记录「无变化」：", 10.5))
+    b.append(text(805, 128, "scf→cf / cf→llvm / arith→llvm / index→llvm", 10, mono=True, fill=MUTED))
     lines = [
         "为什么无变化？不是 pass 没干活——",
-        "是前面的 pass（canonicalize/memref/func）",
-        "已把本图的全部残留清干净了。",
+        "是前面的 pass（主要是 canonicalize——",
+        "空循环与常量全被它删光）已把本图",
+        "的对应残留清干净了。",
         "",
         "这就是「按需转换」的可见证据：",
         "转换 pass 只处理存在的残留；",
@@ -246,8 +248,8 @@ def fig3():
     rows = [
         ("off", "0 文件", "CI 回归：只看 exit code"),
         ("stages", "2 文件", "开发日常：结果 diff"),
-        ("passes", "11 文件", "调试 Lowering：IR 链"),
-        ("full", "11+记录", "教学/复盘：改写叙事"),
+        ("passes", "11 文件", "调试 Lowering：IR 链＋改写记录"),
+        ("full", "同 passes", "预留：diff 统计（练习 6）"),
     ]
     y = 326
     for name, cost, who in rows:

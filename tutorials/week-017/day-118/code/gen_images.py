@@ -107,7 +107,7 @@ def fig1():
     chain = [("图 IR\nD57~D105", BLUE), ("循环+内存 IR\nD85~D105", BLUE),
              ("函数+类型\nD115 ✓", GREEN), ("算子+内存\nD116 ✓", GREEN),
              ("LLVM Dialect\nD117 ✓", GREEN), ("LLVM IR .ll\nD117 ✓", GREEN)]
-    x0, y0, cw, chh, gap = 70, 60, 148, 66, 24
+    x0, y0, cw, chh, gap = 34, 60, 124, 66, 24   # 7 格（含橙色执行格）必须整体落在 1080 画布内
     for i, (label, color) in enumerate(chain):
         x = x0 + i * (cw + gap)
         b.append(hand_rect(x, y0, cw, chh, fill=color, opacity=0.55))
@@ -128,8 +128,8 @@ def fig1():
     routes = [
         ("路线 1  AOT-静态", "clang 编 .ll+driver.c\n→ 可执行文件\n进程外、一次编译反复跑", GREEN),
         ("路线 2  AOT-共享库", "llc→.o→libgemm.dylib\npython3+ctypes 调用\n编译期/运行期进程边界", BLUE),
-        ("路线 3  JIT-lli", ".ll + jit_main.ll\nlli 解释执行\n零产物文件、逐次编译", ORANGE),
-        ("路线 4  JIT-MCJIT", "C++ 驱动内嵌 LLVM API\nparse→MCJIT→getFunctionAddress\n真实 JIT 引擎路径", RED),
+        ("路线 3  JIT-lli", ".ll + jit_main.ll\nlli JIT 编译到内存执行\n零产物文件、逐次编译", ORANGE),
+        ("路线 4  JIT-MCJIT", "C++ 驱动内嵌 LLVM API\nparse→MCJIT→getFunctionAddress\n经典 MCJIT 引擎路径", RED),
     ]
     rw, rh, rgap = 236, 150, 22
     rx0 = (W - (rw*4 + rgap*3)) / 2
@@ -156,7 +156,7 @@ def fig1():
     # 底部：今日战绩数字
     b.append(text(W/2, 615, "真机证据（macOS arm64 · Homebrew clang 23.1.5 · 2026-11-14）", 13.5, bold=True))
     stats = [("12/12", "四路线×12点\nbitwise 全对"), ("50248 B", "AOT 可执行文件\n（含启动代码）"),
-             ("2.8 ms", "进程级端到端中位\n（fork+exec ~1ms）"), ("12 PASS", "TP0~TP6\n0 FAIL")]
+             ("2.5 ms", "进程级端到端中位\n（fork+exec ~1ms）"), ("12 PASS", "TP0~TP6\n0 FAIL")]
     sw_, sh_, sgap = 200, 84, 24
     sx0 = (W - (sw_*4 + sgap*3)) / 2
     for i, (num, label) in enumerate(stats):
@@ -192,7 +192,7 @@ def fig2():
         "① llc/clang 后端编译 → 目标文件 .o",
         "② 链接（启动代码 + libc + driver）→ 可执行文件",
         "③ 磁盘落盘 50248 B，之后每次运行零编译",
-        "④ 启动代价：fork+exec ~1ms（教学规模实测中位 2.8ms）",
+        "④ 启动代价：fork+exec ~1ms（教学规模实测中位 2.5ms）",
         "⑤ 符号在链接期解析完——运行期没有「编译」这个动作",
     ]
     for j, s in enumerate(steps_l):
@@ -222,7 +222,7 @@ def fig2():
     b.append(text(W/2, 548, "分歧只在「编译发生在什么时刻」——这是 Compiler/Runtime 边界的第一课（D127 展开）", 11, MUTED))
 
     # 底部：MCJIT 内部解剖
-    b.append(text(W/2, 600, "MCJIT 驱动内部（路线 4 把 lli 黑盒拆开）", 13.5, bold=True))
+    b.append(text(W/2, 600, "MCJIT 驱动内部（路线 4：JIT 六步可见版）", 13.5, bold=True))
     mc = ["parseIRFile", "verifyModule", "create MCJIT", "finalizeObject", "getFunctionAddress", "按 C 合同调用"]
     mw, mgap = 150, 14
     mx0 = (W - (mw*6 + mgap*5)) / 2
@@ -233,7 +233,7 @@ def fig2():
         b.append(text(x + mw/2, 656, ["读 .ll", "验 IR", "创建引擎", "编译到内存", "查符号拿地址", "ctypes 同款 ABI"][i], 9.5, MUTED))
         if i < 5:
             b.append(arrow(x + mw + 1, 643, x + mw + mgap - 1, 643))
-    b.append(text(W/2, 700, "—— 这 6 步正是 MLIR ExecutionEngine（mlir-runner 的心脏）每天在做的事", 11, MUTED))
+    b.append(text(W/2, 700, "—— lli 默认引擎与 mlir-runner 的 ExecutionEngine 都已是 ORC，但这 6 步抽象两条引擎通用", 11, MUTED))
     save("02-mechanism.svg", "".join(b), h=720)
 
 

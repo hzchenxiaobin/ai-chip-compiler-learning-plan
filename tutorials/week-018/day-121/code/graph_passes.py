@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """第 121 天核心模块：graph_passes.py——minic S1 的图优化 Pass 集。
 
-把 D83（第三阶段集成验收）的五道闸原样搬进 minic 管道，并按今天的主题
+把 D83（第三阶段集成验收）的五道闸主干搬进 minic 管道，并按今天的主题
 加装「独立开关」：
 
   --no-qdq-clean      关掉 QDQ 清理（闸1）
   --no-layout-simp    关掉布局简化（闸2）
   --no-reshape-merge  关掉 Reshape 合并（闸3）
-  --no-fuse           关掉融合＋Cost Model（闸4）
+  --no-fuse           关掉融合（闸4）
   --fixpoint-max N    不动点轮数上限（默认 8；0=单轮）
+
+教学简化版与 D83 的语义差异（不只在规模，见 README 5.1 诚实声明）：
+  · 闸4 只保留结构门——D83 的收益门（ΔB/工作集）未实现，结构匹配即融合；
+  · 闸1 未实现 R03 尾对删除、闸2 未实现互逆转置对消除；
+  · 闸0 的 matmul 内维 / reshape 元素数检查仅对 const 操作数生效。
 
 今天真正要回答的问题（计划条目）：Pass 管道的**稳定顺序**与**重复执行**——
   · 闸1→2→3 的顺序是 D69 的教训（机会是上一轮创造出来的）；
-  · 不动点循环让「清理创造融合机会」自动收敛；
+  · 不动点循环让「上一轮创造的机会」自动挖尽；
   · 开关的价值：每关一个 Pass，审计日志能精确指出图会「退化」成什么样
     ——这是 D125 对照实验的实验设计基础。
 
@@ -145,7 +150,11 @@ def parse_graph(text: str) -> Graph:
 # ──────────────────────────────────────────────────────────
 
 def gate0_verify(g: Graph) -> bool:
-    """闸0：合法性——matmul 内维匹配、reshape 元素数守恒、transpose 排列合法。"""
+    """闸0：合法性——matmul 内维匹配、reshape 元素数守恒、transpose 排列合法。
+
+    注意：内维/元素数两项仅在操作数为 const 时可查（非 const 节点没有
+    shape 属性，ka/kb 为 None 直接跳过）；perm 合法性对所有节点生效。
+    """
     for n in g.nodes.values():
         if n.op == "matmul":
             a, b = g.nodes[n.inputs[0]], g.nodes[n.inputs[1]]
@@ -177,7 +186,7 @@ def _numel(shape):
 
 
 def gate1_qdq_clean(g: Graph) -> bool:
-    """闸1：QDQ 清理——DQ(Q(const)) 折叠（R04）；同参尾对删除（R03）。"""
+    """闸1：QDQ 清理——DQ(Q(const)) 折叠（R04）。D83 的同参尾对删除（R03）本教学版未实现。"""
     changed = False
     for nid in list(g.order()):
         n = g.nodes.get(nid)
@@ -203,7 +212,7 @@ def gate1_qdq_clean(g: Graph) -> bool:
 
 
 def gate2_layout_simp(g: Graph) -> bool:
-    """闸2：布局简化——transpose(const) 编译期折叠；互逆对消除。"""
+    """闸2：布局简化——transpose(const) 编译期折叠。D83 的互逆转置对消除/合并本教学版未实现。"""
     changed = False
     for nid in list(g.order()):
         n = g.nodes.get(nid)
@@ -259,7 +268,11 @@ def gate3_reshape_merge(g: Graph) -> bool:
 
 
 def gate4_fuse(g: Graph) -> bool:
-    """闸4：融合——matmul+bias(add const)+relu 单链融合（结构＋收益双门）。"""
+    """闸4：融合——matmul+bias(add const)+relu 单链融合（结构门）。
+
+    D83 在此还有收益门（ΔB 与工作集/片上对比，大图会拒绝融合）；本教学版
+    省略——结构匹配即无条件融合，大图上与 D83 行为分叉。
+    """
     changed = False
     for nid in list(g.order()):
         add = g.nodes.get(nid)
@@ -277,7 +290,9 @@ def gate4_fuse(g: Graph) -> bool:
                 relu = un
         if relu is None:
             continue
-        # 收益门（D76 报价机最小版）：ΔB = 2·M·N·4B > 0 即融合
+        # 教学简化：D83 在此有收益门（ΔB = 2 个中间张量×读×写×M·N×4B
+        # = 16·M·N 字节，工作集与片上 256 KiB 比较，(1024,1024,1024) 会
+        # 拒绝融合）；本版无收益计算，结构匹配即无条件融合
         fused_nid = relu.nid            # 复用 relu 的 id（它是最外层、被 return 引用）
         g.nodes[fused_nid] = Node(fused_nid, "fused_matmul_bias_relu",
                                   [mm.inputs[0], mm.inputs[1], bias.nid],
@@ -311,11 +326,14 @@ DEFAULT_SWITCHES = dict(qdq_clean=True, layout_simp=True, reshape_merge=True,
 def run_s1(g: Graph, switches: dict = None) -> Graph:
     """S1 图优化：闸0 → 闸1→2→3 不动点 → 闸4。
 
-    顺序合同（为什么闸4在最后、闸1~3 要循环）：
+    顺序合同（为什么闸4 在最后、闸1~3 要循环）：
       · 闸1 创造闸2 的机会（QDQ 折叠露出 const，transpose 才能折叠）；
-      · 闸3 创造闸4 的机会（reshape 链合并后 matmul 的输入更干净）；
-      · 闸4 破坏性最强（一次融合消灭三个节点），必须等清理收敛后再做，
-        否则融合会挡住后续清理的匹配窗口。
+      · 闸3 并不创造闸4 的机会——闸4 的结构门只看 add(matmul, const)，
+        不看 matmul 的输入（关闸3 的对照终图里融合照常发生）；
+      · 闸4 破坏性最强（一次融合消灭三个节点），放在清理收敛之后是
+        跨编译器的通用设计规则：若后续 Pass 要跨融合边界匹配，先融合
+        会挡住它。本实现实测闸4 提前后终图不变（fused 保留 matmul 的
+        输入链，闸1~3 仍能匹配）——规则在这里是保险，不是必然因果。
     """
     sw = dict(DEFAULT_SWITCHES)
     if switches:

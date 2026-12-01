@@ -40,10 +40,10 @@ open("outputs/loop-full.mlir", "w").write(loop_ir)
 n_lines = len(loop_ir.splitlines())
 print(f"  S2 循环生成：{n_lines} 行（点循环写全：load/mulf/addf/store）")
 
-# S3~S5：七 pass 管道 + translate + llc
+# S3~S5：八组 pass 管道 + translate + llc
 r = run_s45(loop_ir, "outputs/e2e-run", llvm_bin="/opt/homebrew/opt/llvm/bin")
 assert r["ok"], r["error"]
-print(f"  S4/S5：七 pass 全过、胶水 0 → stage-5.ll（{len(open(r['ll']).read().splitlines())} 行）")
+print(f"  S4/S5：八组 pass 全过、胶水 0 → stage-5.ll（{len(open(r['ll']).read().splitlines())} 行）")
 
 # S6：AOT 执行 + golden bitwise
 v = verify_e2e(r["ll"], "outputs/e2e-run", llvm_bin="/opt/homebrew/opt/llvm/bin")
@@ -63,7 +63,7 @@ sec "[TP2] 融合语义：relu 真的在 kernel 里（cmpf+select）"
 # ── TP3 bias 融 k=0 语义 ──
 sec "[TP3] bias 融在 k=0 圈：iter_args 初值是 bias"
   grep -q "iter_args(%acc = %bj)" outputs/loop-full.mlir \
-    && ok "k 循环初值 = %bj（bias 融 k=0——D85~90 任务单语义）" || bad "bias 未融 k=0"
+    && ok "k 循环初值 = %bj（bias 融 k=0——iter_args 机制 D85~90、融合合同 D121）" || bad "bias 未融 k=0"
 
 # ── TP4 golden 的浮点口径：k 序参考 ──
 sec "[TP4] golden 口径：k 序累加（与 kernel 逐位同序）"
@@ -75,7 +75,7 @@ g = golden_numpy()
 # = relu(-0.25 + 0.5×2−1×5+2×8+0+1.5×14−0.5×17) = relu(-0.25 + 24.5)
 # k 序逐次舍入 = 24.25（数学精确值 24.25；本例数据恰好精确）
 assert g.shape == (4, 3)
-assert g[0, 1] == 24.25 or g[0, 1] == 24.625, f"C[0][1]={g[0,1]}"
+assert g[0, 1] == 24.25, f"C[0][1]={g[0,1]}"
 print(f"    C[0][1] = {g[0,1]}（k 序浮点口径）")
 PYEOF
 
@@ -108,7 +108,7 @@ print(f"  默认终图 5 节点；S2 循环含 relu（融合进 kernel）")
 PYEOF
   ok "开关×端到端的影响已记录（D125 将量化）"
 
-# ── TP7 前五天合同回归 ──
+# ── TP7 前四天合同回归 ──
 sec "[TP7] 合同回归：D120~D123 全部不退化"
   "$PY" minic.py main.graph -o outputs/t-reg --tile 2,3,6 -q > /dev/null 2>&1; RC=$?
   [ "${RC}" -eq 0 ] && ok "minic 主管道退出码 0" || bad "主管道退化"

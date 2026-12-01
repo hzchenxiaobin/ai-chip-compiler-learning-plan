@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""第 142 天 3 张 SVG。种子 142。"""
+"""第 142 天 SVG：01/02/03 由本脚本生成（04 为手工绘制，无生成脚本）。种子 142。"""
 from __future__ import annotations
 import math, os, random
 import xml.sax.saxutils as su
@@ -48,7 +48,7 @@ def fig1():
         ("Pass", "零修改！\nscf→cf/memref/func\n对循环层数无感", GREEN),
         ("Lowering", "零修改\n（同上——pass 不挑循环）", GREEN),
         ("Runtime", "零修改\nciface 签名不变\ntile 是编译期决策", GREEN),
-        ("测试", "fuzz 沿用（块循环也过）\n＋tile 对照新增", BLUE),
+        ("测试", "fuzz 框架沿用（D135）\n＋tile 维扩展（计划）\n＋tile 对照新增", BLUE),
     ]
     for i, (name, body, color) in enumerate(faces):
         x = 50 + i * 200
@@ -60,20 +60,21 @@ def fig1():
     b.append(text(W/2, 266, "三个零修改是本周最大的好消息：块循环只动 S2 生成器一个文件——", 12, bold=True))
     b.append(text(W/2, 288, "「新 IR 形态落在已有 pass 的能力圈内」是设计阶段的最重要的验证（今天蓝图已过管道证明这一点）", 10.5))
     # 蓝图
-    b.append(text(W/2, 356, "蓝图样例（4x6x3, tile=2,2,3）——今天已过七 pass", 13.5, bold=True))
-    b.append(hand_rect(150, 376, 780, 140, fill=BG, opacity=0.95, sw=1.8))
+    b.append(text(W/2, 356, "蓝图样例（4x6x3, tile=2,2,3）——今天已过 8 步管道（s0~s7）", 13.5, bold=True))
+    b.append(hand_rect(150, 376, 780, 145, fill=BG, opacity=0.95, sw=1.8))
     code = [
-        "scf.for %i0 = %c0 to %cM step %cTM {     // 外层 tile 壳",
+        "scf.for %i0 = %c0 to %cM step %cTM {  // 外层 tile 壳（3 层）",
         "  scf.for %j0 = ... step %cTN {",
         "    scf.for %k0 = ... step %cTK {",
-        "      scf.for %i = %i0 to %ihi step %c1 {   // 内层点循环",
-        "        ... load/mulf/addf/store ...",
-        "}}}}                                      // 四层嵌套（朴素版两层）",
+        "      %ihi = min(i0+TM, M)              // 块内边界（min 钳制）",
+        "      scf.for %i = %i0 to %ihi step %c1 {  // 点循环（3 层）",
+        "        %acc = scf.for %k = %c0 to %cK ...  // k 从 0 完整累加",
+        "}}}}}}                                // 6 层嵌套（朴素版 3 层）",
     ]
-    y = 398
+    y = 396
     for line in code:
-        b.append(text(180, y, line, 10, mono=True, anchor="start"))
-        y += 19
+        b.append(text(180, y, line, 9.5, mono=True, anchor="start"))
+        y += 18
     save("01-faces.svg", "".join(b), h=540)
 
 def fig2():
@@ -90,13 +91,13 @@ def fig2():
         x += w + 18
     b.append(text(540, 190, "e2e.py 的 gen_loop_ir_full(g, tile=None)：", 11, mono=True, anchor="start"))
     b.append(text(540, 212, "  tile=None 或 tile==shape → 朴素版（向后兼容，D124 的全部测试不破）", 10, anchor="start"))
-    b.append(text(540, 234, "  tile 给定 → 块循环版（外层壳＋min 钳制边界）", 10, anchor="start"))
+    b.append(text(540, 234, "  tile 给定 → 块循环版（外层壳＋min 钳制＋k 从 0 完整累加）", 10, anchor="start"))
     # 切片
     b.append(text(W/2, 300, "最小可运行切片（D143 的目标）", 13.5, bold=True))
     b.append(hand_rect(200, 320, 680, 100, fill=ORANGE, opacity=0.3))
     lines = [
         "① gen_loop_ir_full(g, tile=(2,2,3)) 生成蓝图形态",
-        "② 七 pass 全通（今天蓝图已验证）",
+        "② 8 步管道全通（今天蓝图已验证）",
         "③ 与朴素版 bitwise 对照（同 golden）——正确性第一关",
     ]
     y = 346
@@ -106,15 +107,15 @@ def fig2():
     b.append(hand_rect(60, 446, 960, 56, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, 470, "切片的设计原则：最小切片=「能看到端到端差异的最短路径」——", 11.5, bold=True))
     b.append(text(W/2, 490, "tile=(2,2,3) 的产物与朴素版有 grep 可见的差异＋bitwise 一致——两个证据一起到手", 10.5))
-    save("02-modify.svg", "".join(b), h=520)
+    save("03-modify.svg", "".join(b), h=520)
 
 def fig3():
     b = []
     b.append(text(W/2, 34, "测试计划：正确性、边界、性能三线", 16, bold=True))
     lines_ = [
-        ("正确性线（D135 沿用）", "fuzz 200 组随机 shape×多组 tile——全部 bitwise；\n任何 tile 组合的正确性与朴素版等价", GREEN),
+        ("正确性线（D135 框架沿用）", "fuzz 200 组随机 shape×多组 tile（扩 tile 维——计划，D143 起落地）；\n目标：任何 tile 组合与朴素版 bitwise 等价", GREEN),
         ("边界线（三个极端）", "tile=(1,1,1)（退化＝朴素）／tile=shape（单块）／\ntile>shape（钳制生效）——三种边界的产物与正确性", ORANGE),
-        ("性能线（D146 验收）", "kernel_timing 对照：朴素 vs tile 版——教学规模预期：\n差异小、方向不定；反例是合法结果（D153 伏笔）", RED),
+        ("性能线（kernel_timing）", "朴素 vs tile 版对照——D146 验收只做数值、性能对照是 D153 伏笔；\n教学规模预期：差异小、方向不定；反例是合法结果", RED),
     ]
     y = 60
     for name, body, color in lines_:
@@ -126,7 +127,7 @@ def fig3():
     b.append(hand_rect(60, y + 6, 960, 60, fill="#F5E9C8", opacity=0.85))
     b.append(text(W/2, y + 30, "测试计划的早定原则：正确性线是门（不过不谈性能）、边界线是墙（", 11.5, bold=True))
     b.append(text(W/2, y + 50, "极端 tile 不许崩）、性能线是窗（教学规模的诚实——差异小是预期不是失败）", 10.5))
-    save("03-testplan.svg", "".join(b), h=y + 80)
+    save("02-testplan.svg", "".join(b), h=y + 80)
 
 if __name__ == "__main__":
     fig1()

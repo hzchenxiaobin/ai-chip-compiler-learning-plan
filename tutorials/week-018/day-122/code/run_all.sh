@@ -36,11 +36,11 @@ sec "[TP1] 主线：main.graph 一条命令到汇编"
   GLUE=$(grep -c "unrealized_conversion_cast" "$OUT/main/stage-4-10-reconcile-unrealized-casts.mlir" || true)
   [ "$GLUE" -eq 0 ] && ok "胶水 0 条（reconcile 干净——D117 结论在 minic 复现）" || bad "胶水 ${GLUE} 条残留"
 
-# ── TP2 阶段序列：八个 stage 文件按序号齐全 ──
-sec "[TP2] IR Dump 阶段序列（stage-2 + stage-4-03..10 + stage-5）"
+# ── TP2 阶段序列：十二个 stage 文件按序号齐全 ──
+sec "[TP2] IR Dump 阶段序列（stage-1 + stage-2 + stage-4-03..10 + stage-5）"
   N=$(ls "$OUT/main" | grep -c "^stage-")
   echo "  stage 文件数：$N" | tee -a "$R"
-  [ "$N" -ge 10 ] && ok "阶段序列完整（≥10 个文件，文件名含阶段序号）" || bad "阶段文件不足（$N）"
+  [ "$N" -eq 12 ] && ok "阶段序列完整（12 个文件＝stage-1＋stage-2＋stage-4×8＋stage-5.ll/.s，文件名含阶段序号）" || bad "阶段文件数 ${N}（期望 12）"
 
 # ── TP3 tile 参数生效 ──
 sec "[TP3] tile 参数进循环步长"
@@ -70,7 +70,7 @@ assert any('E202' in s['note'] for s in m['stages']), 'stages 应含 E202'
 
 # ── TP5 失败诊断保留（E204：pass 报错 + stderr 全文落盘） ──
 sec "[TP5] 失败路径 B：E204 pass 失败，stderr 全文保留"
-  "$PY" - <<'PYEOF' && ok "E204 触发：vector 残账被 pass 拒收（D114 暂不支持清单）" || bad "E204 未触发"
+  "$PY" - <<'PYEOF' && ok "E204 触发：过时算子名 vector.reduce 在第一条 pass 命令解析期即失败（D114 暂不支持清单第 4 条）" || bad "E204 未触发"
 from loop_lower import run_s45
 bad_ir = """module {
   func.func @bad(%a: memref<4x6xf32, strided<[6, 1]>>) -> f32 {
@@ -95,7 +95,8 @@ sec "[TP6] 失败现场：失败前的 stage 文件保留（调试不从头再�
   minic main.graph -o "$OUT/t-mixed" --dump-ir -q > /dev/null 2>&1
   "$PY" - <<'PYEOF' && ok "二次运行失败时旧产物已清（现场只属于本次）" || bad "新旧产物混淆"
 from loop_lower import run_s45
-# 真失败：vector.reduce 的结果被 return 使用（canonicalize 删不掉）
+# 真失败：vector.reduce 是过时算子名（LLVM 18 前已改名 vector.reduction），
+# mlir-opt 读入即报 unknown op——第一条 pass 命令解析期就失败
 bad_ir = """module {
   func.func @bad(%a: memref<4x6xf32, strided<[6, 1]>>) -> f32 {
     %f0 = arith.constant 0.0 : f32
@@ -108,7 +109,7 @@ r = run_s45(bad_ir, "outputs/t-mixed")
 assert not r["ok"], "应失败"
 import os
 files = os.listdir("outputs/t-mixed")
-# 成功跑过一轮（10 个 stage 文件）→ 失败跑第二轮 → 不应残留上轮的 stage-4/5
+# 成功跑过一轮（12 个 stage 文件）→ 失败跑第二轮 → 不应残留上轮的 stage-4/5
 stale = [f for f in files if f.startswith("stage-4") or f.startswith("stage-5")]
 assert not stale, f"残留: {stale}"
 PYEOF
@@ -131,12 +132,17 @@ assert 's1_switches' in m and m['exit_code'] == 0
 # ── TP8 跨天对账：与 D117 冻结管道同构 ──
 sec "[TP8] 跨天对账：minic S4 产物 vs D117 冻结产物（同构性）"
   # D117 的 gemm.mlir 走 minic（作为 .mlir 输入 S1 跳过 → 但 S2 也跳过…… 用 loop_lower 直接跑）
-  "$PY" - <<'PYEOF' && ok "D117 的 gemm.mlir 经 minic S4 管道：七 pass 全过 + 胶水 0" || bad "对账失败"
+  "$PY" - <<'PYEOF' && ok "D117 的 gemm.mlir 经 minic S4 管道：八组 pass 全过 + 胶水 0" || bad "对账失败"
 import sys
 sys.path.insert(0, ".")
 from loop_lower import run_s45
 # D117 gemm.mlir 的签名：memref<4x6xf32, strided> × memref<6x3> → memref<4x3>
-gemm_ir = open("../../day-117/code/gemm.mlir").read()
+# 兼容两种仓库布局：老平铺（tutorials/day-117）与现行按周分目录（week-017/day-117）
+import os
+_cands = ["../../day-117/code/gemm.mlir", "../../../week-017/day-117/code/gemm.mlir"]
+gemm_path = next((p for p in _cands if os.path.exists(p)), "")
+assert gemm_path, "找不到 D117 的 gemm.mlir（需要 week-017/day-117 目录在位）"
+gemm_ir = open(gemm_path).read()
 r = run_s45(gemm_ir, "outputs/t-d117", llvm_bin="/opt/homebrew/opt/llvm/bin")
 assert r["ok"], r.get("error")
 ll = open(r["ll"]).read()

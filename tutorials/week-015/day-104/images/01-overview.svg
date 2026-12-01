@@ -12,15 +12,15 @@
 <text x="347" y="122" font-size="10" fill="#6b6257" text-anchor="middle">D85~89</text>
 <path d="M 408.2,108.1 Q 416.9,108.5 424.0,108.0 M 411.0,111.0 L 424.0,108.0 L 411.0,105.0" stroke="#6b6257" stroke-width="1.6" stroke-linecap="round" fill="none"/>
 <path d="M 426.7,85.4 Q 486.0,87.0 545.1,86.6 Q 545.5,108.9 545.1,135.2 Q 488.0,133.3 427.1,134.1 Q 426.8,109.5 426.7,85.4 Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#FDFBF6" fill-opacity="1.0"/>
-<text x="485" y="106" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">Tiling</text>
-<text x="485" y="122" font-size="10" fill="#6b6257" text-anchor="middle">D92~96</text>
+<text x="485" y="106" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">Tiling 等</text>
+<text x="485" y="122" font-size="10" fill="#6b6257" text-anchor="middle">D94~96</text>
 <path d="M 546.3,109.0 Q 552.4,108.3 562.0,108.0 M 549.0,111.0 L 562.0,108.0 L 549.0,105.0" stroke="#6b6257" stroke-width="1.6" stroke-linecap="round" fill="none"/>
 <path d="M 564.4,81.4 Q 622.0,80.9 682.2,83.5 Q 681.6,109.9 682.4,139.1 Q 620.6,137.6 562.4,138.6 Q 562.2,108.9 564.4,81.4 Z" stroke="#3B3B3B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="#E8A87C" fill-opacity="0.8"/>
 <text x="623" y="106" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">资源过滤</text>
 <text x="623" y="126" font-size="10" fill="#6b6257" text-anchor="middle">D104</text>
 <path d="M 683.0,106.6 Q 693.2,106.3 700.0,108.0 M 687.0,111.0 L 700.0,108.0 L 687.0,105.0" stroke="#6b6257" stroke-width="1.6" stroke-linecap="round" fill="none"/>
 <path d="M 702.0,85.1 Q 761.3,84.7 820.1,85.2 Q 819.8,111.5 819.0,134.0 Q 759.8,134.1 700.6,135.2 Q 700.1,109.7 702.0,85.1 Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#FDFBF6" fill-opacity="1.0"/>
-<text x="761" y="106" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">代码生成</text>
+<text x="761" y="106" font-size="11.5" fill="#3B3B3B" text-anchor="middle" font-weight="bold">代码生成·验收</text>
 <text x="761" y="122" font-size="10" fill="#6b6257" text-anchor="middle">D111</text>
 <path d="M 821.3,109.3 Q 831.1,108.5 838.0,108.0 M 825.0,111.0 L 838.0,108.0 L 825.0,105.0" stroke="#6b6257" stroke-width="1.6" stroke-linecap="round" fill="none"/>
 <path d="M 838.8,85.5 Q 896.8,85.8 958.9,87.3 Q 960.1,107.8 957.9,132.4 Q 897.6,131.6 840.2,133.8 Q 840.8,108.8 838.8,85.5 Z" stroke="#3B3B3B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="#FDFBF6" fill-opacity="1.0"/>
@@ -97,7 +97,7 @@
 <text x="815" y="468" font-size="10.5" fill="#3B3B3B" text-anchor="middle">128³ fp32·double  328,192 B</text>
 <text x="815" y="486" font-size="10" fill="#C97B7B" text-anchor="middle">超 66,048 B（25.2%）</text>
 <text x="815" y="508" font-size="10.5" fill="#3B3B3B" text-anchor="middle">256³ fp32·single  787,456 B</text>
-<text x="815" y="526" font-size="10" fill="#C97B7B" text-anchor="middle">超 525,312 B（300%）</text>
+<text x="815" y="526" font-size="10" fill="#C97B7B" text-anchor="middle">超 525,312 B（200.4%）</text>
 <text x="815" y="552" font-size="10" fill="#6b6257" text-anchor="middle">诊断+出路，不再走到代码生成</text>
 <text x="815" y="572" font-size="10" fill="#6b6257" text-anchor="middle">fail-closed：拒绝即终点</text>
 <text x="490" y="612" font-size="10.5" fill="#6b6257" text-anchor="middle">数字来自 code/outputs/filter-table.txt 的真实运行（12 进 → 10 过 2 拒，预算 256 KiB）</text>

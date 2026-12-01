@@ -15,12 +15,12 @@ ANSWERS = {
   理解本层的语义；跨层的复杂性被分层吸收。
 ## 项目例子（本仓库实测）
   minic 的七层：图 IR（融合决策在这层做——D121）→循环 IR（循环序/tiling
-  ——D143）→LLVM IR（指令优化——D151 的 O2 展开 8.4×）。融合决策在
+  ——D143）→LLVM IR（指令优化——D151 的 O2 展开 5.4×）。融合决策在
   图层做因为它需要算子语义；展开在 LLVM 层做因为它需要指令级信息——
-  两个优化都不可能在对的层做对的事。
+  两个优化都不可能在错的层做对的事。
 ## 限制
-  层多了有转换开销（D119 的信息守恒：每层丢一些上层信息）；层的选择
-  是权衡不是越多越好——minic 七层是教学选择。
+  层多了有代价：每层丢一些上层信息（D119 的信息只减不增）＋层间转换
+  开销；层的选择是权衡不是越多越好——minic 七层是教学选择。
 """,
 "MLIR 解决什么问题": """## 结论
   MLIR 给"造 DSL 编译器"提供了基础设施——Dialect/Pass/Conversion 的
@@ -30,9 +30,9 @@ ANSWERS = {
   类比：开餐厅不用自己种菜——MLIR 是供应链（SSA 基础设施/Pass 管道/
   dialect 机制），餐厅只写菜单（自己的 dialect）。
 ## 项目例子（本仓库实测）
-  mini 前端（D57~112 的图优化）用自己的方言；Lowering 用 MLIR 的
-  DialectConversion 框架（D114~117 的七 pass）；执行对接 LLVM
-  （D118 的四路线）。没有 MLIR 的话这三块都要从零造。
+  mini 前端（D57~84 的图优化）用自己的方言；Lowering 用 MLIR 的
+  DialectConversion 框架（D114~117：转换五 pass＋通用优化两 pass）；
+  执行对接 LLVM（D118 的四路线）。没有 MLIR 的话这三块都要从零造。
 ## 限制
   MLIR 的学习曲线陡（D113~119 花了一整周才理清 LLVM Dialect vs
   LLVM IR 的关系）；对超小项目（几百行）直接生成 LLVM IR 更快。
@@ -46,11 +46,12 @@ ANSWERS = {
   复用），追踪就乱。
 ## 项目例子（本仓库实测）
   D113 的导出规则 R3（块参数→phi）：MLIR 的函数式风格（块参数）与
-  LLVM 的 phi 节点是同一 SSA 语义的两种语法；D151 的 O2 展开
+  LLVM 的 phi 节点是同一 SSA 语义的两种语法；D117 的 O2 展开
   （fmul 1→18）依赖 SSA 才能安全重排指令——非 SSA 下要保守得多。
 ## 限制
   SSA 会让可变状态（循环变量/数组元素）的表达变绕（phi/memref）；
-  值的数量膨胀（D117 的 62 个 SSA 值 vs 源码 21 op）。
+  表达膨胀（D117：LLVM 层 62 条 SSA 指令 vs MLIR 层 21 op——跨层
+  对照、口径不同）。
 """,
 }
 
@@ -59,12 +60,13 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     n = 0
     for q, a in ANSWERS.items():
-        open(os.path.join(OUT, f"answer-{n}.md"), "w").write(f"# {q}\\n\\n{a}")
+        with open(os.path.join(OUT, f"answer-{n}.md"), "w", encoding="utf-8") as f:
+            f.write(f"# {q}\n\n{a}")
         n += 1
         for seg in ("## 结论", "## 机制", "## 项目例子", "## 限制"):
             assert seg in a, f"'{q}' 缺 {seg}"
     print(f"三份标准回答：四段式齐全（结论/机制/例子/限制）")
-    print(f"例子全部来自本仓库：七层对账/D57~118 的 dialect 链/D113 R3＋D151 展开")
+    print(f"例子全部来自本仓库：七层对账（D119）/图优化＋MLIR 转换链（D57~84、D113~118）/D113 R3＋D117 O2 展开")
     return 0
 
 

@@ -30,8 +30,8 @@ Q7. D117：管道中 reconcile-unrealized-casts 的职责是？
     （出处：D117：实测胶水 6 条（i64→index×3＋struct→memref×3）→ 0）
 
 Q8. D117：_mlir_ciface_gemm 是谁生成的？
-    样例答卷选：A. mlir-translate 由 llvm.emit_c_interface 属性驱动自动生成  [✓]
-    （出处：D117：D116 手写包装的真工具版；D118 四条路线都按它调用）
+    样例答卷选：A. mlir-opt 的 --convert-func-to-llvm 由 llvm.emit_c_interface 属性驱动自动生成  [✓]
+    （出处：D117：阶段 2 方言层产物已含该包装（gemm-2-llvm-dialect.mlir 第 86 行）；mlir-translate 只把它翻成 .ll；D118 四条路线都按它调用）
 
 Q9. D118：JIT 与 AOT 的唯一分歧点是？
     样例答卷选：A. 编译动作发生的时刻（离线 vs 在线）  [✓]
@@ -39,7 +39,7 @@ Q9. D118：JIT 与 AOT 的唯一分歧点是？
 
 Q10. D118：@gemm 的结果数据在哪里？
     样例答卷选：C. 栈上的返回值  [✗]
-    正确答案：A. kernel 内部 malloc 的新缓冲区（描述符经 sret 写回）
+    正确答案：A. kernel 内部 malloc 的新缓冲区（描述符经 sret 式写回）
     出处：D118 TP5：错误示范里 C 数组全 0——kernel 从未写它
 
 Q11. 第 17 周主线：从 mini.matmul 到机器码经过了几层表示？
